@@ -88,7 +88,20 @@ def plate(kind):
     grey = np.clip(grey + inside*inner, -.78, .86)
     rgb=np.where((grey>0)[:,:,None],[253,255,246],[8,25,35])
     rgba=np.dstack((rgb, np.rint(255*abs(grey)*mask))).astype('uint8')
-    tile=Image.fromarray(rgba)
+    # A fine trailing ribbon folds around the rear pole, inside the clickable disc.
+    # Its highlight and offset dark edge stay readable on both light and dark slides.
+    if kind in (0, 1):
+        tail = Image.new('RGBA', (N,N))
+        u = np.linspace(0,1,64)
+        xx = -.87 - .105*np.sin(u*2.2) + .39*u*u
+        yy = (.09 if kind==0 else .25) - .82*u + .055*np.sin(u*10)
+        xy = list(zip((xx+1)*N/2,(yy+1)*N/2))
+        pen=ImageDraw.Draw(tail)
+        pen.line([(q+1,r+1) for q,r in xy], fill=(12,28,33,120), width=3)
+        pen.line(xy, fill=(232,249,240,150), width=2)
+        tile=Image.alpha_composite(tail,Image.fromarray(rgba))
+    else:
+        tile=Image.fromarray(rgba)
     d='M'+' L'.join(f'{u:.3f},{v:.3f}' for u,v in zip(a,b))+' Z'
     return d,tile,field
 

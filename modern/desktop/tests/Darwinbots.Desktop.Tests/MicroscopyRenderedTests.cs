@@ -80,7 +80,8 @@ public sealed class MicroscopyRenderedTests
                 }
                 Assert.True(Diff(82,67,120,92)>550, "The close organism lost its optical relief.");
                 Assert.True(Diff(265,110,274,119)>5, "The magnified virus shell is missing.");
-                Assert.Equal(0,Diff(493,183,504,192));
+                // Stop before the y=192 grid line: the slide grid changes contrast, the dot must not.
+                Assert.Equal(0,Diff(493,183,504,191));
                 // Original native packet pigment survives even with a shell, on the same endpoint pixel.
                 var ink = false;
                 for (int y=112;y<=115;y++)
