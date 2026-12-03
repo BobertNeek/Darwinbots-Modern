@@ -156,7 +156,6 @@ public partial class LegacyMenuBar : UserControl
             Data = StreamGeometry.Parse(data),
             Width = 15,
             Height = 15,
-            Foreground = new SolidColorBrush(Color.Parse("#52605A")),
         };
     }
 

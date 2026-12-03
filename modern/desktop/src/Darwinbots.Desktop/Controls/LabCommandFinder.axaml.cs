@@ -9,10 +9,20 @@ namespace Darwinbots.Desktop.Controls;
 public sealed record LabCommandEntry(LegacyCommandId Id, string Label, string Path, string? Shortcut,
     bool Enabled, bool Checked, string? DisabledReason)
 {
+    // Keep the catalog and its historic gestures unchanged; both spellings
+    // remain searchable while the modern index uses the corrected caption.
+    public string Title => Id switch
+    {
+        LegacyCommandId.ObjectsSprial => "Spiral",
+        LegacyCommandId.ViewDisplayResourceGuages => "Display Resource Gauges",
+        LegacyCommandId.RobotShowPhilogeny => "Show Phylogeny",
+        LegacyCommandId.ObjectsHilightTeleporters => "Highlight Teleporters",
+        _ => Label,
+    };
     public string Detail => !Enabled ? $"{Path}   ·   {DisabledReason ?? "Unavailable"}"
         : Checked ? $"{Path}   ·   On" : Path;
 
-    public override string ToString() => $"{Label}, {Detail}, {Shortcut}".TrimEnd(' ', ',');
+    public override string ToString() => $"{Title}, {Detail}, {Shortcut}".TrimEnd(' ', ',');
 }
 
 public sealed partial class LabCommandFinder : Window
@@ -36,10 +46,10 @@ public sealed partial class LabCommandFinder : Window
     {
         if (Results is null) return;
         var terms = (Query.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var rows = _commands.Where(c => terms.All(term => Contains(c.Label, term) ||
+        var rows = _commands.Where(c => terms.All(term => Contains(c.Title, term) || Contains(c.Label, term) ||
                                      Contains(c.Path, term) || Contains(c.Shortcut, term)))
             // Prefer commands named in the query over commands that match only a parent menu.
-            .OrderByDescending(c => terms.Count(term => Contains(c.Label, term) || Contains(c.Shortcut, term)))
+            .OrderByDescending(c => terms.Count(term => Contains(c.Title, term) || Contains(c.Label, term) || Contains(c.Shortcut, term)))
             .ToArray();
         Results.ItemsSource = rows;
         Results.SelectedIndex = rows.Length > 0 ? 0 : -1;

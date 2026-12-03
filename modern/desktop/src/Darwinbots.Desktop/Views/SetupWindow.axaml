@@ -15,7 +15,7 @@
           <TextBlock Text="Darwinbots" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="24" Foreground="#F3F5EA"/>
         </StackPanel>
         <TextBlock Grid.Column="1" Text="Culture workbench" VerticalAlignment="Center" Foreground="#D2E5D3" FontSize="17"/>
-        <Border Grid.Column="2" Background="#F2F3E9" Padding="4,0" CornerRadius="5" VerticalAlignment="Center">
+        <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" Padding="4,0" CornerRadius="5" VerticalAlignment="Center">
         <Menu Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="World setup menus">
           <MenuItem x:Name="FileMenu" Header="_FILE">
             <MenuItem x:Name="NewWorldMenuItem" Header="NEW WORLD" HotKey="Ctrl+N" Click="NewWorld_Click"/>
@@ -50,7 +50,7 @@
 
     <ScrollViewer Grid.Row="1" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="36,28" Spacing="18">
-        <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="#204A3D"/>
+        <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
         <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10">
           <Grid.Styles>
             <Style Selector="RadioButton.culture">

@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:typography="using:Darwinbots.Desktop"
              x:Class="Darwinbots.Desktop.Controls.LegacyMenuBar" Height="34">
-  <Border Background="#F6F6ED" BorderBrush="#AABCAF" BorderThickness="0,0,0,1" Padding="6,0">
+  <Border Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,0">
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
       <Border x:Name="LabBadge" Background="#183F37" CornerRadius="4" Padding="8,0" Height="23" VerticalAlignment="Center" IsHitTestVisible="False">
         <TextBlock Text="LAB" FontSize="10" FontWeight="Bold" LetterSpacing="1.4" Foreground="#D7F0C5" VerticalAlignment="Center"/>

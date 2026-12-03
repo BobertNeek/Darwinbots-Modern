@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Darwinbots.Desktop.Controls;
@@ -51,6 +52,11 @@ public sealed class LabCommandFinderTests
                 Assert.Equal(2, results.ItemCount);
                 Press(finder, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal(LegacyCommandId.FileSaveWithoutMutations, Assert.IsType<LabCommandEntry>(results.SelectedItem).Id);
+                foreach (var spelling in new[] { "spiral", "sprial" })
+                {
+                    SetQuery(spelling);
+                    Assert.Equal("Spiral", Assert.Single(results.Items.Cast<LabCommandEntry>()).Title);
+                }
                 SetQuery("maze");
                 Capture(finder, "lab-command-index.png");
                 SetQuery("objects shapes new");
@@ -70,6 +76,30 @@ public sealed class LabCommandFinderTests
                 }
             }
             finally { foreach (var child in owner.OwnedWindows.ToArray()) child.Close(); owner.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(DesktopUiTheme.Light, "#FBF9F2", "#69716D")]
+    [InlineData(DesktopUiTheme.Dark, "#252C2B", "#B0B9B2")]
+    public async Task FinderUsesTheActiveSurfaceAndInkPalette(DesktopUiTheme theme, string surface, string ink)
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var previous = DesktopUiPreferences.Theme;
+            DesktopUiPreferences.ApplyTheme(theme);
+            var window = new LabCommandFinder([
+                new(LegacyCommandId.FileLoadSimulation, "Load Simulation", "File", "F2", true, false, null),
+                new(LegacyCommandId.RobotKill, "Kill Robot", "Robot", "Ctrl+K", false, false, "Select a robot first."),
+            ]);
+            try
+            {
+                window.Show();
+                Assert.Equal(Color.Parse(surface), Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color);
+                Assert.Equal(Color.Parse(ink), Assert.IsAssignableFrom<ISolidColorBrush>(window.FindControl<TextBlock>("ResultsLabel")!.Foreground).Color);
+                Capture(window, $"lab-command-{theme.ToString().ToLowerInvariant()}.png");
+            }
+            finally { window.Close(); DesktopUiPreferences.ApplyTheme(previous); }
         }, CancellationToken.None);
     }
 
@@ -120,7 +150,7 @@ public sealed class LabCommandFinderTests
     private static void Press(Window window, Key key, PhysicalKey physical)
     {
         window.KeyPress(key, RawInputModifiers.None, physical, null);
-        window.KeyRelease(key, RawInputModifiers.None, physical, null);
+        if (window.IsVisible) window.KeyRelease(key, RawInputModifiers.None, physical, null);
     }
 
     private static void Capture(Window window, string name)
