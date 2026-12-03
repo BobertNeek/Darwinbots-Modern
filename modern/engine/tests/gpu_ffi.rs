@@ -172,6 +172,69 @@ fn gpu_physics_matches_cpu_when_an_adapter_is_available() {
 }
 
 #[test]
+fn resident_integration_covers_growth_shrink_wrapping_and_keeps_velocities() {
+    let Ok(mut gpu) = GpuPhysicsBackend::new() else {
+        return;
+    };
+    for (n, bounds) in [(1, true), (129, false), (3, true), (257, true), (64, false)] {
+        let mut actual = PhysicsBatch {
+            positions: (0..n).map(|i| [(i % 13) as f32, (i % 17) as f32]).collect(),
+            velocities: (0..n).map(|i| [i as f32 / 8.0 - 5.0, 4.25]).collect(),
+            world_size: [16.0, 12.0],
+            wrapped_axes: [true, false],
+            apply_world_bounds: bounds,
+        };
+        let mut expected = actual.clone();
+        CpuPhysicsBackend.step(&mut expected).unwrap();
+        gpu.step(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn native_gpu_batch_ticks_match_cpu_publication_and_native_save() {
+    if GpuPhysicsBackend::new().is_err() {
+        return;
+    }
+    let cfg = EngineConfig::testing();
+    let mut cpu = Engine::new_native(EngineConfig {
+        backend: BackendPreference::Cpu,
+        ..cfg.clone()
+    })
+    .unwrap();
+    let mut gpu = Engine::new_native(EngineConfig {
+        backend: BackendPreference::Gpu,
+        allow_cpu_fallback: false,
+        ..cfg
+    })
+    .unwrap();
+    let dna = LegacyDna::parse("cond *.robage 5 < start 7 .up store stop").unwrap();
+    for at in [[350.0, 500.0], [500.0, 500.0], [750.0, 420.0]] {
+        for engine in [&mut cpu, &mut gpu] {
+            engine.spawn_at(dna.clone(), at).unwrap();
+        }
+    }
+    for ticks in [1, 4, 3] {
+        cpu.tick_many(ticks).unwrap();
+        gpu.tick_many(ticks).unwrap();
+        assert_eq!(gpu.backend(), BackendKind::Gpu);
+        gpu.validate_invariants().unwrap();
+        let mut a = gpu.snapshot().clone();
+        let mut b = cpu.snapshot().clone();
+        a.phase_timings = Default::default();
+        b.phase_timings = Default::default();
+        assert_eq!(
+            serde_json::to_value(a).unwrap(),
+            serde_json::to_value(b).unwrap()
+        );
+        assert_eq!(
+            gpu.export_native_sim().unwrap(),
+            cpu.export_native_sim().unwrap()
+        );
+    }
+}
+
+#[test]
 fn cpu_and_gpu_match_native_border_overshoot_and_next_cycle_respawn() {
     let _case = CaseTrace::begin();
     let Ok(adapter) = GpuPhysicsBackend::new() else {
