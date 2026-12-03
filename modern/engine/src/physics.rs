@@ -1,7 +1,6 @@
 use crate::EngineError;
 use bytemuck::{Pod, Zeroable};
 use std::sync::mpsc;
-use wgpu::util::DeviceExt;
 
 fn gpu_grid_extent(world_size: [f32; 2], cell_size: f32) -> [u32; 2] {
     world_size.map(|axis| (axis / cell_size).ceil().max(1.0) as u32)
@@ -321,12 +320,69 @@ pub struct GpuAdapterReceipt {
     pub device_type: String,
 }
 
+// Match PhysicsBatch's SoA layout: submit positions and velocities directly, and
+// return only the positions the CPU actually consumes. Reuse bindings until growth.
+struct IntegrationBuffers {
+    capacity: usize,
+    positions: wgpu::Buffer,
+    velocities: wgpu::Buffer,
+    params: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+impl IntegrationBuffers {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: usize) -> Self {
+        let size = (capacity * size_of::<[f32; 2]>()) as u64;
+        let positions = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("darwinbots integration positions"),
+            size,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let velocities =
+            storage_upload_buffer(device, "darwinbots integration velocities", size as usize);
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("darwinbots integration parameters"),
+            size: size_of::<GpuParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("darwinbots integration readback"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("darwinbots integration bindings"),
+            layout,
+            entries: &[
+                buffer_entry(0, &positions),
+                buffer_entry(1, &params),
+                buffer_entry(2, &velocities),
+            ],
+        });
+        Self {
+            capacity,
+            positions,
+            velocities,
+            params,
+            readback,
+            bind_group,
+        }
+    }
+}
+
 pub struct GpuPhysicsBackend {
     adapter_receipt: GpuAdapterReceipt,
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
+    integration_buffers: Option<IntegrationBuffers>,
     sensing_pipeline: wgpu::ComputePipeline,
     sensing_bind_group_layout: wgpu::BindGroupLayout,
     grid_bind_group_layout: wgpu::BindGroupLayout,
@@ -336,7 +392,7 @@ pub struct GpuPhysicsBackend {
     grid_scatter_pipeline: wgpu::ComputePipeline,
     sensing_buffers: std::sync::Mutex<Option<GpuSensingBuffers>>,
     #[cfg(test)]
-    fail_next_sensing_after_submit_for_tests: std::sync::atomic::AtomicBool,
+    fail_next_submission_for_tests: std::sync::atomic::AtomicBool,
 }
 
 impl GpuPhysicsBackend {
@@ -394,6 +450,7 @@ impl GpuPhysicsBackend {
                     },
                     count: None,
                 },
+                storage_layout_entry(2, true),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -500,6 +557,7 @@ impl GpuPhysicsBackend {
             device,
             queue,
             pipeline,
+            integration_buffers: None,
             bind_group_layout,
             sensing_pipeline,
             sensing_bind_group_layout,
@@ -510,7 +568,7 @@ impl GpuPhysicsBackend {
             grid_scatter_pipeline,
             sensing_buffers: std::sync::Mutex::new(None),
             #[cfg(test)]
-            fail_next_sensing_after_submit_for_tests: std::sync::atomic::AtomicBool::new(false),
+            fail_next_submission_for_tests: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -519,9 +577,22 @@ impl GpuPhysicsBackend {
     }
 
     #[cfg(test)]
-    pub(crate) fn fail_next_sensing_after_submit_for_tests(&self) {
-        self.fail_next_sensing_after_submit_for_tests
+    pub(crate) fn fail_next_submission_for_tests(&self) {
+        self.fail_next_submission_for_tests
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    fn check_submission_fault_injection(&self) -> Result<(), EngineError> {
+        if self
+            .fail_next_submission_for_tests
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(EngineError::Gpu(
+                "forced runtime failure after GPU submission and mapping began".into(),
+            ));
+        }
+        Ok(())
     }
 
     // Preserve the buffer-oriented GPU API used by engine and FFI callers.
@@ -861,16 +932,7 @@ impl GpuPhysicsBackend {
             let _ = sender.send(result);
         });
         #[cfg(test)]
-        {
-            if self
-                .fail_next_sensing_after_submit_for_tests
-                .swap(false, std::sync::atomic::Ordering::SeqCst)
-            {
-                return Err(EngineError::Gpu(
-                    "forced runtime failure after GPU submission and mapping began".to_owned(),
-                ));
-            }
-        }
+        self.check_submission_fault_injection()?;
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| EngineError::Gpu(error.to_string()))?;
@@ -919,57 +981,53 @@ impl PhysicsBackend for GpuPhysicsBackend {
             return Ok(());
         }
 
-        let particles: Vec<_> = batch
-            .positions
-            .iter()
-            .zip(&batch.velocities)
-            .map(|(position, velocity)| GpuParticle {
-                position: *position,
-                velocity: *velocity,
-            })
-            .collect();
+        let count = batch.positions.len();
+        let output_size = size_of_val(batch.positions.as_slice()) as u64;
+        let limits = self.device.limits();
+        let max_bytes = limits
+            .max_buffer_size
+            .min(u64::from(limits.max_storage_buffer_binding_size));
+        if output_size > max_bytes
+            || count.div_ceil(64) > limits.max_compute_workgroups_per_dimension as usize
+        {
+            return Err(EngineError::Gpu(
+                "Population exceeds the compute device's integration limit.".into(),
+            ));
+        }
+        if self
+            .integration_buffers
+            .as_ref()
+            .is_none_or(|b| b.capacity < count)
+        {
+            let capacity = count
+                .next_power_of_two()
+                .min((max_bytes / size_of::<[f32; 2]>() as u64) as usize);
+            self.integration_buffers = Some(IntegrationBuffers::new(
+                &self.device,
+                &self.bind_group_layout,
+                capacity,
+            ));
+        }
+        let buffers = self.integration_buffers.as_ref().unwrap();
         let params = GpuParams {
             world_size: batch.world_size,
-            count: particles.len() as u32,
+            count: count as u32,
             topology_mask: u32::from(batch.wrapped_axes[0])
                 | (u32::from(batch.wrapped_axes[1]) << 1)
                 | (u32::from(!batch.apply_world_bounds) << 2),
         };
-        let particle_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("darwinbots particles"),
-                contents: bytemuck::cast_slice(&particles),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            });
-        let params_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("darwinbots physics parameters"),
-                contents: bytemuck::bytes_of(&params),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let output_size = std::mem::size_of_val(particles.as_slice()) as u64;
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("darwinbots physics readback"),
-            size: output_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("darwinbots physics bind group"),
-            layout: &self.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: particle_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: params_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        self.queue.write_buffer(
+            &buffers.positions,
+            0,
+            bytemuck::cast_slice(&batch.positions),
+        );
+        self.queue.write_buffer(
+            &buffers.velocities,
+            0,
+            bytemuck::cast_slice(&batch.velocities),
+        );
+        self.queue
+            .write_buffer(&buffers.params, 0, bytemuck::bytes_of(&params));
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -981,17 +1039,19 @@ impl PhysicsBackend for GpuPhysicsBackend {
                 timestamp_writes: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.dispatch_workgroups((particles.len() as u32).div_ceil(64), 1, 1);
+            pass.set_bind_group(0, &buffers.bind_group, &[]);
+            pass.dispatch_workgroups(params.count.div_ceil(64), 1, 1);
         }
-        encoder.copy_buffer_to_buffer(&particle_buffer, 0, &readback, 0, output_size);
+        encoder.copy_buffer_to_buffer(&buffers.positions, 0, &buffers.readback, 0, output_size);
         self.queue.submit(Some(encoder.finish()));
 
-        let slice = readback.slice(..);
+        let slice = buffers.readback.slice(..output_size);
         let (sender, receiver) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
+        #[cfg(test)]
+        self.check_submission_fault_injection()?;
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| EngineError::Gpu(error.to_string()))?;
@@ -1000,12 +1060,11 @@ impl PhysicsBackend for GpuPhysicsBackend {
             .map_err(|error| EngineError::Gpu(error.to_string()))?
             .map_err(|error| EngineError::Gpu(error.to_string()))?;
         let mapped = slice.get_mapped_range();
-        let result: &[GpuParticle] = bytemuck::cast_slice(&mapped);
-        for (destination, particle) in batch.positions.iter_mut().zip(result) {
-            *destination = particle.position;
-        }
+        batch
+            .positions
+            .copy_from_slice(bytemuck::cast_slice(&mapped));
         drop(mapped);
-        readback.unmap();
+        buffers.readback.unmap();
         Ok(())
     }
 }
@@ -1026,13 +1085,6 @@ fn validate_batch(batch: &PhysicsBatch) -> Result<(), EngineError> {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct GpuParticle {
-    position: [f32; 2],
-    velocity: [f32; 2],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuParams {
     world_size: [f32; 2],
     count: u32,
@@ -1040,18 +1092,14 @@ struct GpuParams {
 }
 
 const PHYSICS_SHADER: &str = r#"
-struct Particle {
-    position: vec2<f32>,
-    velocity: vec2<f32>,
-};
-
 struct Params {
     world_size: vec2<f32>,
     count: u32,
     topology_mask: u32,
 };
 
-@group(0) @binding(0) var<storage, read_write> particles: array<Particle>;
+@group(0) @binding(0) var<storage, read_write> positions: array<vec2<f32>>;
+@group(0) @binding(2) var<storage, read> velocities: array<vec2<f32>>;
 @group(0) @binding(1) var<uniform> params: Params;
 
 @compute @workgroup_size(64)
@@ -1059,9 +1107,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= params.count) {
         return;
     }
-    let next = particles[id.x].position + particles[id.x].velocity;
+    let next = positions[id.x] + velocities[id.x];
     if ((params.topology_mask & 4u) != 0u) {
-        particles[id.x].position = next;
+        positions[id.x] = next;
         return;
     }
     var integrated = next;
@@ -1075,13 +1123,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         integrated.y = clamp(next.y, 0.0, params.world_size.y);
     }
-    particles[id.x].position = integrated;
+    positions[id.x] = integrated;
 }
 "#;
 
 #[cfg(test)]
 mod radius_tests {
-    use super::{gpu_grid_extent, native_organism_radius, organism_radius, validate_gpu_grid_extent};
+    use super::{
+        gpu_grid_extent, native_organism_radius, organism_radius, validate_gpu_grid_extent,
+    };
 
     #[test]
     fn live_field_size_checks_dense_gpu_limits_before_grid_allocation() {

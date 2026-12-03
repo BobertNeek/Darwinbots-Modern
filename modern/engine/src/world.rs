@@ -6603,8 +6603,6 @@ impl Engine {
         self.phase_timings.lifecycle = 0.0;
         self.phase_timings.sensing = 0.0;
         let lifecycle = self.native_late_robot_pipeline(&mut trace)?;
-        // Dispatch the GPU grid/render pass once, after all CPU eye/reference
-        // readbacks have observed the native per-robot resource order.
 
         trace.phase(CyclePhase::CommitBirthsDeaths);
         self.commit_lifecycle_queues(lifecycle, &mut trace)?;
@@ -8857,7 +8855,14 @@ impl Engine {
     fn sensing_gpu_publication_phase(&mut self) -> Result<(), EngineError> {
         self.pending_gpu_render_instances = None;
         self.pending_gpu_collision_pairs = None;
-        let gpu_result = if let RuntimePhysics::Gpu(backend) = &self.physics {
+        // Native collisions use ordered VB buckets and discard nearest-slot pairs;
+        // snapshot publication gets every visual field from the live robot. Do not
+        // build a second grid, dispatch five kernels and synchronously read it back
+        // just to republish those same slots. Mid-cycle position integration is still
+        // device-authoritative. The modern collision path consumes its pairs.
+        let gpu_result = if self.native_random.is_none()
+            && let RuntimePhysics::Gpu(backend) = &self.physics
+        {
             let positions: Vec<_> = self
                 .slots
                 .iter()
@@ -17399,7 +17404,7 @@ mod tests {
         assert_eq!(zero.delta, 0.0);
     }
 
-    fn fail_next_gpu_sensing_after_submit(engine: &Engine) {
+    fn fail_next_gpu_submission(engine: &Engine) {
         let RuntimePhysics::Gpu(backend) = &engine.physics else {
             panic!("the physical GPU is required for this test");
         };
@@ -17414,7 +17419,38 @@ mod tests {
         assert!(!receipt.name.trim().is_empty());
         assert!(!receipt.backend.trim().is_empty());
         println!("physical submission-failure adapter: {receipt:?}");
-        backend.fail_next_sensing_after_submit_for_tests();
+        backend.fail_next_submission_for_tests();
+    }
+
+    #[test]
+    fn native_failure_after_integration_submit_restores_or_falls_back() {
+        if GpuPhysicsBackend::new().is_err() {
+            return;
+        }
+        for fallback in [false, true] {
+            let mut engine = Engine::new_native(EngineConfig {
+                backend: BackendPreference::Gpu,
+                allow_cpu_fallback: fallback,
+                ..EngineConfig::testing()
+            })
+            .unwrap();
+            engine.spawn(LegacyDna::parse("start stop").unwrap()).unwrap();
+            let before = crate::SaveFile::encode(&engine).unwrap();
+            let RuntimePhysics::Gpu(backend) = &engine.physics else {
+                panic!("GPU required")
+            };
+            backend.fail_next_submission_for_tests();
+            if fallback {
+                engine.tick().unwrap();
+                assert_eq!(engine.backend(), BackendKind::Cpu);
+            } else {
+                assert!(engine.tick().unwrap_err().to_string().contains("after GPU submission"));
+                assert_eq!(crate::SaveFile::encode(&engine).unwrap(), before);
+                engine.tick().unwrap();
+                assert_eq!(engine.backend(), BackendKind::Gpu);
+            }
+            assert_eq!(engine.snapshot().tick, 1);
+        }
     }
 
     #[test]
@@ -17457,7 +17493,7 @@ mod tests {
             )
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
         let error = engine.tick().unwrap_err();
         assert!(error.to_string().contains("after GPU submission"));
         assert_eq!(crate::SaveFile::encode(&engine).unwrap(), before);
@@ -17594,7 +17630,7 @@ mod tests {
         engine
             .spawn(LegacyDna::parse("start\nstop").unwrap())
             .unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         engine.tick().unwrap();
 
@@ -17622,7 +17658,7 @@ mod tests {
         engine
             .spawn(LegacyDna::parse("start\nstop").unwrap())
             .unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         assert!(matches!(engine.tick(), Err(EngineError::Gpu(_))));
         assert_eq!(engine.backend(), BackendKind::Gpu);
@@ -17645,7 +17681,7 @@ mod tests {
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
         let publications_before = engine.snapshot_publication_count();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick().unwrap_err();
 
@@ -17678,7 +17714,7 @@ mod tests {
             )
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick_with_trace().unwrap_err();
 
@@ -17707,7 +17743,7 @@ mod tests {
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
         let publications_before = engine.snapshot_publication_count();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick_many(3).unwrap_err();
 
