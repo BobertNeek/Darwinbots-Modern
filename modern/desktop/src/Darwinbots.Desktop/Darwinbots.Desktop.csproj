@@ -25,6 +25,7 @@
     <ProjectReference Include="..\Darwinbots.Desktop.Core\Darwinbots.Desktop.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets/Microscopy/*" />
     <Content Include="..\..\..\..\Installer\bots\Alga_Minimalis_Chloroplastus.txt" Link="Bots\Alga_Minimalis_Chloroplastus.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\..\..\Installer\bots\Animal_Minimalis.txt" Link="Bots\Animal_Minimalis.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\..\..\Installer\bots\**\*.txt"

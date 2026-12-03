@@ -10,11 +10,14 @@ namespace Darwinbots.Desktop.Controls;
 
 public sealed class WorldViewport : Control
 {
+    private static readonly Pen SelectionInk = new(Brushes.Black, 2.2);
+    private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
     private Bitmap? _backgroundImage;
     private EngineSnapshot _snapshot = EngineSnapshot.Empty;
     private IReadOnlyList<OrganismSnapshot> _visibleOrganisms = [];
     private Dictionary<OrganismKey, OrganismSnapshot> _organismsByKey = [];
-    private readonly Pen _gridPen = new(new SolidColorBrush(Color.Parse("#D9D8D0")), 0.6);
+    private static readonly Pen DarkSlideGrid = new(new SolidColorBrush(Color.FromArgb(29, 186, 216, 221)), 0.6);
+    private static readonly Pen LightSlideGrid = new(new SolidColorBrush(Color.Parse("#D9D8D0")), 0.6);
     private double _zoom = 1.0;
     private bool _zoomLocked;
     private Vector _pan;
@@ -258,7 +261,7 @@ public sealed class WorldViewport : Control
             : defaultArenaArgb;
         context.FillRectangle(new SolidColorBrush(Color.FromUInt32(arenaArgb)), Bounds);
         if (overlay.HasBackgroundImage && _backgroundImage is not null) context.DrawImage(_backgroundImage, Bounds);
-        DrawGrid(context);
+        DrawGrid(context, arenaArgb);
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
@@ -321,7 +324,7 @@ public sealed class WorldViewport : Control
         var selectedDrawn = false;
         for (var index = 0; index < _snapshot.RenderInstances.Count; index += stride)
         {
-        var instance = _snapshot.RenderInstances[index];
+            var instance = _snapshot.RenderInstances[index];
             var radius = Math.Clamp(instance.Radius * radiusScale * _zoom, 1.5, 28.0);
             var details = radius >= 3.25
                 && !(_snapshot.RenderInstances.Count > 20_000 && _zoom < 1)
@@ -358,25 +361,34 @@ public sealed class WorldViewport : Control
             monitorFrames.Add(new MonitorFrame(organism, center, radius));
         var color = Color.FromUInt32(instance.Color);
         var selected = IsSelected(KeyOf(instance));
-        var edgeColor = ContrastColor(color, strong: false);
-        context.DrawEllipse(
-            new SolidColorBrush(color),
-            new Pen(new SolidColorBrush(edgeColor), selected ? 1.1 : 0.65),
-            center,
-            radius,
-            radius);
+        var pigment = new SolidColorBrush(color);
+        var slide = details && RenderSkins && !OldColors && color.A == 255 && radius >= 6
+            && (selected || _snapshot.RenderInstances.Count <= 20_000 || _zoom >= 2);
+        if (slide)
+        {
+            var form = MicroscopePlate.Form(instance.Vegetable || organism?.Vegetable == true,
+                instance.LineageId, organism?.Species ?? 0);
+            // When zoomed out the silhouette reads; subpixel surface detail does not.
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, radius >= 10);
+        }
+        else
+        {
+            context.DrawEllipse(pigment, new Pen(new SolidColorBrush(ContrastColor(color, strong: false)),
+                selected ? 1.1 : 0.65), center, radius, radius);
+        }
 
         if (selected)
         {
-            var selectionRadius = OrganismVisualGeometry.SelectionRingRadius((float)radius);
-            context.DrawEllipse(null, new Pen(Brushes.Black, 2.2), center, selectionRadius, selectionRadius);
+            var ring = OrganismVisualGeometry.SelectionRingRadius((float)radius);
+            if (slide) context.DrawEllipse(null, SelectionHalo, center, ring + 1.4, ring + 1.4);
+            context.DrawEllipse(null, SelectionInk, center, ring, ring);
         }
         if (!details)
         {
             return;
         }
 
-        if (RenderSkins) DrawSkin(context, instance, center, radius, color);
+        if (RenderSkins) DrawSkin(context, instance, center, radius, color, slide && !selected);
         DrawHeading(context, instance, center, radius, color);
     }
 
@@ -385,14 +397,15 @@ public sealed class WorldViewport : Control
         RenderInstanceSnapshot instance,
         Point center,
         double radius,
-        Color fill)
+        Color fill,
+        bool subdued)
     {
         var points = OrganismVisualGeometry.SkinPoints(instance.Skin, (float)radius, instance.Aim);
         if (points.Length < 2)
         {
             return;
         }
-        var pen = new Pen(new SolidColorBrush(ContrastColor(fill, strong: true)), Math.Clamp(radius * 0.09, 0.65, 1.35));
+        var pen = new Pen(new SolidColorBrush(ContrastColor(fill, strong: true), subdued ? 0.36 : 1.0), Math.Clamp(radius * 0.09, 0.65, 1.35));
         for (var index = 1; index < points.Length; index++)
         {
             context.DrawLine(
@@ -904,13 +917,16 @@ public sealed class WorldViewport : Control
         return null;
     }
 
-    private void DrawGrid(DrawingContext context)
+    private void DrawGrid(DrawingContext context, uint arenaArgb)
     {
         const double spacing = 48;
+        var bg = Color.FromUInt32(arenaArgb);
+        var grid = !OldColors && RenderSkins && (2 * bg.R + 7 * bg.G + bg.B) < 1100
+            ? DarkSlideGrid : LightSlideGrid;
         for (double x = spacing; x < Bounds.Width; x += spacing)
-            context.DrawLine(_gridPen, new Point(x, 0), new Point(x, Bounds.Height));
+            context.DrawLine(grid, new Point(x, 0), new Point(x, Bounds.Height));
         for (double y = spacing; y < Bounds.Height; y += spacing)
-            context.DrawLine(_gridPen, new Point(0, y), new Point(Bounds.Width, y));
+            context.DrawLine(grid, new Point(0, y), new Point(Bounds.Width, y));
     }
 
     private void DrawWorldFeatures(DrawingContext context, WorldOverlayProjection overlay)
@@ -962,6 +978,15 @@ public sealed class WorldViewport : Control
                 _ => ShotOwnerColor(shot.Owner),
             };
             var end = new Point(shot.End[0] * scaleX + _pan.X, shot.End[1] * scaleY + _pan.Y);
+            // Magnify a fictional faceted virus shell only on close inspection. The
+            // saved-color endpoint, trails and one-cycle typed impacts remain authoritative.
+            if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 2
+                && IsOnScreen(end, 8))
+            {
+                var shellRadius = Math.Clamp(1.5 * _zoom, 3.5, 8);
+                MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
+                    new SolidColorBrush(color), true);
+            }
             if (!drawFlash && shot.Color is not null)
             {
                 // Native saved-color shots use source PSet, with DrawWidth capped at two pixels.
