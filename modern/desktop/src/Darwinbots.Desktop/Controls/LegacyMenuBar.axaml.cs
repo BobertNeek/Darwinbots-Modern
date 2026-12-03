@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Darwinbots.Desktop.Core.LegacyMenus;
 
@@ -8,7 +9,6 @@ namespace Darwinbots.Desktop.Controls;
 
 public partial class LegacyMenuBar : UserControl
 {
-    private const string DefaultIconData = "M 3,3 L 13,3 13,13 3,13 Z";
     private const string RobotIconData = "M 8,1 A 7,7 0 1 0 8,15 A 7,7 0 1 0 8,1 M 5,7 A 1,1 0 1 0 5,9 M 11,7 A 1,1 0 1 0 11,9";
     private const string SettingsIconData = "M 7,1 L 9,1 10,4 13,3 14,5 12,7 15,8 14,11 11,10 10,13 7,13 6,10 3,11 2,8 5,7 3,5 4,3 7,4 Z";
     private const string ViewIconData = "M 1,8 Q 8,1 15,8 Q 8,15 1,8 M 8,5 A 3,3 0 1 0 8,11 A 3,3 0 1 0 8,5";
@@ -19,6 +19,11 @@ public partial class LegacyMenuBar : UserControl
     public LegacyMenuBar()
     {
         InitializeComponent();
+        SizeChanged += (_, args) =>
+        {
+            FinderCaption.IsVisible = args.NewSize.Width >= 760;
+            LabBadge.IsVisible = args.NewSize.Width >= 640;
+        };
         foreach (var menu in LegacyMenuCatalog.TopLevel)
         {
             var control = BuildMenu(menu, true);
@@ -47,6 +52,42 @@ public partial class LegacyMenuBar : UserControl
         }
     }
 
+    // A fresh view of the real menu is taken on each open. Hidden parents (notably
+    // E-Grid) hide their leaves even when the command itself is marked available.
+    private IEnumerable<LabCommandEntry> VisibleCommands()
+    {
+        foreach (var top in _topLevelItems)
+        foreach (var entry in Walk(top, string.Empty))
+            yield return entry;
+
+        static IEnumerable<LabCommandEntry> Walk(MenuItem item, string path)
+        {
+            if (!item.IsVisible) yield break;
+            var label = item.Header?.ToString() ?? string.Empty;
+            if (item.Tag is LegacyCommandId command)
+            {
+                yield return new LabCommandEntry(command, label, path, item.InputGesture?.ToString("p", null),
+                    item.IsEnabled, item.IsChecked, ToolTip.GetTip(item) as string);
+                yield break;
+            }
+            var next = path.Length == 0 ? label : $"{path}  ›  {label}";
+            foreach (var child in item.Items.OfType<MenuItem>())
+            foreach (var entry in Walk(child, next))
+                yield return entry;
+        }
+    }
+
+    private async void FindCommand_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var finder = new LabCommandFinder(VisibleCommands().ToArray());
+        var selection = await finder.ShowDialog<LegacyCommandId?>(owner);
+        // The simulation may have advanced while the picker was open. Reuse the
+        // normal dispatcher only if the chosen command is still available.
+        if (selection is { } id && VisibleCommands().Any(c => c.Id == id && c.Enabled))
+            CommandInvoked?.Invoke(this, new LegacyCommandInvokedEventArgs(id));
+    }
+
     private MenuItem BuildMenu(LegacyMenuItem model, bool topLevel = false)
     {
         var item = new MenuItem
@@ -72,6 +113,7 @@ public partial class LegacyMenuBar : UserControl
         if (model.Command is { } command)
         {
             item.Name = $"Command{command}";
+            item.Tag = command;
             AutomationProperties.SetAutomationId(item, item.Name);
             item.Icon = BuildIcon(model.IconKey ?? string.Empty);
             if (model.Shortcut is not null)
@@ -99,7 +141,7 @@ public partial class LegacyMenuBar : UserControl
         return item;
     }
 
-    private static PathIcon BuildIcon(string iconKey)
+    private static PathIcon? BuildIcon(string iconKey)
     {
         var data = iconKey switch
         {
@@ -107,9 +149,9 @@ public partial class LegacyMenuBar : UserControl
             "eye" or "vision" or "info" or "gauges" => ViewIconData,
             "settings" or "physics" or "mutation" or "rgb-settings" => SettingsIconData,
             "insert-bot" or "species" or "player" or "player-toggle" or "speciate" => RobotIconData,
-            _ => DefaultIconData,
+            _ => null,
         };
-        return new PathIcon
+        return data is null ? null : new PathIcon
         {
             Data = StreamGeometry.Parse(data),
             Width = 15,

@@ -8,10 +8,15 @@
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         KeyDown="SetupWindow_KeyDown">
   <Grid x:Name="SetupSurfaceGrid" RowDefinitions="64,*,34" ColumnDefinitions="210,*,290">
-    <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#FBF9F2" BorderBrush="#BEBBB2" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="210,*" Margin="18,0">
-        <TextBlock Text="DARWINBOTS" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="27" VerticalAlignment="Center" />
-        <Menu Grid.Column="1" Background="Transparent" VerticalAlignment="Center">
+    <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#193B35" BorderBrush="#315C4D" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="22,0" ColumnSpacing="20">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="ARTIFICIAL LIFE LABORATORY" FontSize="10" FontWeight="Bold" LetterSpacing="1.6" Foreground="#B3D7AA" />
+          <TextBlock Text="Darwinbots" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="24" Foreground="#F3F5EA"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="Culture workbench" VerticalAlignment="Center" Foreground="#D2E5D3" FontSize="17"/>
+        <Border Grid.Column="2" Background="#F2F3E9" Padding="4,0" CornerRadius="5" VerticalAlignment="Center">
+        <Menu Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="World setup menus">
           <MenuItem x:Name="FileMenu" Header="_FILE">
             <MenuItem x:Name="NewWorldMenuItem" Header="NEW WORLD" HotKey="Ctrl+N" Click="NewWorld_Click"/>
             <MenuItem x:Name="OpenSaveMenuItem" Header="OPEN SAVE..." HotKey="Ctrl+O" Click="OpenSave_Click"/>
@@ -28,6 +33,7 @@
             <MenuItem x:Name="AboutMenuItem" Header="ABOUT DARWINBOTS MODERN" HotKey="F1" Click="About_Click"/>
           </MenuItem>
         </Menu>
+        </Border>
       </Grid>
     </Border>
 
@@ -44,16 +50,61 @@
 
     <ScrollViewer Grid.Row="1" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="36,28" Spacing="18">
-        <TextBlock x:Name="StartingModeTitle" Classes="section" Text="STARTING MODE" FontSize="15"/>
-        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="16">
-          <RadioButton x:Name="StarterMode" GroupName="Mode" IsChecked="True" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉ + ♧" FontSize="30" HorizontalAlignment="Center" Foreground="#3E7336"/><TextBlock Text="STARTER BOTS + VEGETABLES" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
+        <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="#204A3D"/>
+        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+          <Grid.Styles>
+            <Style Selector="RadioButton.culture">
+              <Setter Property="HorizontalAlignment" Value="Stretch"/>
+              <Setter Property="VerticalAlignment" Value="Stretch"/>
+              <Setter Property="Template">
+                <ControlTemplate>
+                  <Border Name="Plate" Background="#FBFCF3" BorderBrush="#AEBBA8" BorderThickness="1" CornerRadius="6" Padding="11">
+                    <Grid>
+                      <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch"/>
+                      <Border Name="Seal" Width="16" Height="16" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Top"
+                              BorderThickness="1" BorderBrush="#768979" Background="#F2F4EA">
+                        <Path Name="Tick" IsVisible="False" Stroke="White" StrokeThickness="1.8" Data="M 3,7 L 6,10 11,4"/>
+                      </Border>
+                    </Grid>
+                  </Border>
+                </ControlTemplate>
+              </Setter>
+            </Style>
+            <Style Selector="RadioButton.culture:pointerover /template/ Border#Plate"><Setter Property="Background" Value="#EEF3E7"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Border#Plate"><Setter Property="BorderBrush" Value="#4B795D"/><Setter Property="Background" Value="#E2EEDE"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Border#Seal"><Setter Property="Background" Value="#285940"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+            <Style Selector="RadioButton.culture:focus-visible /template/ Border#Plate"><Setter Property="BorderBrush" Value="#123F86"/><Setter Property="BoxShadow" Value="inset 0 0 0 2 #123F86"/></Style>
+          </Grid.Styles>
+          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Column="0" GroupName="Mode" IsChecked="True" Click="Mode_Checked"
+                       AutomationProperties.Name="Starter bots + vegetables" AutomationProperties.HelpText="Active species with a food source." ToolTip.Tip="Active species with a food source.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 3,17 C 4,8 15,6 19,11 C 22,17 11,24 6,21 Z M 9,13 L 12,16 M 23,10 Q 23,2 33,3 Q 32,11 23,10 Z M 18,21 Q 20,15 27,17 Q 26,23 18,21 Z" Fill="#276247" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Established ecosystem" FontSize="11" Foreground="#445F4E" TextWrapping="Wrap"/>
+              <TextBlock Text="Starter bots + vegetables" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#1B352C"/>
+            </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotMode" Grid.Column="1" GroupName="Mode" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉" FontSize="30" HorizontalAlignment="Center"/><TextBlock Text="ZEROBOTS" FontWeight="Bold"/></StackPanel>
+          <RadioButton x:Name="ZerobotMode" Classes="culture" Grid.Column="1" GroupName="Mode" Click="Mode_Checked"
+                       AutomationProperties.Name="Zerobots" AutomationProperties.HelpText="Start with blank DNA and watch mutations." ToolTip.Tip="Start with blank DNA and watch mutations.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 3,14 C 3,9 12,8 14,12 C 16,17 8,20 5,18 Z M 19,8 C 20,4 28,4 29,8 C 31,13 22,14 20,12 Z M 21,21 C 22,17 29,17 30,20 C 31,24 24,26 21,24 Z" Fill="#75542E" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Blank founders" FontSize="11" Foreground="#445F4E" TextWrapping="Wrap"/>
+              <TextBlock Text="Zerobots" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#1B352C"/>
+            </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotVegetableMode" Grid.Column="2" GroupName="Mode" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉ + ♧" FontSize="30" HorizontalAlignment="Center" Foreground="#126173"/><TextBlock Text="ZEROBOTS + VEGETABLES" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
+          <RadioButton x:Name="ZerobotVegetableMode" Classes="culture" Grid.Column="2" GroupName="Mode" Click="Mode_Checked"
+                       AutomationProperties.Name="Zerobots + vegetables" AutomationProperties.HelpText="Blank founders alongside a food source." ToolTip.Tip="Blank founders alongside a food source.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 2,14 C 3,9 13,8 16,13 C 18,19 8,22 4,19 Z M 21,9 Q 23,2 31,3 Q 30,11 21,9 Z M 20,21 Q 20,14 29,15 Q 29,23 20,21 Z" Fill="#256167" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Mixed culture" FontSize="11" Foreground="#445F4E" TextWrapping="Wrap"/>
+              <TextBlock Text="Zerobots + vegetables" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#1B352C"/>
+            </StackPanel>
           </RadioButton>
         </Grid>
 
