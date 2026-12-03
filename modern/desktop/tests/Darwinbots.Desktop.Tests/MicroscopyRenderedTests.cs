@@ -35,7 +35,10 @@ public sealed class MicroscopyRenderedTests
                 WorldSize = [width, height], NativeCycle = 20, NativeScenePalette = new(0xffcedded,0xff15272e),
                 RenderInstances = cells.Select((c,i) => new RenderInstanceSnapshot((uint)i,bots[i].Position,
                     (float)(c.R/zoom),c.Pigment) { Generation=1, Aim=c.Aim, Vegetable=c.Species==4, Skin=[] }).ToArray(),
-                Shots = [new(new(0,1),At(258,112),At(269,114),[0,0],-7,1,1,90,10,false,0xfff69c85)],
+                Shots = [
+                    new(new(0,1),At(258,112),At(269,114),[0,0],-7,1,1,90,10,false,0xfff69c85),
+                    new(new(0,1),At(274,112),At(280,114),[0,0],-2,1,1,90,10,false,0xfff69c85),
+                ],
             };
             var viewport=new WorldViewport { ShowResourceGauges=false, ShowMovementVectors=false, ShowSelectedVision=false,
                 ToroidalWorld=false };
@@ -80,7 +83,8 @@ public sealed class MicroscopyRenderedTests
                 }
                 Assert.True(Diff(82,67,120,92)>550, "The close organism lost its optical relief.");
                 Assert.True(Diff(265,110,274,119)>5, "The magnified virus shell is missing.");
-                Assert.Equal(0,Diff(493,183,504,192));
+                // Stop before the y=192 grid line: the slide grid changes contrast, the dot must not.
+                Assert.Equal(0,Diff(493,183,504,191));
                 // Original native packet pigment survives even with a shell, on the same endpoint pixel.
                 var ink = false;
                 for (int y=112;y<=115;y++)
@@ -90,6 +94,14 @@ public sealed class MicroscopyRenderedTests
                     ink |= remaster.Rgba[k]==0xf6 && remaster.Rgba[k+1]==0x9c && remaster.Rgba[k+2]==0x85;
                 }
                 Assert.True(ink);
+
+                // Move the actual camera, not the image: saved-color normal and virus packets
+                // share pigment, while only the virus acquires a faceted inspection silhouette.
+                for (var i=0;i<6;i++) viewport.ZoomIn();
+                classic=Capture(false,"microscope-packets-classic.png");
+                remaster=Capture(true,"microscope-packets-remaster.png");
+                Assert.True(Diff(253,56,281,84)>65);
+                Assert.Equal(0,Diff(295,66,305,76));
             }
             finally { window.Close(); }
         }, CancellationToken.None);

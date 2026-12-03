@@ -981,9 +981,9 @@ public sealed class WorldViewport : Control
             // Magnify a fictional faceted virus shell only on close inspection. The
             // saved-color endpoint, trails and one-cycle typed impacts remain authoritative.
             if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 2
-                && IsOnScreen(end, 8))
+                && IsOnScreen(end, 11))
             {
-                var shellRadius = Math.Clamp(1.5 * _zoom, 3.5, 8);
+                var shellRadius = Math.Clamp(2.5 * _zoom, 5, 11);
                 MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
                     new SolidColorBrush(color), true);
             }
