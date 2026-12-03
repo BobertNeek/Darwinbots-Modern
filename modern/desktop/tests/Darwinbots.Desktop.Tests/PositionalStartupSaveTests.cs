@@ -74,6 +74,48 @@ public sealed class PositionalStartupSaveTests
     }
 
     [Fact]
+    public async Task FailedStartupDoesNotReplaceLastWorkingRecoveryArtifacts()
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-failed-start-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            var priorSetup = new WorldSetupOptions { Backend = "Cpu", Seed = 42, PopulationCapacity = 16 };
+            var priorSettings = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(priorSetup);
+            await storage.SaveLastStartAsync(priorSettings);
+            byte[] priorSave;
+            using (var engine = new NativeEngineClient(priorSetup))
+            {
+                engine.ImportSpecies(new("Surviving colony", "start stop", false, 0xff123456, 1, 1234, 0, false, 0));
+                engine.Tick(3);
+                priorSave = engine.Save();
+            }
+            await storage.SaveAutosaveAsync(priorSave);
+            var priorCheckpoint = storage.FindLatestAutosave();
+            var badPath = Path.Combine(profile.FullName, "truncated.db3s");
+            await File.WriteAllBytesAsync(badPath, "DB3S"u8.ToArray());
+
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var failed = new MainWindow([], priorSetup with { Seed = 99, LoadSavePath = badPath },
+                    NativeEngineClientFactory.Instance, storage);
+                try
+                {
+                    failed.Show();
+                    var model = Assert.IsType<MainWindowViewModel>(failed.DataContext);
+                    await WaitFor(() => model.Status.StartsWith("ENGINE ERROR", StringComparison.Ordinal));
+                }
+                finally { await LastExitResumeRenderedTests.CloseRuntimeAsync(failed); }
+            }, CancellationToken.None);
+
+            Assert.Equal(priorCheckpoint, storage.FindLatestAutosave());
+            Assert.Equal(priorSave, await File.ReadAllBytesAsync(priorCheckpoint!));
+            Assert.Equal(priorSettings, await File.ReadAllBytesAsync(storage.FindLastStart()!));
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task SetupStaysAvailableForExistingStartupOptionsOrAnUnresolvableSave()
     {
         var profile = Directory.CreateTempSubdirectory("darwinbots-positional-errors-");
