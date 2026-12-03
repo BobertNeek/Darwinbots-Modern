@@ -2989,12 +2989,10 @@ public sealed partial class MainWindow : Window
         var presentingStartup = true;
         try
         {
-            await _storage.SaveLastStartAsync(
-                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(CreateNextWorldSetup()));
-            if (_windowClosed) return;
+            var startupRecipe = CreateNextWorldSetup();
             _diagnostics.BeginSession(_storage.FindLastStart());
             _runtimeClock.Restart();
-            var worldSetup = CreateNextWorldSetup() with
+            var worldSetup = startupRecipe with
             {
                 NativeGaussianSpare = _initialNativeGaussianSpare,
                 NativeSunChange = _initialNativeSunChange,
@@ -3133,13 +3131,21 @@ public sealed partial class MainWindow : Window
             // Do not announce readiness ahead of those normal-priority UI posts.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             if (_windowClosed) return;
-            if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
-            else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
-            else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
-            else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
-            if (_setup.StartingMode is StartingMode.Zerobots or StartingMode.ZerobotsAndVegetables)
-                await ConfigureZerobotModeAsync();
+            var zerobot = _setup.StartingMode is StartingMode.Zerobots or StartingMode.ZerobotsAndVegetables;
+            if (zerobot) await ConfigureZerobotModeAsync();
             if (_windowClosed) return;
+
+            // A new world is a recovery source only after its saves, bots and mode all loaded.
+            await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(startupRecipe));
+            if (_windowClosed) return;
+            _diagnostics.BeginSession(_storage.FindLastStart());
+            if (!zerobot)
+            {
+                if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
+                else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
+                else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
+                else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
+            }
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
             if (_setup.ResumeRestartMode)
@@ -3155,7 +3161,8 @@ public sealed partial class MainWindow : Window
                 recover($"Restart mode could not be resumed. {error.Message}");
                 return;
             }
-            await HandleEngineErrorAsync(error, attemptRecovery: true);
+            // Use the existing recovery artifacts, not a checkpoint of the half-initialized world.
+            await HandleEngineErrorAsync(error, attemptRecovery: false);
         }
         finally { presentingStartup = false; }
     }
