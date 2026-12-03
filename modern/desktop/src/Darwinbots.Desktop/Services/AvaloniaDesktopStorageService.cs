@@ -450,23 +450,43 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             bufferSize: 4096,
             options: FileOptions.Asynchronous);
 
+    private const string CheckpointFileFormat = "'autosave-'yyyyMMdd-HHmmss-fffffff'.db3s'";
+
+    // The autosave folder may also hold named player saves; neither recovery nor rotation owns them.
+    private static IEnumerable<string> RollingCheckpoints(string directory) =>
+        Directory.EnumerateFiles(directory, "autosave-*.db3s")
+            .Where(path => DateTime.TryParseExact(Path.GetFileName(path), CheckpointFileFormat,
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .OrderByDescending(path => path, StringComparer.Ordinal);
+
     public string? FindLatestAutosave()
     {
         var directory = AutosaveDirectory();
         return Directory.Exists(directory)
-            ? Directory.GetFiles(directory, "*.db3s").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            ? RollingCheckpoints(directory).FirstOrDefault()
             : null;
     }
 
     public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save)
     {
         var directory = AutosaveDirectory();
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"autosave-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.db3s");
-        var temporary = path + ".tmp";
-        await File.WriteAllBytesAsync(temporary, save.ToArray());
-        File.Move(temporary, path, true);
-        foreach (var stale in Directory.GetFiles(directory, "*.db3s").OrderByDescending(File.GetLastWriteTimeUtc).Skip(5))
+        var stamp = DateTime.UtcNow;
+        while (true)
+        {
+            var path = Path.Combine(directory, stamp.ToString(CheckpointFileFormat, CultureInfo.InvariantCulture));
+            try
+            {
+                await WriteProfileFileAsync(path, save, overwrite: false);
+                break;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // Two windows can request a checkpoint on the same clock tick.
+                stamp = stamp.AddTicks(1);
+            }
+        }
+
+        foreach (var stale in RollingCheckpoints(directory).Skip(5))
             File.Delete(stale);
     }
 
@@ -506,7 +526,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     }
 
     public Task SaveLastExitSimulationAsync(ReadOnlyMemory<byte> save) =>
-        WriteLastExitFileAsync(LastExitSimulationPath(), save);
+        WriteProfileFileAsync(LastExitSimulationPath(), save);
 
     public string? FindRestartContinuation()
     {
@@ -515,7 +535,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     }
 
     public Task SaveRestartContinuationAsync(ReadOnlyMemory<byte> save) =>
-        WriteLastExitFileAsync(RestartContinuationPath(), save);
+        WriteProfileFileAsync(RestartContinuationPath(), save);
 
     public void ClearRestartContinuation()
     {
@@ -535,16 +555,16 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     }
 
     public Task SaveLastExitSettingsAsync(DesktopSettings settings) =>
-        WriteLastExitFileAsync(LastExitSettingsPath(), System.Text.Encoding.UTF8.GetBytes(settings.ToJson()));
+        WriteProfileFileAsync(LastExitSettingsPath(), System.Text.Encoding.UTF8.GetBytes(settings.ToJson()));
 
-    private static async Task WriteLastExitFileAsync(string path, ReadOnlyMemory<byte> bytes)
+    private static async Task WriteProfileFileAsync(string path, ReadOnlyMemory<byte> bytes, bool overwrite = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             await File.WriteAllBytesAsync(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, overwrite);
         }
         finally
         {
@@ -558,15 +578,8 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         return File.Exists(path) ? path : null;
     }
 
-    public async Task SaveLastStartAsync(ReadOnlyMemory<byte> settings)
-    {
-        var directory = AutosaveDirectory();
-        Directory.CreateDirectory(directory);
-        var path = LastStartPath();
-        var temporary = path + ".tmp";
-        await File.WriteAllBytesAsync(temporary, settings.ToArray());
-        File.Move(temporary, path, true);
-    }
+    public Task SaveLastStartAsync(ReadOnlyMemory<byte> settings) =>
+        WriteProfileFileAsync(LastStartPath(), settings);
 
     public async Task MarkFirstRunCompleteAsync()
     {
