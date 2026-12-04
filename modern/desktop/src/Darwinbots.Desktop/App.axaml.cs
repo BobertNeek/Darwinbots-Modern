@@ -123,8 +123,12 @@ public sealed partial class App : Application
 
         if (requested.IndexOfAny(['/', '\\', ':']) < 0 && !string.IsNullOrWhiteSpace(legacyDirectory))
         {
-            var legacySave = Path.Combine(legacyDirectory, "Saves", requested);
-            if (File.Exists(legacySave)) return Path.GetFullPath(legacySave);
+            // Legacy installations use both spellings. Preserve the original preference if both exist.
+            foreach (var folder in new[] { "Saves", "saves" })
+            {
+                var legacySave = Path.Combine(legacyDirectory, folder, requested);
+                if (File.Exists(legacySave)) return Path.GetFullPath(legacySave);
+            }
         }
         return null;
     }
