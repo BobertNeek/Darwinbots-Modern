@@ -256,16 +256,16 @@ if __name__=='__main__':
     # Minifying a full inspection tile in a single sample makes bright membranes
     # sparkle and dark inclusions vanish. Filter each tile in isolation so the
     # neighbouring lineage never bleeds across the edge of a mip.
-    for name, pixels in [('overview',24),('colony',72)]:
+    for name, pixels, overlap_lip in [('overview',24,True),('overview-low-light',24,False),('colony',72,False)]:
         strip=Image.new('RGBA',(pixels*count,pixels*2))
         for row in range(2):
             for i in range(count):
-                if name=='overview' and row==0 and i!=4:
+                if overlap_lip and row==0 and i!=4:
                     source=optical_material(i,overview=True)[1]
                 else:
                     source=atlas.crop((i*N,row*N,(i+1)*N,(row+1)*N))
                 tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
-                if name=='overview':
+                if pixels==24:
                     tile.putalpha(tile.getchannel('A').point(lambda a: round(a*.84)))
                 strip.paste(tile,(i*pixels,row*pixels))
         strip.save(OUT/f'relief-{name}.png',optimize=True)

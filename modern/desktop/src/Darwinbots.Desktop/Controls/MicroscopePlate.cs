@@ -22,6 +22,7 @@ internal static class MicroscopePlate
     private static readonly IBrush CollapsedCenter = new SolidColorBrush(Color.FromArgb(200,29,42,48));
     private static readonly Geometry[] Outlines = ReadOutlines();
     private static readonly Bitmap Overview = ReadRelief("relief-overview.png");
+    private static readonly Bitmap LowLightOverview = ReadRelief("relief-overview-low-light.png");
     private static readonly Bitmap Colony = ReadRelief("relief-colony.png");
     private static readonly Bitmap Inspection = ReadRelief("relief.png");
 
@@ -38,8 +39,13 @@ internal static class MicroscopePlate
         };
     }
 
+    // Encoded RGB approximation. Only nearly black pigment on nearly black
+    // paper needs the original light edge; normal specimens keep the overlap lip.
+    internal static bool IsLowLight(Color color) => 2 * color.R + 7 * color.G + color.B <= 320;
+
     internal static void Draw(DrawingContext context, Point center, double radius, double angle,
-        int form, ISolidColorBrush pigment, double outputScale, bool spent = false, SurfaceCache? cache = null)
+        int form, ISolidColorBrush pigment, double outputScale, bool spent = false, SurfaceCache? cache = null,
+        bool lowLightPlate = false)
     {
         var (sine, cosine) = Math.SinCos(angle);
         var transform = new Matrix(cosine * radius, sine * radius, -sine * radius, cosine * radius,
@@ -47,12 +53,15 @@ internal static class MicroscopePlate
         using var world = context.PushTransform(transform);
         // Choose using physical pixels so a scaled desktop doesn't get a blurry inspection.
         var diameter = 2 * radius * outputScale;
-        if (!spent && form != Virus && cache?.Get(form, pigment.Color, diameter) is { } surface)
+        var atlas = diameter > 112 ? Inspection : diameter > 36 ? Colony
+            : lowLightPlate && !spent && form != Virus && IsLowLight(pigment.Color) ? LowLightOverview
+            : Overview;
+        if (!spent && form != Virus && cache?.Get(form, pigment.Color, diameter, atlas) is { } surface)
         {
             context.DrawImage(surface, SurfaceTile);
             return;
         }
-        DrawLayers(context, form, pigment, diameter <= 36 ? Overview : diameter <= 112 ? Colony : Inspection, spent);
+        DrawLayers(context, form, pigment, atlas, spent);
     }
 
     private static void DrawLayers(DrawingContext context, int form, IBrush pigment, Bitmap atlas, bool spent)
@@ -81,17 +90,25 @@ internal static class MicroscopePlate
         private int _bytes;
         private int _builds, _retired;
         private bool _noDormantSurfaces;
+        private bool _lowLightPlate;
         private long _frame;
 
-        internal void BeginFrame()
+        internal void BeginFrame(bool lowLightPlate)
         {
+            // The plate rarely changes. Retire stale textures rather than adding
+            // a second cache key dimension or retaining two copies of every pigment.
+            if (_lowLightPlate != lowLightPlate)
+            {
+                Clear();
+                _lowLightPlate = lowLightPlate;
+            }
             _frame++;
             _builds = _retired = 0;
             _noDormantSurfaces = false;
             _misses.Clear();
         }
 
-        internal Bitmap? Get(int form, Color tint, double diameter)
+        internal Bitmap? Get(int form, Color tint, double diameter, Bitmap atlas)
         {
             if (diameter > 56) return null;
             var resolution = diameter <= 18 ? 40 : diameter <= 27 ? 58 : diameter <= 36 ? 78 : 120;
@@ -119,7 +136,7 @@ internal static class MicroscopePlate
                 using var graphics = sprite.CreateDrawingContext();
                 var scale = resolution / SurfaceTile.Width;
                 using var transform = graphics.PushTransform(new Matrix(scale, 0, 0, scale, resolution / 2.0, resolution / 2.0));
-                DrawLayers(graphics, form, new ImmutableSolidColorBrush(tint), diameter <= 36 ? Overview : Colony, spent: false);
+                DrawLayers(graphics, form, new ImmutableSolidColorBrush(tint), atlas, spent: false);
             }
             catch
             {

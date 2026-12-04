@@ -37,6 +37,7 @@ public sealed class WorldViewport : Control
     private SelectionRim? _focusRim;
     private double _focusBodyRadius;
     private double _objectiveDpi = 1;
+    private bool _lowLightPlate;
     private Size _reticleSize;
     private StreamGeometry? _reticleMarks;
     private EngineSnapshot _snapshot = EngineSnapshot.Empty;
@@ -305,7 +306,11 @@ public sealed class WorldViewport : Control
         DrawToroidalEdges(context);
         _frameContacts.Clear();
         _objectiveDpi = RenderScale;
-        _precomposedSurfaces.BeginFrame();
+        // With a pasted backdrop the arena colour does not describe the pixels
+        // behind a specimen. Keep the standard material rather than guessing.
+        _lowLightPlate = !(overlay.HasBackgroundImage && _backgroundImage is not null)
+            && MicroscopePlate.IsLowLight(Color.FromUInt32(arenaArgb));
+        _precomposedSurfaces.BeginFrame(_lowLightPlate);
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
@@ -417,7 +422,8 @@ public sealed class WorldViewport : Control
         {
             var form = SpecimenForm(instance, organism);
             // When zoomed out the silhouette reads; subpixel surface detail does not.
-            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent, selected ? null : _precomposedSurfaces);
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent,
+                selected ? null : _precomposedSurfaces, _lowLightPlate);
         }
         else
         {
