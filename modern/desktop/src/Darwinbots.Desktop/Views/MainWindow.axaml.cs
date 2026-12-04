@@ -4350,6 +4350,7 @@ public sealed partial class MainWindow : Window
             }
             _nativeRobotInfoWindow?.SetFollowedSnapshot(_session.LatestSnapshot, refreshDna: true);
             _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
+            if (!_windowClosed) PresentOpenedWorldArchive(sourcePath);
         }
         finally
         {
@@ -4357,6 +4358,16 @@ public sealed partial class MainWindow : Window
             _graphRecording.IsSuspended = false;
             _advanceGate.Release();
         }
+    }
+
+    private void PresentOpenedWorldArchive(string? sourcePath)
+    {
+        var fileName = Path.GetFileName(sourcePath);
+        var hasName = !string.IsNullOrWhiteSpace(fileName);
+        OpenedWorldArchive.Text = hasName ? fileName : "File name unavailable";
+        AutomationProperties.SetName(OpenedWorldArchive, $"Opened simulation: {OpenedWorldArchive.Text}");
+        OpenedArchiveDetails.IsVisible = true;
+        Title = hasName ? $"{fileName} | Darwinbots Modern" : "Darwinbots Modern";
     }
 
     private Task AdvanceSimulationAsync(uint count) => AdvanceSimulationCoreAsync(count, continuous: true);
