@@ -247,6 +247,7 @@ public static class NativeSnapshotParser
         {
             NativeCycle = native.NativeCycle,
             NativeSunOn = native.NativeSunOn,
+            NativeLightField = ParseNativeLightField(native.LightField, native.WorldSize),
             NativeF1Enabled = native.NativeF1Enabled,
             NativeScenePalette = native.ScenePalette is { } palette ? new(palette.ChartArgb, palette.ArenaArgb) : null,
             RenderInstances = renderInstances,
@@ -552,6 +553,27 @@ public static class NativeSnapshotParser
         return defaults;
     }
 
+    private static NativeLightFieldSnapshot? ParseNativeLightField(NativeLightField? field, float[]? worldSize)
+    {
+        if (field?.OccupiedFraction is not { } occupied || worldSize is not [var width, _]
+            || !float.IsFinite(width) || width <= 0 || !double.IsFinite(occupied) || occupied is < 0 or > 1)
+            return null;
+
+        NativeLightSpan? ParseSpan(double[]? span) =>
+            span is [var left, var right] && left >= 0 && right <= width && left <= right
+                ? new NativeLightSpan(left, right) : null;
+
+        var primary = ParseSpan(field.Primary);
+        var overflow = ParseSpan(field.Overflow);
+        return primary is { } valid && (field.Overflow is null || overflow.HasValue)
+            ? new(valid, overflow, occupied) : null;
+    }
+
+    private sealed record NativeLightField(
+        [property: JsonPropertyName("primary")] double[]? Primary,
+        [property: JsonPropertyName("overflow")] double[]? Overflow,
+        [property: JsonPropertyName("occupied_fraction")] double? OccupiedFraction);
+
     private sealed record NativeScenePalette(
         [property: JsonPropertyName("chart_argb")] uint ChartArgb,
         [property: JsonPropertyName("arena_argb")] uint ArenaArgb);
@@ -560,6 +582,7 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("tick")] ulong Tick,
         [property: JsonPropertyName("native_cycle")] int? NativeCycle,
         [property: JsonPropertyName("native_sun_on")] bool? NativeSunOn,
+        [property: JsonPropertyName("native_light_field")] NativeLightField? LightField,
         [property: JsonPropertyName("native_scene_palette")] NativeScenePalette? ScenePalette,
         [property: JsonPropertyName("world_size")] float[]? WorldSize,
         [property: JsonPropertyName("organisms")] NativeOrganism[] Organisms,

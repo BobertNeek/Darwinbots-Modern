@@ -51,6 +51,10 @@ public sealed class WorldViewport : Control
     private static readonly Pen ColonyCore = new(new SolidColorBrush(Color.FromArgb(165, 160, 200, 169)), 0.85);
     private static readonly Pen ClassicTie = new(new SolidColorBrush(Color.Parse("#718A68")), 0.9);
     private static readonly Pen LightSlideGrid = new(new SolidColorBrush(Color.Parse("#D9D8D0")), 0.6);
+    private static readonly IBrush HabitatLight = new ImmutableSolidColorBrush(Color.FromArgb(43, 232, 209, 152));
+    private static readonly IBrush SlideMount = new ImmutableSolidColorBrush(Color.FromRgb(20, 32, 39));
+    private static readonly Pen DarkArenaLip = new(new ImmutableSolidColorBrush(Color.FromArgb(137, 161, 207, 204)), 1);
+    private static readonly Pen PaleArenaLip = new(new ImmutableSolidColorBrush(Color.FromArgb(122, 32, 58, 63)), 1);
     private double _zoom = 1.0;
     private bool _zoomLocked;
     private Vector _pan;
@@ -298,9 +302,7 @@ public sealed class WorldViewport : Control
         var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
             ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
             : defaultArenaArgb;
-        context.FillRectangle(new SolidColorBrush(Color.FromUInt32(arenaArgb)), Bounds);
-        if (overlay.HasBackgroundImage && _backgroundImage is not null) context.DrawImage(_backgroundImage, Bounds);
-        DrawGrid(context, arenaArgb);
+        DrawArenaBackdrop(context, overlay, arenaArgb);
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
@@ -1027,6 +1029,98 @@ public sealed class WorldViewport : Control
                 return new WorldFeatureSelection(WorldFeatureKind.Teleporter, teleporter.Id);
         }
         return null;
+    }
+
+    private void DrawArenaBackdrop(DrawingContext context, WorldOverlayProjection overlay, uint arenaArgb)
+    {
+        var color = Color.FromUInt32(arenaArgb);
+        var arenaInk = new SolidColorBrush(color);
+        var background = overlay.HasBackgroundImage ? _backgroundImage : null;
+        if (_snapshot.NativeCycle.HasValue && !OldColors && RenderSkins && background is null && (!WrapX || !WrapY))
+        {
+            // Project the same finite axes as the cells, not the screen edge.
+            // A wrapped direction has no physical side to frame here.
+            var chamber = new Rect(
+                WrapX ? Bounds.Left : _pan.X, WrapY ? Bounds.Top : _pan.Y,
+                WrapX ? Bounds.Width : _snapshot.WorldSize[0] * ScaleX * _zoom,
+                WrapY ? Bounds.Height : _snapshot.WorldSize[1] * ScaleY * _zoom);
+            var visible = Bounds.Intersect(chamber);
+            if (visible.Width < Bounds.Width - .5 || visible.Height < Bounds.Height - .5)
+            {
+                if (visible.Width <= 0 || visible.Height <= 0)
+                {
+                    context.FillRectangle(SlideMount, Bounds);
+                    return;
+                }
+
+                // Paint the complementary strips after the etched reticle. Avoid
+                // clipping the drawing layer or clearing the whole surface twice.
+                // A one-pixel underlap gives fractional edges a solid backing.
+                var backing = new Rect(visible.Left - 1, visible.Top - 1, visible.Width + 2, visible.Height + 2);
+                context.FillRectangle(arenaInk, backing.Intersect(Bounds));
+                DrawNativeDirectLight(context);
+                DrawGrid(context, arenaArgb);
+                FillSlideMount(context, visible);
+
+                var lip = 2 * color.R + 7 * color.G + color.B < 1100 ? DarkArenaLip : PaleArenaLip;
+                if (!WrapX && chamber.Left > Bounds.Left)
+                    context.DrawLine(lip, new Point(visible.Left + .5, visible.Top), new Point(visible.Left + .5, visible.Bottom));
+                if (!WrapX && chamber.Right < Bounds.Right)
+                    context.DrawLine(lip, new Point(visible.Right - .5, visible.Top), new Point(visible.Right - .5, visible.Bottom));
+                if (!WrapY && chamber.Top > Bounds.Top)
+                    context.DrawLine(lip, new Point(visible.Left, visible.Top + .5), new Point(visible.Right, visible.Top + .5));
+                if (!WrapY && chamber.Bottom < Bounds.Bottom)
+                    context.DrawLine(lip, new Point(visible.Left, visible.Bottom - .5), new Point(visible.Right, visible.Bottom - .5));
+                return;
+            }
+        }
+
+        context.FillRectangle(arenaInk, Bounds);
+        if (background is not null) context.DrawImage(background, Bounds);
+        else DrawNativeDirectLight(context);
+        DrawGrid(context, arenaArgb);
+    }
+
+    private void DrawNativeDirectLight(DrawingContext context)
+    {
+        if (OldColors || !RenderSkins || _snapshot.NativeSunOn != true
+            || _snapshot.NativeLightField is not { } field || !_snapshot.NativeCycle.HasValue)
+            return;
+
+        // No boundary to reveal under the ordinary full-field sun. The overlay
+        // indicates direct illumination, not depth, plant yield or a physical wall.
+        var primary = field.Primary;
+        if (primary.Left <= 0 && primary.Right >= _snapshot.WorldSize[0]) return;
+
+        var top = WrapY ? Bounds.Top : Math.Max(Bounds.Top, _pan.Y);
+        var bottom = WrapY ? Bounds.Bottom
+            : Math.Min(Bounds.Bottom, _pan.Y + _snapshot.WorldSize[1] * ScaleY * _zoom);
+        if (bottom <= top) return;
+
+        var scaleX = ScaleX * _zoom;
+        DrawDirectLightSpan(context, primary, top, bottom, scaleX);
+        if (field.Overflow is { } overflow)
+            DrawDirectLightSpan(context, overflow, top, bottom, scaleX);
+    }
+
+    private void DrawDirectLightSpan(DrawingContext context, NativeLightSpan span, double top, double bottom, double scaleX)
+    {
+        var left = Math.Max(Bounds.Left, span.Left * scaleX + _pan.X);
+        var right = Math.Min(Bounds.Right, span.Right * scaleX + _pan.X);
+        if (right > left)
+            context.FillRectangle(HabitatLight, new Rect(left, top, right - left, bottom - top));
+    }
+
+    private void FillSlideMount(DrawingContext context, Rect chamber)
+    {
+        if (chamber.Top > Bounds.Top)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, Bounds.Top, Bounds.Width, chamber.Top - Bounds.Top));
+        if (chamber.Bottom < Bounds.Bottom)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, chamber.Bottom, Bounds.Width, Bounds.Bottom - chamber.Bottom));
+        if (chamber.Left > Bounds.Left)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, chamber.Top, chamber.Left - Bounds.Left, chamber.Height));
+        if (chamber.Right < Bounds.Right)
+            context.FillRectangle(SlideMount, new Rect(chamber.Right, chamber.Top, Bounds.Right - chamber.Right, chamber.Height));
     }
 
     private void DrawGrid(DrawingContext context, uint arenaArgb)

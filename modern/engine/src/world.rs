@@ -581,6 +581,16 @@ pub struct LineageEntry {
     pub depth: u32,
 }
 
+/// Display-only projection of the native direct-light band, in world X units.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NativeLightField {
+    pub primary: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<[f64; 2]>,
+    /// The existing native fraction of usable area occupied by robots.
+    pub occupied_fraction: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     #[serde(default = "default_snapshot_schema_version")]
@@ -592,6 +602,9 @@ pub struct Snapshot {
     /// Last effective state of the original Sun button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_sun_on: Option<bool>,
+    /// Geometry of the native light field; effective activation is native_sun_on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_light_field: Option<NativeLightField>,
     #[serde(default)]
     pub native_f1_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -659,6 +672,7 @@ impl Default for Snapshot {
             tick: 0,
             native_cycle: None,
             native_sun_on: None,
+            native_light_field: None,
             native_f1_enabled: false,
             gene_activation_meter: None,
             native_scene_palette: None,
@@ -698,6 +712,7 @@ impl PartialEq for Snapshot {
         self.tick == other.tick
             && self.native_cycle == other.native_cycle
             && self.native_sun_on == other.native_sun_on
+            && self.native_light_field == other.native_light_field
             && self.native_f1_enabled == other.native_f1_enabled
             && self.gene_activation_meter == other.gene_activation_meter
             && self.native_scene_palette == other.native_scene_palette
@@ -2065,6 +2080,7 @@ impl From<Db3sV2Snapshot> for Snapshot {
             tick: value.tick,
             native_cycle: None,
             native_sun_on: None,
+            native_light_field: None,
             native_f1_enabled: false,
             gene_activation_meter: None,
             native_scene_palette: None,
@@ -2982,6 +2998,7 @@ impl Engine {
                 tick: 0,
                 native_cycle: None,
                 native_sun_on: None,
+                native_light_field: None,
                 native_f1_enabled: false,
                 gene_activation_meter: None,
                 native_scene_palette: None,
@@ -14611,6 +14628,26 @@ impl Engine {
         });
     }
 
+    fn native_light_field(&self) -> Option<NativeLightField> {
+        self.native_cycle?;
+        let width = f64::from(self.config.world_width);
+        let (position, range) = self.vegetation_runtime.native_band_position_and_range();
+        if !width.is_finite() || width <= 0.0 || !position.is_finite() || !range.is_finite() {
+            return None;
+        }
+
+        let [raw_primary, raw_overflow] =
+            native_sun_band_bounds(self.config.world_width, position, range);
+        let clip = |span: [f64; 2]| span.map(|x| x.clamp(0.0, width));
+        let primary = clip(raw_primary);
+        let overflow = clip(raw_overflow);
+        Some(NativeLightField {
+            primary,
+            overflow: (overflow != primary && overflow[0] < overflow[1]).then_some(overflow),
+            occupied_fraction: self.native_light_availability(),
+        })
+    }
+
     fn publish_snapshot(&mut self) {
         self.project_native_energy_stats();
         if self.native_random.is_some() {
@@ -14693,6 +14730,7 @@ impl Engine {
             tick: self.tick,
             native_cycle: self.native_cycle,
             native_sun_on: self.native_sun_on(),
+            native_light_field: self.native_light_field(),
             native_f1_enabled: self.native_f1_enabled(),
             gene_activation_meter: self.snapshot.gene_activation_meter.take(),
             native_scene_palette: self.native_scene_palette,
@@ -15792,7 +15830,7 @@ fn zerobot_seed_score(robot: &RobotState) -> i64 {
         .round_ties_even() as i64
 }
 
-fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range: f64) -> bool {
+fn native_sun_band_bounds(world_width: f32, sun_position: f64, sun_range: f64) -> [[f64; 2]; 2] {
     let width = f64::from(world_width);
     let half = (0.25 + sun_range.powi(3) * 0.75) / 2.0;
     // The source stores all four endpoints as Long and compares raw pos.x.
@@ -15808,6 +15846,12 @@ fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range:
         stop2 = stop - width;
         start2 = 0.0;
     }
+    [[start, stop], [start2, stop2]]
+}
+
+fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range: f64) -> bool {
+    let [[start, stop], [start2, stop2]] =
+        native_sun_band_bounds(world_width, sun_position, sun_range);
     let x = f64::from(x);
     (x >= start2 && x <= stop2) || (x >= start && x <= stop)
 }
