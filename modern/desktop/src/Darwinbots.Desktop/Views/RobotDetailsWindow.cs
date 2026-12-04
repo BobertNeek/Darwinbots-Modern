@@ -589,10 +589,13 @@ public sealed class RobotDetailsWindow : Window
         {
             if (!IsVisible) return;
             SynchronizePostDnaMemoryWatch();
-            if (_readFocus is not null && snapshot.Tick != _followedTick)
-                SetFollowedSnapshot(snapshot);
+            // A native follower may still have a queued frame from the replaced
+            // world. Its current selection and values belong to one live cut.
+            var presented = _readFocus is not null && _session is { } session ? session.LatestSnapshot : snapshot;
+            if (_readFocus is not null && presented.Tick != _followedTick)
+                SetFollowedSnapshot(presented);
             else
-                SetSnapshot(snapshot);
+                SetSnapshot(presented);
         });
     }
 

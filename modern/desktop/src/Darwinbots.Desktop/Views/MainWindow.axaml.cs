@@ -112,6 +112,7 @@ public sealed partial class MainWindow : Window
     private bool _navigationInFlight;
     private bool _editingLiveSettings;
     private int _worldLoadGeneration;
+    private int _loadingSnapshotGeneration;
     private bool _showingNativeRobotMutationRates;
     private bool _simulationFileCommandInFlight;
     private bool _resumeAfterSimulationFileCommand;
@@ -3060,11 +3061,13 @@ public sealed partial class MainWindow : Window
             _session.SnapshotPublished += snapshot =>
             {
                 var loading = _loadingSimulation;
+                var generation = Volatile.Read(ref _loadingSnapshotGeneration);
+                if (generation == 0) generation = Volatile.Read(ref _worldLoadGeneration);
                 var graphGeneration = _graphRecording.Generation;
                 if (!loading && snapshot.OrdinaryRestartPending) return;
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    if (_windowClosed) return;
+                    if (_windowClosed || generation < _worldLoadGeneration) return;
                     var ordinaryRestarted = snapshot.OrdinaryRestartCount > _presentedOrdinaryRestartCount;
                     if (!loading && ordinaryRestarted)
                         _runtimeClock.Restart();
@@ -4438,6 +4441,9 @@ public sealed partial class MainWindow : Window
             if (_session is not { } session || _savingLastExit) return null;
             beforeLoad?.Invoke(session);
             _loadingSimulation = true;
+            // Tag replacement publications from the engine thread even before
+            // native load reports success. Rejected loads do not advance the live cut.
+            Volatile.Write(ref _loadingSnapshotGeneration, _worldLoadGeneration + 1);
             InvalidateTeleporterDrag();
             _pendingHighlightedDrag = null;
             Viewport.CancelHighlightedDrag();
@@ -4483,13 +4489,24 @@ public sealed partial class MainWindow : Window
                 viewer.SetFocus(_viewModel.SelectedKey, _session.LatestSnapshot);
                 await UpdateGeneActivationWatchAsync(_session, viewer, true, _viewModel.SelectedKey);
             }
-            _nativeRobotInfoWindow?.SetFollowedSnapshot(_session.LatestSnapshot, refreshDna: true);
-            _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
-            if (!_windowClosed) PresentOpenedWorldArchive(openedPath);
+            if (!_windowClosed)
+            {
+                // The player can immediately select a restored robot. Do not
+                // let a queued presentation callback define when Load is ready.
+                var loaded = session.LatestSnapshot;
+                _viewModel.Update(loaded, _runtimeClock.Elapsed, _activeCostMultiplier);
+                Viewport.SetSnapshot(loaded);
+                Viewport.SelectKeys(_playerBotHighlights, _viewModel.SelectedKey);
+                _nativeRobotInfoWindow?.SetFollowedSnapshot(loaded, refreshDna: true);
+                _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
+                RefreshLegacyMenuStates();
+                PresentOpenedWorldArchive(openedPath);
+            }
             return openedPath;
         }
         finally
         {
+            Volatile.Write(ref _loadingSnapshotGeneration, 0);
             _loadingSimulation = false;
             _graphRecording.IsSuspended = false;
             _advanceGate.Release();
