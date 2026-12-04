@@ -90,6 +90,8 @@ public sealed partial class MainWindow : Window
     private readonly IReadOnlyList<string> _startupArguments;
     private readonly IReadOnlyList<StartupDnaImport> _startupBots;
     private WorldSetupOptions _setup;
+    private readonly string _startupRecipeId = Guid.NewGuid().ToString("N");
+    private bool _lastStartRecipeUnavailable;
     private float? _initialNativeGaussianSpare;
     private byte? _initialNativeSunChange;
     private NativeProcessCachesSnapshot? _initialNativeProcessCaches;
@@ -2934,15 +2936,18 @@ public sealed partial class MainWindow : Window
         {
             if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
             {
+                if (_lastStartRecipeUnavailable)
+                    return LegacyCommandResult.Failure("LAST START SETTINGS COULD NOT BE UPDATED");
                 _viewModel.Status = $"LAST START SETTINGS READY · {Path.GetFileName(path)}";
                 return LegacyCommandResult.Success(_viewModel.Status);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var recovered = await LoadRecoverableAutosaveAsync(path, cancellationToken);
+            var recovered = await LoadRecoverableAutosaveAsync(path, cancellationToken, repairLiveRecipe: true);
             if (recovered is null) _diagnostics.ClearRecoveryArtifact();
             _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovered);
             _viewModel.Status = recovered is not null
                 ? $"RECOVERED · {Path.GetFileName(recovered)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
+            if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             ClearRecoveryPanel();
             return LegacyCommandResult.Success(_viewModel.Status);
         }
@@ -3211,9 +3216,16 @@ public sealed partial class MainWindow : Window
             if (_windowClosed) return;
 
             // A new world is a recovery source only after its saves, bots and mode all loaded.
-            await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(startupRecipe));
+            var recipe = System.Text.Json.JsonSerializer.SerializeToNode(startupRecipe)!.AsObject();
+            recipe["StartupId"] = _startupRecipeId;
+            try { await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recipe)); }
+            catch (Exception error) when (_setup.IsAutosaveRecovery && error is (IOException or UnauthorizedAccessException))
+            {
+                _lastStartRecipeUnavailable = true;
+                System.Diagnostics.Trace.TraceWarning($"Recovered world is active; last-start settings could not be saved: {error.Message}");
+            }
             if (_windowClosed) return;
-            _diagnostics.BeginSession(_storage.FindLastStart());
+            _diagnostics.BeginSession(_lastStartRecipeUnavailable ? null : _storage.FindLastStart());
             if (recoveredAutosave is not null)
                 _diagnostics.RecordCheckpoint(_session.LatestSnapshot.Tick, recoveredAutosave);
             if (!zerobot)
@@ -3225,6 +3237,7 @@ public sealed partial class MainWindow : Window
                     ? $"AUTOSAVE RECOVERED · {Path.GetFileName(recoveredAutosave)}" : "AUTOSAVE RECOVERED · NO VERIFIED BACKUP FILE";
                 else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
             }
+            if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
             UpdateCompactPlaybackAvailability(ClientSize.Width < CompactRuntimeWidth && LabDetailsToggle.IsChecked != true);
@@ -4367,7 +4380,7 @@ public sealed partial class MainWindow : Window
             return sourcePath;
         }, resumeRestartMode);
 
-    private async Task<string?> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default)
+    private async Task<string?> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default, bool repairLiveRecipe = false)
     {
         if (_windowClosed || _savingLastExit || _navigationInFlight || _session is not { } owner)
             throw new OperationCanceledException();
@@ -4416,8 +4429,15 @@ public sealed partial class MainWindow : Window
                 }
                 // Native has now accepted exactly these bytes. A vanished source
                 // or failed protection must not turn that success into another load.
-                return acknowledgement is null ? path
+                var verified = acknowledgement is null ? path
                     : await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement, path);
+                if (repairLiveRecipe && !string.Equals(verified, path, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    // A failed metadata write is not a failed native load. Never try a second world.
+                    _lastStartRecipeUnavailable = !await _storage.RepairLastStartRecoverySourceAsync(_startupRecipeId, path, verified);
+                }
+                return verified;
             }
             throw new InvalidDataException($"No usable autosave. {firstFailure}");
         }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);

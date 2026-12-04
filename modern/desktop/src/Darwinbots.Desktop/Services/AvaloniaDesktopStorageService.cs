@@ -924,8 +924,57 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         return File.Exists(path) ? path : null;
     }
 
-    public Task SaveLastStartAsync(ReadOnlyMemory<byte> settings) =>
-        WriteProfileFileAsync(LastStartPath(), settings);
+    public async Task SaveLastStartAsync(ReadOnlyMemory<byte> settings)
+    {
+        var path = LastStartPath();
+        using var gate = await AcquireLastStartWriterAsync(path);
+        await WriteProfileFileAsync(path, settings);
+    }
+
+    // The persistent lock has no payload. Do not unlink it: another desktop process may
+    // already be waiting on the same inode. Recipe copies are still published by rename.
+    private static async Task<FileStream> AcquireLastStartWriterAsync(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (attempt < 40) { await Task.Delay(25); }
+        }
+    }
+
+    public async Task<bool> RepairLastStartRecoverySourceAsync(string startupId, string admittedPath, string? verifiedPath)
+    {
+        var path = LastStartPath();
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(admittedPath, verifiedPath, comparison)) return true;
+        try
+        {
+            using var gate = await AcquireLastStartWriterAsync(path);
+            JsonObject recipe;
+            using (var file = File.OpenRead(path))
+            {
+                // An unrecognized or excessively large *diagnostic recipe* must not be
+                // rewritten. This limit never applies to world/backup file reads.
+                if (file.Length > 8 * 1024 * 1024
+                    || await JsonNode.ParseAsync(file) is not JsonObject value) return false;
+                recipe = value;
+            }
+            if (recipe["StartupId"]?.GetValue<string>() != startupId
+                || !string.Equals(recipe["LoadSavePath"]?.GetValue<string>(), admittedPath, comparison))
+                return true; // A different startup owns the recipe, even if it used the same save name.
+            recipe["LoadSavePath"] = verifiedPath;
+            await WriteProfileFileAsync(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recipe));
+            return true;
+        }
+        catch (FileNotFoundException) { return true; } // nothing there still points at a stale source
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Last-start source was not updated: {error.Message}");
+            return false;
+        }
+    }
 
     public async Task MarkFirstRunCompleteAsync()
     {

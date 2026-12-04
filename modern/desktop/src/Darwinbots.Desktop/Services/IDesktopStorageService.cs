@@ -91,6 +91,9 @@ public interface IDesktopStorageService
     Task MarkFirstRunCompleteAsync() => Task.CompletedTask;
     string? FindLastStart() => null;
     Task SaveLastStartAsync(ReadOnlyMemory<byte> settings) => Task.CompletedTask;
+    // Only official startup-recipe writers participate. Providers without one are unaffected.
+    Task<bool> RepairLastStartRecoverySourceAsync(string startupId, string admittedPath, string? verifiedPath) =>
+        Task.FromResult(true);
     GlobalSettings? LoadGlobalSettings() => null;
     Task SaveGlobalSettingsAsync(GlobalSettings settings) => Task.CompletedTask;
     bool? LoadGraphClosePreference() => null;
