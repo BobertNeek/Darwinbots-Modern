@@ -460,12 +460,13 @@ public sealed partial class MainWindow : Window
         RuntimeToolbarShell.Classes.Set("compactLab", compact);
         LegacyToolbarScroller.AllowAutoHide = !compact;
         JumpCaption.IsVisible = width >= 760;
-        SpeciesPanel.IsVisible = !compact;
-        OrganismPanel.IsVisible = !compact;
-        MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "250,*,280");
-        Grid.SetColumnSpan(PlayfieldPanel, compact ? 3 : 1);
-        Grid.SetColumn(RecoveryPanel, compact ? 0 : 1);
-        Grid.SetColumnSpan(RecoveryPanel, compact ? 3 : 1);
+        var openPond = compact || (_setup.PreferPondView && LabDetailsToggle.IsChecked != true);
+        SpeciesPanel.IsVisible = !openPond;
+        OrganismPanel.IsVisible = !openPond;
+        MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(openPond ? "0,*,0" : "250,*,280");
+        Grid.SetColumnSpan(PlayfieldPanel, openPond ? 3 : 1);
+        Grid.SetColumn(RecoveryPanel, openPond ? 0 : 1);
+        Grid.SetColumnSpan(RecoveryPanel, openPond ? 3 : 1);
         UpdateCompactPlayfield(compact);
     }
 
@@ -3242,7 +3243,7 @@ public sealed partial class MainWindow : Window
             if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
-            UpdateCompactPlaybackAvailability(ClientSize.Width < CompactRuntimeWidth && LabDetailsToggle.IsChecked != true);
+            UpdateCompactPlaybackAvailability(IsPondView(ClientSize.Width < CompactRuntimeWidth));
             if (_setup.ResumeRestartMode)
             {
                 _runTimer.Start();
@@ -3267,10 +3268,15 @@ public sealed partial class MainWindow : Window
         if (_session is null) return;
         LocalModeKindSelector.SelectedIndex = (int)LocalModeKind.Zerobot;
         _viewModel.LocalMode.SelectKind(LocalModeKind.Zerobot);
-        var config = _viewModel.LocalMode.BuildConfiguration() with
+        // Startup publishes an idle local-mode snapshot before configuration;
+        // its zero round/cycle bounds are not valid for a Zerobot search.
+        var draft = _viewModel.LocalMode.BuildConfiguration();
+        var config = draft with
         {
             Kind = LocalModeKind.Zerobot,
             MaximumPopulation = _setup.PopulationCapacity,
+            MaximumRounds = draft.MaximumRounds == 0 ? 1u : draft.MaximumRounds,
+            MaximumCycles = draft.MaximumCycles == 0 ? 15_000UL : draft.MaximumCycles,
         };
         await _session.ConfigureLocalModeAsync(config);
         _viewModel.LocalMode.MarkConfigured();

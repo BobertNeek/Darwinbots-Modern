@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Core.LegacyMenus;
 
 namespace Darwinbots.Desktop.Views;
@@ -7,16 +8,19 @@ namespace Darwinbots.Desktop.Views;
 public sealed partial class MainWindow
 {
     private void LabDetails_Click(object? sender, RoutedEventArgs e) =>
-        UpdateCompactPlayfield(ClientSize.Width < CompactRuntimeWidth);
+        UpdateResponsiveLayout(ClientSize.Width);
 
     private async void InspectCell_Click(object? sender, RoutedEventArgs e) =>
         await ExecuteLegacyMenuCommandAsync(LegacyCommandId.RobotShowInfo);
 
+    private bool IsPondView(bool compact) => (compact || _setup.PreferPondView) && LabDetailsToggle.IsChecked != true;
+
     private void UpdateCompactPlayfield(bool compact)
     {
-        var play = compact && LabDetailsToggle.IsChecked != true;
-        LabDetailsToggle.IsVisible = compact;
+        var play = IsPondView(compact);
+        LabDetailsToggle.IsVisible = compact || _setup.PreferPondView;
         PlayfieldPanel.Classes.Set("compactPlay", play);
+        EvolutionStrip.IsVisible = _setup.PreferPondView;
         Viewport.ShowSelectionDiagnostics = !play;
         CompactPlayGuide.IsVisible = play;
         CompactWorldFiles.IsVisible = play;
@@ -31,13 +35,30 @@ public sealed partial class MainWindow
         LabInstruments.IsVisible = !play;
         LabStatusStrip.IsVisible = !play;
         InterfaceTitle.IsVisible = !compact;
-        WorldStatusLight.IsVisible = !compact;
+        WorldStatusLight.IsVisible = !LabDetailsToggle.IsVisible;
         MainSurfaceGrid.RowDefinitions[3].Height = new GridLength(play ? 0 : 170);
         MainSurfaceGrid.RowDefinitions[4].Height = new GridLength(play ? 0 : 62);
         PlaybackCaption.Text = play ? "WATCH YOUR WORLD" : "PLAYBACK";
         RunButton.Content = play ? "Play" : "RUN";
         PauseButton.Content = play ? "Pause" : "PAUSE";
         UpdateCompactPlaybackAvailability(play);
+    }
+
+    private void FindOffspring_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_session is not { } session) return;
+        var snapshot = session.LatestSnapshot;
+        var selected = _viewModel.SelectedOrganism;
+        var child = (selected is { Offspring: > 0 } ? PhylogenyModel.LatestLivingChild(snapshot, selected) : null)
+            ?? PhylogenyModel.LatestLivingChild(snapshot);
+        if (child is not { } key) return;
+        _playerBotHighlights.Clear();
+        _viewModel.Select(key);
+        Viewport.SelectKey(key);
+        _following = true;
+        Viewport.FollowKey(key);
+        _viewModel.Status = "Following the newest living offspring.";
+        RefreshLegacyMenuStates();
     }
 
     private void UpdateCompactPlaybackAvailability(bool play)

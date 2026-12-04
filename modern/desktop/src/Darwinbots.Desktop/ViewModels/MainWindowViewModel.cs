@@ -46,6 +46,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _selectedVelocity = "0.0, 0.0";
     private const string SelectCellHint = "Click a cell, then choose Cell info.";
     private string _selectedCellCaption = SelectCellHint;
+    private bool _canFindOffspring;
+    private string _findOffspringLabel = "Find newborn";
+    private string _evolutionSummary = "Evolution · Waiting for a world";
+    private string _evolutionCell = "Click a cell to see its family.";
     private string _selectedParents = "NONE / NONE";
     private string _selectedActivity = "NONE";
     private double _ticksPerSecond;
@@ -111,6 +115,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public int SelectedPoisoned { get => _selectedPoisoned; private set => Set(ref _selectedPoisoned, value); }
     public string SelectedVelocity { get => _selectedVelocity; private set => Set(ref _selectedVelocity, value); }
     public string SelectedCellCaption { get => _selectedCellCaption; private set => Set(ref _selectedCellCaption, value); }
+    public bool CanFindOffspring { get => _canFindOffspring; private set => Set(ref _canFindOffspring, value); }
+    public string FindOffspringLabel { get => _findOffspringLabel; private set => Set(ref _findOffspringLabel, value); }
+    public string EvolutionSummary { get => _evolutionSummary; private set => Set(ref _evolutionSummary, value); }
+    public string EvolutionCell { get => _evolutionCell; private set => Set(ref _evolutionCell, value); }
     public string SelectedParents { get => _selectedParents; private set => Set(ref _selectedParents, value); }
     public string SelectedActivity { get => _selectedActivity; private set => Set(ref _selectedActivity, value); }
     public double TicksPerSecond { get => _ticksPerSecond; private set => Set(ref _ticksPerSecond, value); }
@@ -186,6 +194,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         Births = snapshot.Stats.Births;
         Deaths = snapshot.Stats.Deaths;
         Mutations = snapshot.Stats.Mutations;
+        uint? deepest = null;
+        foreach (var cell in snapshot.Organisms)
+        {
+            if (cell is { Exists: true, IsCorpse: false, IsHidden: false, LineageGeneration: { } depth }
+                && (deepest is null || depth > deepest.Value))
+                deepest = depth;
+        }
+        var family = deepest is { } generation ? $" · generation {generation:N0}" : string.Empty;
+        EvolutionSummary = $"Evolution · {Population:N0} alive · {snapshot.Stats.SelfReproductions:N0} natural births · {Deaths:N0} deaths · {Mutations:N0} mutations{family}";
         Shots = snapshot.Stats.ShotsFired;
         ProjectileImpacts = snapshot.Stats.ProjectileImpacts;
         PlantEnergyGenerated = snapshot.Stats.PlantEnergyGenerated;
@@ -284,6 +301,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         SelectedCellCaption = selected is null
             ? SelectCellHint
             : $"{(selected.Vegetable ? "Plant" : "Cell")} · {species ?? "Unknown species"}";
+        var hasSelectedChild = selected is { Offspring: > 0 } && PhylogenyModel.LatestLivingChild(_snapshot, selected) is not null;
+        CanFindOffspring = hasSelectedChild || (_snapshot.Stats.Births > 0 && PhylogenyModel.LatestLivingChild(_snapshot) is not null);
+        FindOffspringLabel = hasSelectedChild ? "Find offspring" : "Find newborn";
+        EvolutionCell = selected is { Exists: true, IsCorpse: false, IsHidden: false }
+            ? $"{SelectedCellCaption} · {(selected.LineageGeneration is { } depth ? $"generation {depth:N0}" : "generation unknown")} · {selected.Offspring:N0} offspring"
+            : "Click a cell to see its family.";
         SelectedBody = selected?.Body ?? 0;
         SelectedWaste = selected?.Waste ?? 0;
         SelectedShell = selected?.Shell ?? 0;

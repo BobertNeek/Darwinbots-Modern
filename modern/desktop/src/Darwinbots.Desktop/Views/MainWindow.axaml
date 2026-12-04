@@ -33,7 +33,7 @@
   </Window.Styles>
   <Grid RowDefinitions="34,*" Background="{DynamicResource WindowBrush}">
     <controls:LegacyMenuBar x:Name="HistoricMenuBar" Grid.Row="0" />
-  <Grid x:Name="MainSurfaceGrid" Grid.Row="1" RowDefinitions="Auto,0,*,170,62,40" ColumnDefinitions="250,*,280">
+  <Grid x:Name="MainSurfaceGrid" Grid.Row="1" RowDefinitions="Auto,Auto,*,170,62,40" ColumnDefinitions="250,*,280">
     <Border x:Name="RuntimeToolbarShell" Grid.Row="0" Grid.ColumnSpan="3" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,2">
       <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="6,2">
         <Grid.Styles>
@@ -294,6 +294,19 @@
       </Grid>
     </Border>
 
+    <Border x:Name="EvolutionStrip" IsVisible="False" Grid.Row="1" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}"
+            Padding="10,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="1">
+          <TextBlock Text="{Binding EvolutionSummary}" FontWeight="SemiBold" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock Text="{Binding EvolutionCell}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+        </StackPanel>
+        <Button x:Name="FindOffspringButton" Grid.Column="1" Content="{Binding FindOffspringLabel}" VerticalAlignment="Center"
+                IsVisible="{Binding CanFindOffspring}" Click="FindOffspring_Click"
+                ToolTip.Tip="Follow the latest living offspring of this cell, or the latest newborn in the pond."/>
+      </Grid>
+    </Border>
     <Border x:Name="PlayfieldPanel" Grid.Row="2" Grid.Column="1" Classes="panel" Margin="4,8,4,4" ClipToBounds="True">
       <Grid>
         <controls:WorldViewport x:Name="Viewport" Focusable="True" AutomationProperties.Name="Simulation playfield" AutomationProperties.HelpText="Click a robot to select it. Click an empty world position for insertion or placement tools." />

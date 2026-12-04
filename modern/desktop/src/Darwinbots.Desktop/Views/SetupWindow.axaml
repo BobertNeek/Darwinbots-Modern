@@ -83,7 +83,7 @@
     <ScrollViewer x:Name="SpeciesRosterScroll" Grid.Row="2" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="28,22" Spacing="12">
         <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
-        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="6">
           <Grid.Styles>
             <Style Selector="RadioButton.culture">
               <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -108,7 +108,16 @@
             <Style Selector="RadioButton.culture:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True"/></Style>
             <Style Selector="RadioButton.culture:focus-visible /template/ Border#Plate"><Setter Property="BorderBrush" Value="{DynamicResource CultureFocus}"/><Setter Property="BorderThickness" Value="3"/><Setter Property="Padding" Value="9"/></Style>
           </Grid.Styles>
-          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Column="0" GroupName="Mode" IsChecked="True" Click="Mode_Checked"
+          <RadioButton x:Name="EvolutionMode" Classes="culture" Grid.Row="0" Grid.ColumnSpan="3"
+                       GroupName="Mode" Click="Mode_Checked" AutomationProperties.Name="Evolution pond"
+                       AutomationProperties.HelpText="Start with a small population that can have offspring early.">
+            <StackPanel Spacing="3" Margin="0,0,22,0">
+              <TextBlock Text="Evolution pond · recommended" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+              <TextBlock Text="48 founders. Watch families grow as cells reproduce, mutate and compete."
+                         TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Row="1" Grid.Column="0" GroupName="Mode" IsChecked="True" Click="Mode_Checked"
                        AutomationProperties.Name="Plants and animals" AutomationProperties.HelpText="Start with active cells and plants they can eat." ToolTip.Tip="Start with active cells and plants they can eat.">
             <StackPanel Spacing="4">
               <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
@@ -118,17 +127,17 @@
               <TextBlock Text="Plants and animals" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotMode" Classes="culture" Grid.Column="1" GroupName="Mode" Click="Mode_Checked"
-                       AutomationProperties.Name="Zerobots" AutomationProperties.HelpText="Start with blank DNA and watch mutations." ToolTip.Tip="Start with blank DNA and watch mutations.">
+          <RadioButton x:Name="ZerobotMode" Classes="culture" Grid.Row="1" Grid.Column="1" GroupName="Mode" Click="Mode_Checked"
+                       AutomationProperties.Name="Zerobots" AutomationProperties.HelpText="Advanced: early generations may not move or feed." ToolTip.Tip="Advanced: early generations may not move or feed.">
             <StackPanel Spacing="4">
               <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
                 <Path Data="M 3,14 C 3,9 12,8 14,12 C 16,17 8,20 5,18 Z M 19,8 C 20,4 28,4 29,8 C 31,13 22,14 20,12 Z M 21,21 C 22,17 29,17 30,20 C 31,24 24,26 21,24 Z" Fill="{DynamicResource CultureAmber}" Opacity="0.85" />
               </Canvas>
-              <TextBlock Text="Blank founders" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="Blank DNA · slow evolution" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
               <TextBlock Text="Zerobots" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotVegetableMode" Classes="culture" Grid.Column="2" GroupName="Mode" Click="Mode_Checked"
+          <RadioButton x:Name="ZerobotVegetableMode" Classes="culture" Grid.Row="1" Grid.Column="2" GroupName="Mode" Click="Mode_Checked"
                        AutomationProperties.Name="Zerobots + vegetables" AutomationProperties.HelpText="Blank founders alongside a food source." ToolTip.Tip="Blank founders alongside a food source.">
             <StackPanel Spacing="4">
               <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
@@ -151,7 +160,12 @@
         </Border>
 
         <StackPanel Spacing="3" Margin="0,8,0,0">
-          <TextBlock Classes="section" Text="SPECIES ROSTER" FontSize="15"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="section" Text="SPECIES ROSTER" FontSize="15" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" x:Name="BuildSetupFounderButton" Content="Build bot" Click="BuildSetupFounder_Click"
+                  AutomationProperties.Name="Build a custom founder"
+                  ToolTip.Tip="Design a new founder for this roster without writing DNA."/>
+          </Grid>
           <TextBlock Text="Set the founders for each species. Open Edit for DNA mutation rates, placement and restrictions."
                      TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
         </StackPanel>
@@ -187,7 +201,7 @@
                       <controls:SettingSlider WholeNumbers="True" Value="{Binding InitialEnergy}" Minimum="1" Maximum="32000" AutomationProperties.Name="Initial energy"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="2" ToolTip.Tip="Legacy mutation rate for older modern worlds. For DB2 rates use Edit.">
-                      <TextBlock Text="Legacy rate" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBlock Text="Legacy mutation rate" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
                       <controls:SettingSlider Minimum="0" Maximum="100" Value="{Binding MutationRate, Mode=TwoWay}"
                                    Increment="0.1" FormatString="0.0'%'" AutomationProperties.Name="Legacy mutation rate"/>
                     </StackPanel>

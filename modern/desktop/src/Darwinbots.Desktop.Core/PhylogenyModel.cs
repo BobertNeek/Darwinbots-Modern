@@ -19,6 +19,28 @@ public sealed record PhylogenyLink(OrganismKey Parent, OrganismKey Child);
 
 public static class PhylogenyModel
 {
+    public static OrganismKey? LatestLivingChild(EngineSnapshot snapshot, OrganismSnapshot? parent = null)
+    {
+        var parentKey = parent is null ? (OrganismKey?)null : new(parent.Slot, parent.Generation);
+        OrganismSnapshot? latest = null;
+        foreach (var child in snapshot.Organisms)
+        {
+            if (!child.Exists || child.IsCorpse || child.IsHidden) continue;
+            if (parentKey is { } key)
+            {
+                if (child.Slot == key.Slot && child.Generation == key.Generation) continue;
+                var nativeMatch = parent!.UniqueId != 0 && child.ParentAbsoluteId == parent.UniqueId;
+                if (!nativeMatch && child.Parents?.Contains(key) != true) continue;
+            }
+            else if (child.ParentAbsoluteId is not > 0 && child.Parents?.Any(ancestor => ancestor.HasValue) != true)
+                continue;
+            if (latest is null || child.BirthCycle > latest.BirthCycle
+                || (child.BirthCycle == latest.BirthCycle && child.Slot > latest.Slot))
+                latest = child;
+        }
+        return latest is null ? null : new OrganismKey(latest.Slot, latest.Generation);
+    }
+
     public static int? CountNativeDescendants(EngineSnapshot snapshot, OrganismKey focus)
     {
         var ancestor = snapshot.Organisms.FirstOrDefault(robot =>

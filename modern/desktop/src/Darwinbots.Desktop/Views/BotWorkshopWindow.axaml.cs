@@ -18,9 +18,10 @@ public sealed partial class BotWorkshopWindow : Window
         StyleSelector.SelectedIndex = 0;
     }
 
-    public BotWorkshopWindow(Func<SpeciesImport, Task<string>> release) : this()
+    public BotWorkshopWindow(Func<SpeciesImport, Task<string>> release, string action = "Release into pond") : this()
     {
         _release = release;
+        ReleaseButton.Content = action;
     }
 
     public string ResultMessage { get; private set; } = string.Empty;

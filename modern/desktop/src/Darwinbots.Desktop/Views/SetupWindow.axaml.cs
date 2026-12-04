@@ -257,6 +257,8 @@ public sealed partial class SetupWindow : Window
     private void Mode_Checked(object? sender, RoutedEventArgs e)
     {
         if (!_controlsReady) return;
+        if (ReferenceEquals(sender, EvolutionMode) && DesktopControlRules.IsMaximumSpeed(Speed.SelectedIndex))
+            Speed.LoadTicks(1);
         LoadMode(CurrentMode());
     }
 
@@ -266,7 +268,13 @@ public sealed partial class SetupWindow : Window
         Species.Clear();
         try
         {
-            if (mode == StartingMode.StarterBotsAndVegetables)
+            if (mode == StartingMode.StarterBotsAndVegetables && EvolutionMode.IsChecked == true)
+            {
+                AddWorkshopSpecies(BotWorkshop.Build("Reef grazer", FounderStyle.Grazer, 24, 5_500, 9_000), 12);
+                AddWorkshopSpecies(BotWorkshop.Build("Amber roamer", FounderStyle.Roamer, 34, 4_500, 8_000), 12);
+                AddWorkshopSpecies(BotWorkshop.Build("Sun leaf", FounderStyle.SunCell, 0, 6_600, 6_000), 24);
+            }
+            else if (mode == StartingMode.StarterBotsAndVegetables)
             {
                 Species.Add(new("Alga Minimalis", ReadBundled("Alga_Minimalis_Chloroplastus.txt"), true, 0xff4c963b, 300, 1_000, 0.5, true,
                     nativeSkin: _nativeSpeciesImport));
@@ -295,6 +303,25 @@ public sealed partial class SetupWindow : Window
         if (appearance is not null) uniformState = appearance.UniformState;
         return Task.FromResult(appearance);
     };
+
+    private void AddWorkshopSpecies(SpeciesImport draft, int count) =>
+        Species.Add(new(draft.Name, draft.Dna, draft.Vegetable, draft.Color, count,
+            draft.InitialEnergy, draft.MutationRate, draft.Reseed, skin: draft.Skin,
+            mutationProfile: draft.MutationProfile, nativeSkin: _nativeSpeciesImport));
+
+    private async void BuildSetupFounder_Click(object? sender, RoutedEventArgs e)
+    {
+        var designer = new BotWorkshopWindow(draft =>
+        {
+            if (Species.Any(row => row.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("That name is already in the roster. Pick a different name.");
+            AddWorkshopSpecies(draft, draft.InitialCount);
+            return Task.FromResult($"Added {draft.Name} to this pond’s founders.");
+        }, "Add to roster");
+        FitSetupDialog(designer);
+        if (await designer.ShowDialog<bool>(this))
+            SetupStatus.Text = designer.ResultMessage;
+    }
 
     private async void AddDna_Click(object? sender, RoutedEventArgs e)
     {
@@ -453,6 +480,7 @@ public sealed partial class SetupWindow : Window
         return new WorldSetupOptions
         {
             StartingMode = mode,
+            PreferPondView = !_speciesEditor && EvolutionMode.IsChecked == true,
             ZerobotSustenance = sustenance,
             AutomaticZerobotProgression = AutomaticProgression.IsChecked == true,
             OrdinaryRestartOnExtinction = OrdinaryRestartToggle.IsChecked == true,
@@ -499,7 +527,10 @@ public sealed partial class SetupWindow : Window
     }
 
     private Db2VegetationOptions ReadSetupVegetation(StartingMode mode, ZerobotSustenance sustenance) =>
-        !_speciesEditor && !_startingChloroplastsConfigured && _environment.Vegetation.StartChloroplasts == 0
+        !_speciesEditor && EvolutionMode.IsChecked == true && !_startingChloroplastsConfigured
+            && _environment.Vegetation.StartChloroplasts == 0
+            ? _environment.Vegetation with { StartChloroplasts = 160 }
+            : !_speciesEditor && !_startingChloroplastsConfigured && _environment.Vegetation.StartChloroplasts == 0
             && mode != StartingMode.StarterBotsAndVegetables && sustenance == ZerobotSustenance.PhotosyntheticZerobots
             ? _environment.Vegetation with { StartChloroplasts = 16_000 }
             : _environment.Vegetation;
