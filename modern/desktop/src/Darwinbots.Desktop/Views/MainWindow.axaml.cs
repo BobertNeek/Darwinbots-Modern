@@ -237,6 +237,7 @@ public sealed partial class MainWindow : Window
         _graphRecording.NativeSettingsChanged += PersistGraphRecordingSettings;
         _zerobotProgression = null;
         InitializeComponent();
+        LegacyToolbarScroller.AddHandler(PointerWheelChangedEvent, ScrollCompactLabTools, RoutingStrategies.Tunnel);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
         Viewport.NativeOldColors = _nativeOldColors;
         Viewport.OldColors = _globalSettings.Main.OldColors == true;
@@ -448,7 +449,8 @@ public sealed partial class MainWindow : Window
     private void UpdateResponsiveLayout(double width)
     {
         if (width <= 0) return;
-        var compact = width < 860;
+        var compact = width < CompactRuntimeWidth;
+        LegacyToolbarScroller.AllowAutoHide = !compact;
         JumpCaption.IsVisible = width >= 760;
         SpeciesPanel.IsVisible = !compact;
         OrganismPanel.IsVisible = !compact;
