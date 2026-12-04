@@ -14,6 +14,7 @@ internal static class MicroscopePlate
     private const int TileCount = Chain + 1;
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
+    private static readonly IBrush CollapsedCenter = new SolidColorBrush(Color.FromArgb(200,29,42,48));
     private static readonly Geometry[] Outlines = ReadOutlines();
     private static readonly Bitmap Overview = ReadRelief("relief-overview.png");
     private static readonly Bitmap Colony = ReadRelief("relief-colony.png");
@@ -33,7 +34,7 @@ internal static class MicroscopePlate
     }
 
     internal static void Draw(DrawingContext context, Point center, double radius, double angle,
-        int form, IBrush pigment, double outputScale)
+        int form, IBrush pigment, double outputScale, bool spent = false)
     {
         var (sine, cosine) = Math.SinCos(angle);
         var transform = new Matrix(cosine * radius, sine * radius, -sine * radius, cosine * radius,
@@ -43,8 +44,15 @@ internal static class MicroscopePlate
         // Choose using physical pixels so a scaled desktop doesn't get a blurry inspection.
         var diameter = 2 * radius * outputScale;
         var atlas = diameter <= 36 ? Overview : diameter <= 112 ? Colony : Inspection;
-        var tile = atlas.Size.Height;
-        context.DrawImage(atlas, new Rect(form * tile, 0, tile, tile), UnitTile);
+        var tile = atlas.Size.Width / TileCount;
+        context.DrawImage(atlas, new Rect(form * tile, spent ? tile : 0, tile, tile), UnitTile);
+    }
+
+    internal static void MarkCollapsedDot(DrawingContext context, Point center, double radius)
+    {
+        // Keep underlying native colour. At low magnification show the dark,
+        // flattened void rather than trying to draw three subpixel folds.
+        context.DrawEllipse(CollapsedCenter, null, center, radius * .61, Math.Max(.5, radius * .23));
     }
 
     internal static StreamGeometry EtchReticle(Size size, double spacing)
