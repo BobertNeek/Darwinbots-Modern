@@ -449,6 +449,7 @@ public sealed partial class MainWindow : Window
     {
         if (width <= 0) return;
         var compact = width < 860;
+        JumpCaption.IsVisible = width >= 760;
         SpeciesPanel.IsVisible = !compact;
         OrganismPanel.IsVisible = !compact;
         MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "250,*,280");
@@ -3449,7 +3450,7 @@ public sealed partial class MainWindow : Window
         _maximumSpeed = DesktopControlRules.IsMaximumSpeed(RuntimeSpeed.SelectedIndex);
         if (_maximumSpeed) _maximumBatch = _ticksPerUpdate;
         UpdateRunTimerInterval();
-        _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/FRAME";
+        _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/UPDATE";
     }
 
     private void UpdateRunTimerInterval() =>
@@ -3504,7 +3505,12 @@ public sealed partial class MainWindow : Window
         try
         {
             await _session.SwitchBackendAsync(target);
-            _viewModel.Status = $"BACKEND SWITCHED TO {_session.LatestSnapshot.Backend}";
+            var snapshot = _session.LatestSnapshot;
+            var report = MainWindowViewModel.DescribeComputeBackend(snapshot.Backend, snapshot.ComputeCapabilities);
+            _viewModel.Status = string.Equals(target, "Gpu", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(snapshot.Backend, "Gpu", StringComparison.OrdinalIgnoreCase)
+                ? "GPU NOT ACTIVE · RUNNING ON CPU"
+                : $"COMPUTE BACKEND · {report.Badge}";
         }
         catch (Exception error) { await HandleEngineErrorAsync(error, attemptRecovery: true); }
     }

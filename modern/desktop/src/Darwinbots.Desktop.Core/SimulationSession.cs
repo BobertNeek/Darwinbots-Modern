@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Darwinbots.Desktop.Core;
 
@@ -12,6 +13,8 @@ public sealed class SimulationSession : IAsyncDisposable
     private volatile bool _deferSnapshotPublication;
     private readonly Stopwatch _performanceClock = Stopwatch.StartNew();
     private ulong? _lastPublishedTick;
+    private EngineCapabilities? _computeCapabilities;
+    private string? _capabilitiesBackend;
     private float[]? _pendingPlayerBotPointer;
     private float[]? _appliedPlayerBotPointer;
 
@@ -572,7 +575,11 @@ public sealed class SimulationSession : IAsyncDisposable
     public Task SwitchBackendAsync(string backend, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(backend);
-        return Enqueue(engine => engine.SwitchBackend(backend), cancellationToken);
+        return Enqueue(engine =>
+        {
+            engine.SwitchBackend(backend);
+            _capabilitiesBackend = null;
+        }, cancellationToken);
     }
 
     public Task AddObstacleAsync(ObstacleSnapshot obstacle, CancellationToken cancellationToken = default) =>
@@ -1065,6 +1072,7 @@ public sealed class SimulationSession : IAsyncDisposable
         {
             if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
             else engine.Load(save);
+            _capabilitiesBackend = null;
             _appliedPlayerBotPointer = null;
             SetPlayerBotPointer(null);
             // Modern checkpoints already contain their original source bindings.
@@ -1122,16 +1130,29 @@ public sealed class SimulationSession : IAsyncDisposable
 
                 var snapshot = _engine.Snapshot();
                 var elapsed = _performanceClock.Elapsed.TotalSeconds;
+                // Re-read only at startup, load, switch or an actual fallback.
+                // A diagnostic failure must not stop the simulation or change rates.
+                if (!string.Equals(_capabilitiesBackend, snapshot.Backend, StringComparison.OrdinalIgnoreCase))
+                {
+                    _capabilitiesBackend = snapshot.Backend;
+                    try { _computeCapabilities = _engine.Capabilities(); }
+                    catch (Exception error) when (error is InvalidOperationException or NotSupportedException or JsonException
+                        or InvalidDataException or EntryPointNotFoundException)
+                    {
+                        _computeCapabilities = null;
+                    }
+                }
                 var advanced = command.MeasureTicks && _lastPublishedTick is { } previous && snapshot.Tick >= previous
                     ? snapshot.Tick - previous
                     : 0;
-                if (elapsed > 0)
-                    snapshot = snapshot with {
-                        TicksPerSecond = _deferSnapshotPublication && !command.MeasureTicks
-                            ? LatestSnapshot.TicksPerSecond
-                            : advanced / elapsed,
-                        SnapshotsPerSecond = 1.0 / elapsed,
-                    };
+                snapshot = snapshot with
+                {
+                    ComputeCapabilities = _computeCapabilities,
+                    TicksPerSecond = elapsed <= 0 ? snapshot.TicksPerSecond
+                        : _deferSnapshotPublication && !command.MeasureTicks ? LatestSnapshot.TicksPerSecond
+                        : advanced / elapsed,
+                    SnapshotsPerSecond = elapsed > 0 ? 1.0 / elapsed : snapshot.SnapshotsPerSecond,
+                };
                 _lastPublishedTick = snapshot.Tick;
                 _performanceClock.Restart();
                 if (command.ViewportFrame is { } viewportFrame)

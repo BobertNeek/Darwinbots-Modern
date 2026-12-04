@@ -15,6 +15,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _cycleLabel = "0";
     private int _population;
     private string _backend = "STARTING";
+    private string _backendBadge = "STARTING";
+    private string _backendHelp = "Waiting for the simulation engine.";
+    private EngineCapabilities? _displayedComputeCapabilities;
     private string _status = "INITIALIZING ENGINE";
     private string _selectedId = "NONE";
     private string _selectedColor = "#858982";
@@ -77,6 +80,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public string CycleLabel { get => _cycleLabel; private set => Set(ref _cycleLabel, value); }
     public int Population { get => _population; private set => Set(ref _population, value); }
     public string Backend { get => _backend; private set => Set(ref _backend, value); }
+    public string BackendBadge { get => _backendBadge; private set => Set(ref _backendBadge, value); }
+    public string BackendHelp { get => _backendHelp; private set => Set(ref _backendHelp, value); }
     public string Status { get => _status; set => Set(ref _status, value); }
     public string SelectedId { get => _selectedId; private set => Set(ref _selectedId, value); }
     public string SelectedColor { get => _selectedColor; private set => Set(ref _selectedColor, value); }
@@ -160,7 +165,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         CycleLabel = snapshot.NativeCycle?.ToString(CultureInfo.InvariantCulture)
             ?? snapshot.Tick.ToString(CultureInfo.InvariantCulture);
         Population = snapshot.Population;
-        Backend = snapshot.Backend;
+        if (Backend != snapshot.Backend || !ReferenceEquals(_displayedComputeCapabilities, snapshot.ComputeCapabilities))
+        {
+            Backend = snapshot.Backend;
+            _displayedComputeCapabilities = snapshot.ComputeCapabilities;
+            (BackendBadge, BackendHelp) = DescribeComputeBackend(Backend, _displayedComputeCapabilities);
+        }
         if (_selectedKey is null && !_selectionWasLost)
             _selectedKey = snapshot.PlayerBot.Enabled ? snapshot.PlayerBot.Focus : SelectDefaultOrganism(snapshot);
         if (_selectedKey is { } selected && !Contains(selected))
@@ -312,6 +322,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }) is { } selected
             ? new OrganismKey(selected.Slot, selected.Generation)
             : null;
+    }
+
+    internal static (string Badge, string Help) DescribeComputeBackend(string backend, EngineCapabilities? reported)
+    {
+        if (string.Equals(backend, "Gpu", StringComparison.OrdinalIgnoreCase))
+            return ("GPU (unverified)", "Active: GPU compute path. The adapter type is not reported, so hardware acceleration is unverified. Select the backend button to switch to CPU.");
+        if (!string.Equals(backend, "Cpu", StringComparison.OrdinalIgnoreCase))
+            return ("BACKEND UNKNOWN", "The active simulation backend is not reported.");
+
+        const string tryGpu = " Select the backend button to try GPU compute.";
+        if (reported is { } capabilities
+            && string.Equals(capabilities.ActiveBackend, backend, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(capabilities.FallbackReason))
+        {
+            // Auto's receipt carries a policy reason, not a benchmark of this machine.
+            if (capabilities.GpuAvailable)
+                return ("CPU (Auto)", "Active: CPU under the current Auto policy. GPU compute is available as an opt-in; adapter type and speed are not implied." + tryGpu);
+            return ("CPU fallback", $"Active: CPU fallback. The GPU path was unavailable: {capabilities.FallbackReason}" + tryGpu);
+        }
+        return ("CPU", "Active: CPU. No GPU acceleration is in use." + tryGpu);
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

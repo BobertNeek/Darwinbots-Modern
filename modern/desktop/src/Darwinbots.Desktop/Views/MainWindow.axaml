@@ -40,13 +40,14 @@
           <Button x:Name="PauseButton" Classes="transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
           <Button x:Name="TurboButton" Content="TURBO" ToolTip.Tip="Toggle turbo simulation and viewport rendering" AutomationProperties.Name="Toggle turbo mode" KeyboardNavigation.TabIndex="3" Click="Turbo_Click" />
           <Grid Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
-            <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Simulation speed (F9)"
-                                     AutomationProperties.Name="Simulation speed" KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
+            <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Pacing (F9): ticks per simulation update. MAX adjusts batches automatically. Not measured speed or display FPS."
+                                     AutomationProperties.Name="Simulation pacing"
+                                     AutomationProperties.HelpText="Ticks per simulation update. MAX adjusts batches automatically. Not display FPS." KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
             <TextBlock Grid.Column="1" Text="{Binding #RuntimeSpeed.Caption}" FontSize="10" VerticalAlignment="Center" IsHitTestVisible="False"/>
           </Grid>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
-          <TextBlock Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="JumpCaption" Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
           <Button x:Name="JumpWorld" Classes="jump" Content="World" Tag="{Binding #ToolbarSlot01}" KeyboardNavigation.TabIndex="5" Click="JumpLabTools_Click"
                   AutomationProperties.Name="Jump to file and world tools" ToolTip.Tip="Scroll to file and world tools"/>
           <Button x:Name="JumpObserve" Classes="jump" Content="Observe" Tag="{Binding #GraphsButton}" KeyboardNavigation.TabIndex="6" Click="JumpLabTools_Click"
@@ -63,7 +64,9 @@
           <Button x:Name="LoadButton" Content="LOAD" ToolTip.Tip="Load a simulation" AutomationProperties.Name="LOAD SIMULATION" AutomationProperties.HelpText="Load an offline simulation file." KeyboardNavigation.TabIndex="11" Click="Load_Click" />
           <Button x:Name="SaveButton" Content="SAVE" ToolTip.Tip="Save the simulation" AutomationProperties.Name="SAVE SIMULATION" AutomationProperties.HelpText="Save the current offline simulation." KeyboardNavigation.TabIndex="12" Click="Save_Click" />
           <Border x:Name="ToolbarSlot04" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 1" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="BackendButton" Content="{Binding Backend}" KeyboardNavigation.TabIndex="13" Click="SwitchBackend_Click" />
+          <Button x:Name="BackendButton" Content="{Binding Backend}" KeyboardNavigation.TabIndex="13" Click="SwitchBackend_Click"
+                  AutomationProperties.Name="Switch simulation backend" AutomationProperties.HelpText="{Binding BackendHelp}"
+                  ToolTip.Tip="{Binding BackendHelp}" />
           <Button x:Name="ResetButton" Content="RESET" ToolTip.Tip="Reset simulation" AutomationProperties.Name="RESET SIMULATION" AutomationProperties.HelpText="Stop the current simulation and start a fresh local world." KeyboardNavigation.TabIndex="14" Click="Reset_Click" />
           <Button x:Name="SunButton" Content="SUN ON" ToolTip.Tip="Toggle the simulation sun" AutomationProperties.Name="SUN ON" AutomationProperties.HelpText="Toggle daytime sunlight in the local simulation." KeyboardNavigation.TabIndex="15" Click="Sun_Click" />
           <Button x:Name="TrayButton" Content="TRAY" ToolTip.Tip="Hide the window to the tray" AutomationProperties.Name="STEALTH TRAY MODE" AutomationProperties.HelpText="Hide the shell while the local simulation continues." KeyboardNavigation.TabIndex="16" Click="HideToTray_Click" />
@@ -98,8 +101,17 @@
             <TextBlock Classes="section" Text="CYCLE" FontSize="10" VerticalAlignment="Center"/>
             <TextBlock x:Name="CycleValue" Grid.Column="1" Text="{Binding CycleLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CycleLabel}" FontWeight="Bold" FontSize="14" AutomationProperties.Name="Simulation cycle"/>
           </Grid>
-          <TextBlock Text="{Binding TicksPerSecond, StringFormat='{}{0:0.0} t/s'}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-          <TextBlock Text="{Binding SnapshotsPerSecond, StringFormat='{}{0:0.0} snap/s'}" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
+          <TextBlock x:Name="SimulationTickRate" Text="{Binding TicksPerSecond, StringFormat='{}{0:0.0} ticks/s'}" FontSize="11"
+                     Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding TicksPerSecond, StringFormat='Measured simulation ticks per second: {0:0.0}'}"
+                     ToolTip.Tip="Measured simulation ticks per second. This is not display FPS."/>
+          <TextBlock x:Name="SnapshotUpdateRate" Text="{Binding SnapshotsPerSecond, StringFormat='{}{0:0.0} snap/s'}" FontSize="10"
+                     Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding SnapshotsPerSecond, StringFormat='Engine snapshots per second: {0:0.0}; not display FPS'}"
+                     ToolTip.Tip="Engine snapshots published per second, not rendered frames. Display FPS is not measured here."/>
+          <TextBlock x:Name="ActiveComputeBackend" Text="{Binding BackendBadge}" FontSize="10" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding BackendHelp}" ToolTip.Tip="{Binding BackendHelp}"/>
         </StackPanel>
       </Grid>
     </Border>

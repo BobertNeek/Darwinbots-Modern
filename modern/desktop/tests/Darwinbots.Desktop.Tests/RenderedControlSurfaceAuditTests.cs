@@ -1952,7 +1952,7 @@ public sealed class RenderedControlSurfaceAuditTests
                 Assert.Contains("LIVE SETTINGS APPLIED", viewModel.Status, StringComparison.Ordinal);
 
                 AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 1);
-                Assert.Contains("5 TICKS/FRAME", viewModel.Status, StringComparison.Ordinal);
+                Assert.Contains("5 TICKS/UPDATE", viewModel.Status, StringComparison.Ordinal);
                 AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 3);
                 Assert.Contains("MAXIMUM", viewModel.Status, StringComparison.Ordinal);
                 Click(window, Named<Button>(window, "RunButton"));

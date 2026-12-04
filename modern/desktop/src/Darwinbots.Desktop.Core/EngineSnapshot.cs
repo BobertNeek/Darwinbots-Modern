@@ -410,6 +410,7 @@ public sealed record EngineSnapshot(
     public bool OrdinaryRestartPending { get; init; }
     public ulong OrdinaryRestartCount { get; init; }
     public bool OrdinaryRestartAvailable { get; init; }
+    public EngineCapabilities? ComputeCapabilities { get; init; }
     public double TicksPerSecond { get; init; }
     public double SnapshotsPerSecond { get; init; }
     public static EngineSnapshot Empty { get; } = new(0, 0, "UNKNOWN", []);
