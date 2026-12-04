@@ -15,14 +15,16 @@ public sealed class PositionalStartupSaveTests
     [InlineData(true, false, 7280)]
     [InlineData(true, true, 7280)]
     [InlineData(false, false, 7280)]
+    [InlineData(true, true, 7280, "saves")]
+    [InlineData(false, true, 7280, "saves")]
     public async Task APositionalSaveStartsInTheLoadedSimulation(bool legacyFormat, bool useLegacySaveDirectory,
-        int? globalStartChloroplasts)
+        int? globalStartChloroplasts, string saveDirectory = "Saves")
     {
         var profile = Directory.CreateTempSubdirectory("darwinbots-positional-save-");
         try
         {
             var legacyDirectory = Path.Combine(profile.FullName, "Legacy Main Directory");
-            var saves = Directory.CreateDirectory(Path.Combine(legacyDirectory, "Saves"));
+            var saves = Directory.CreateDirectory(Path.Combine(legacyDirectory, saveDirectory));
             var storage = new AvaloniaDesktopStorageService(profile.FullName);
             await storage.SaveGlobalSettingsAsync(new GlobalSettings
             {
