@@ -66,6 +66,9 @@ public sealed class NativeLowLightOpticsTests
             {
                 host.UpdateLayout();
                 var (paint, stride) = Capture(warm, stress);
+                // Compare against the actual local optical background. An ocean
+                // gradient should never count as contrast from a dark specimen.
+                var (empty, _) = Capture(warm, stress with { RenderInstances = [], Organisms = [] });
                 int[] minimum = [167, 160, 140];
                 for (var slot = 0; slot < minimum.Length; slot++)
                 {
@@ -78,8 +81,8 @@ public sealed class NativeLowLightOpticsTests
                     {
                         if (x * x + y * y > 16 * 16) continue;
                         var k = (cy + y) * stride + (cx + x) * 4;
-                        var contrast = Math.Max(Math.Abs(paint[k] - 16),
-                            Math.Max(Math.Abs(paint[k + 1] - 20), Math.Abs(paint[k + 2] - 21)));
+                        var contrast = Math.Max(Math.Abs(paint[k] - empty[k]),
+                            Math.Max(Math.Abs(paint[k + 1] - empty[k + 1]), Math.Abs(paint[k + 2] - empty[k + 2])));
                         if (contrast >= 24) visible++;
                     }
                     Assert.True(visible >= minimum[slot], $"Near-black native pigment {body.Color:x8} only has {visible} moderately distinct pixels.");

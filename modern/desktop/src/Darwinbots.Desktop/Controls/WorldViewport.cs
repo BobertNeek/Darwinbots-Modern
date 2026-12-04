@@ -28,6 +28,7 @@ public sealed class WorldViewport : Control
     private const int RetainedPigments = 128;
     private readonly Dictionary<uint, ImmutableSolidColorBrush> _pigments = [];
     private readonly MicroscopePlate.SurfaceCache _precomposedSurfaces = new();
+    private readonly AquariumBackdrop _aquarium = new();
     private Bitmap? _backgroundImage;
     // Reused scratch for foreground optical flashes; native impacts always draw even
     // when a crowded field exhausts the decoration budget. Cleared before each frame.
@@ -87,6 +88,7 @@ public sealed class WorldViewport : Control
     private EnergyGridSize _energyGridSize = EnergyGridSize.Large;
     private bool _flickerMode;
     private bool _renderSkins = true;
+    private bool _ambientWaterMotion = true;
     private bool _fixedRatio;
     private bool _oldColors;
     private bool _showDeathPoffs = true;
@@ -148,6 +150,7 @@ public sealed class WorldViewport : Control
     public EnergyGridSize EnergyGridSize { get => _energyGridSize; set { _energyGridSize = value; InvalidateVisual(); } }
     public bool FlickerMode { get => _flickerMode; set { _flickerMode = value; InvalidateVisual(); } }
     public bool RenderSkins { get => _renderSkins; set { _renderSkins = value; InvalidateVisual(); } }
+    public bool AmbientWaterMotion { get => _ambientWaterMotion; set { _ambientWaterMotion = value; InvalidateVisual(); } }
     public bool ShowDeathPoffs { get => _showDeathPoffs; set { _showDeathPoffs = value; InvalidateVisual(); } }
     public double RenderScale => Math.Max(0.1, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
     public double InputHitRadius => 14.0 / RenderScale;
@@ -291,6 +294,7 @@ public sealed class WorldViewport : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _precomposedSurfaces.Clear();
+        _aquarium.Clear();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -302,7 +306,14 @@ public sealed class WorldViewport : Control
         var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
             ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
             : defaultArenaArgb;
-        DrawArenaBackdrop(context, overlay, arenaArgb);
+        var underwater = _snapshot.NativeCycle.HasValue && _snapshot.NativeScenePalette is not null
+            && !OldColors && RenderSkins && !(overlay.HasBackgroundImage && _backgroundImage is not null);
+        if (underwater)
+        {
+            _aquarium.EnsurePalette(arenaArgb);
+            arenaArgb = _aquarium.Midwater.ToUInt32();
+        }
+        DrawArenaBackdrop(context, overlay, arenaArgb, underwater);
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
@@ -311,7 +322,7 @@ public sealed class WorldViewport : Control
         // With a pasted backdrop the arena colour does not describe the pixels
         // behind a specimen. Keep the standard material rather than guessing.
         _lowLightPlate = !(overlay.HasBackgroundImage && _backgroundImage is not null)
-            && MicroscopePlate.IsLowLight(Color.FromUInt32(arenaArgb));
+            && MicroscopePlate.IsLowLight(underwater ? _aquarium.Deepwater : Color.FromUInt32(arenaArgb));
         _precomposedSurfaces.BeginFrame(_lowLightPlate);
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
@@ -1031,10 +1042,10 @@ public sealed class WorldViewport : Control
         return null;
     }
 
-    private void DrawArenaBackdrop(DrawingContext context, WorldOverlayProjection overlay, uint arenaArgb)
+    private void DrawArenaBackdrop(DrawingContext context, WorldOverlayProjection overlay, uint arenaArgb, bool underwater)
     {
         var color = Color.FromUInt32(arenaArgb);
-        var arenaInk = new SolidColorBrush(color);
+
         var background = overlay.HasBackgroundImage ? _backgroundImage : null;
         if (_snapshot.NativeCycle.HasValue && !OldColors && RenderSkins && background is null && (!WrapX || !WrapY))
         {
@@ -1057,7 +1068,7 @@ public sealed class WorldViewport : Control
                 // clipping the drawing layer or clearing the whole surface twice.
                 // A one-pixel underlap gives fractional edges a solid backing.
                 var backing = new Rect(visible.Left - 1, visible.Top - 1, visible.Width + 2, visible.Height + 2);
-                context.FillRectangle(arenaInk, backing.Intersect(Bounds));
+                PaintArena(backing.Intersect(Bounds));
                 DrawNativeDirectLight(context);
                 DrawGrid(context, arenaArgb);
                 FillSlideMount(context, visible);
@@ -1075,10 +1086,18 @@ public sealed class WorldViewport : Control
             }
         }
 
-        context.FillRectangle(arenaInk, Bounds);
+        PaintArena(Bounds);
         if (background is not null) context.DrawImage(background, Bounds);
         else DrawNativeDirectLight(context);
         DrawGrid(context, arenaArgb);
+
+        void PaintArena(Rect destination)
+        {
+            var baseInk = underwater ? _aquarium.Slate! : new SolidColorBrush(color);
+            context.FillRectangle(baseInk, destination);
+            if (underwater && AmbientWaterMotion && !FlickerMode)
+                _aquarium.DrawGlimmers(context, destination, _snapshot.Tick);
+        }
     }
 
     private void DrawNativeDirectLight(DrawingContext context)

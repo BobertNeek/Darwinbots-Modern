@@ -27,7 +27,7 @@ public sealed class NativeArenaPlateTests
         native.Tick();
         var snapshot = native.Snapshot();
         var actor = Assert.Single(snapshot.Organisms);
-        var palette = Assert.IsType<NativeScenePaletteSnapshot>(snapshot.NativeScenePalette);
+        Assert.IsType<NativeScenePaletteSnapshot>(snapshot.NativeScenePalette);
         var key = new OrganismKey(actor.Slot, actor.Generation);
 
         await DesktopTestApplication.Session.Dispatch(() =>
@@ -46,13 +46,13 @@ public sealed class NativeArenaPlateTests
                 view.SetSnapshot(snapshot);
                 var fit = Capture();
                 Assert.Equal(1d, view.Zoom);
-                Assert.Equal(palette.ArenaArgb, Pixel(fit, 778, 132));
-                Assert.NotEqual(palette.ArenaArgb, Pixel(fit, 832, 132));
+                AssertWater(Pixel(fit, 778, 132));
+                Assert.Equal(0xff142027u, Pixel(fit, 832, 132));
 
                 view.FollowKey(key);
                 var followed = Capture();
                 Assert.Equal(1d, view.Zoom);
-                Assert.Equal(palette.ArenaArgb, Pixel(followed, 452, 132));
+                AssertWater(Pixel(followed, 452, 132));
                 Assert.Equal(Pixel(fit, 832, 132), Pixel(followed, 832, 132));
                 OrganismKey? clicked = null;
                 view.OrganismKeySelected += value => clicked = value;
@@ -69,8 +69,8 @@ public sealed class NativeArenaPlateTests
                 view.OldColors = false;
                 view.WrapX = true;
                 var wrapsHorizontally = Capture();
-                Assert.Equal(palette.ArenaArgb, Pixel(wrapsHorizontally, 832, 132));
-                Assert.NotEqual(palette.ArenaArgb, Pixel(wrapsHorizontally, 832, 594));
+                AssertWater(Pixel(wrapsHorizontally, 832, 132));
+                Assert.Equal(0xff142027u, Pixel(wrapsHorizontally, 832, 594));
             }
             finally { window.Close(); }
 
@@ -83,6 +83,14 @@ public sealed class NativeArenaPlateTests
                 var bytes = new byte[pixels.RowBytes * image.PixelSize.Height];
                 Marshal.Copy(pixels.Address, bytes, 0, bytes.Length);
                 return (bytes, pixels.RowBytes);
+            }
+
+            static void AssertWater(uint pixel)
+            {
+                var red = (pixel >> 16) & 255;
+                var green = (pixel >> 8) & 255;
+                var blue = pixel & 255;
+                Assert.True(blue >= green + 12 && green >= red + 8, $"The native chamber background was not slate blue: {pixel:X8}.");
             }
 
             static uint Pixel((byte[] Bytes, int Row) paint, int x, int y)
