@@ -10,7 +10,7 @@ const FULL: &str = "living.db3s";
 
 #[test]
 #[ignore = "requires a Vulkan adapter; use the opt-in software or hardware validation lane"]
-fn contact_packet_and_ordinary_reopen_the_same_live_world() {
+fn ordered_publication_and_candidate_queues_reopen_the_same_live_world() {
     if let Ok(phase) = env::var("DB2_QA_CUT_PHASE") {
         let directory =
             env::var("DB2_QA_CUT_DIR").expect("child needs its own new output directory");
@@ -23,7 +23,7 @@ fn contact_packet_and_ordinary_reopen_the_same_live_world() {
     }
     // A OnceLock selects ordinary/packet, so each phase of each mode is its own process.
     let temp = tempfile::tempdir().unwrap();
-    for mode in ["ordinary", "packet"] {
+    for mode in ["ordinary", "packet", "packet-and-packed"] {
         let directory = temp.path().join(mode);
         fs::create_dir(&directory).unwrap();
         for phase in ["write", "read"] {
@@ -31,23 +31,31 @@ fn contact_packet_and_ordinary_reopen_the_same_live_world() {
             child
                 .args([
                     "--exact",
-                    "contact_packet_and_ordinary_reopen_the_same_live_world",
+                    "ordered_publication_and_candidate_queues_reopen_the_same_live_world",
                     "--ignored",
                     "--nocapture",
                 ])
                 .env("DB2_QA_CUT_DIR", &directory)
                 .env("DB2_QA_CUT_PHASE", phase)
                 .env("DB2_GPU_VISION", "snapshot")
-                .env_remove("DB2_CONTACT_PUBLISH");
-            if mode == "packet" {
+                .env_remove("DB2_CONTACT_PUBLISH")
+                .env_remove("DB2_CONTACT_QUEUE");
+            if mode != "ordinary" {
                 child.env("DB2_CONTACT_PUBLISH", "packet");
+            }
+            if mode == "packet-and-packed" {
+                child.env("DB2_CONTACT_QUEUE", "packed");
             }
             assert!(child.status().unwrap().success(), "{mode} {phase} failed");
         }
     }
     for file in [CUT, FULL, PLUS_FOUR] {
         let a = fs::read(temp.path().join("ordinary").join(file)).unwrap();
-        let b = fs::read(temp.path().join("packet").join(file)).unwrap();
+        let published = fs::read(temp.path().join("packet").join(file)).unwrap();
+        let packed = fs::read(temp.path().join("packet-and-packed").join(file)).unwrap();
+        assert_eq!(published.len(), packed.len(), "{file}: queue length differs");
+        assert!(published == packed, "{file}: packed queue changes fully serialized native state");
+        let b = published;
         assert!(
             a == b,
             "{file}: ordinary and packet disagree ({} / {} bytes)",
