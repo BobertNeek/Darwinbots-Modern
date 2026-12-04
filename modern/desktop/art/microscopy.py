@@ -91,7 +91,7 @@ def plush(cx,cy,rx,ry,tilt):
             +.35*np.exp(-cap*cap)-.37*np.exp(-belly*belly))
 
 
-def optical_material(kind):
+def optical_material(kind, spent=False):
     a,b=contour(kind)
     field=Image.new('L',(N,N))
     ImageDraw.Draw(field).polygon(list(zip((a+1)*N/2,(b+1)*N/2)),fill=255)
@@ -118,7 +118,19 @@ def optical_material(kind):
         grey-=.24*face*np.exp(-profile(.25,.34,.70,.25,-.2)**2)
         grey+=gaussian_filter(grain,2.3)*.065
     inner=np.zeros_like(x)
-    if kind==0:
+    if spent:
+        # Same material and silhouette, with the inner contents collapsed.
+        # A folded membrane catches some residual light, but no living sacs.
+        grey*=.79
+        u=np.linspace(-1,1,200)
+        pleat=-.08+.17*u+.073*np.sin(6*u+kind)+.027*np.sin(14*u+.6)
+        inner-=.48*np.exp(-profile(.08,.08,.55,.21,-.28)**2)
+        inner+=.20*np.exp(-profile(-.18,-.21,.48,.13,-.22)**2)
+        for shift,width,strength in [(0,.061,1),(.158,.036,.68)]:
+            hx=.63*u
+            hy=pleat+shift+shift*.29*np.sin(4*u)
+            inner+=strength*(-.69*curved_band((hx,hy),width)+.25*curved_band((hx,hy-.027),.015))
+    elif kind==0:
         inner+=plush(-.24,-.03,.32,.26,.26)
         inner+=plush(.28,.05,.25,.25,-.28)
         for q in [(.48,-.12,.11,.086,.37),(-.49,.17,.09,.066,-.72),(.04,-.19,.078,.061,0)]:
@@ -166,7 +178,7 @@ def optical_material(kind):
     opacity=np.clip(.21*ring(depth,-.020,.015)+.055*ring(depth,-.044,.025),0,1)*(1-mask)
     outer=Image.new('RGBA',(N,N),(153,221,222,0))
     outer.putalpha(Image.fromarray(np.uint8(255*opacity)))
-    if kind in (0,1,5):
+    if not spent and kind in (0,1,5):
         u=np.linspace(0,1,100)
         start=.09 if kind==0 else .16 if kind==1 else -.15
         for offset in [-.06,.06]:
@@ -184,15 +196,19 @@ if __name__=='__main__':
     opts=parser.parse_args()
     pigments=['#54cbbd','#efad6e','#cd9ae6','#b1db75','#ec9c89','#7bb9f3','#e8a0bc']
     count=len(pigments)
-    atlas=Image.new('RGBA',(N*count,N))
+    atlas=Image.new('RGBA',(N*count,N*2))
     proof=Image.new('RGB',atlas.size,(22,41,51))
     paths=[]
-    for i,pigment in enumerate(pigments):
-        d,tile,mask=optical_material(i)
-        paths.append(d)
-        atlas.paste(tile,(i*N,0))
-        proof.paste(pigment,(i*N,0,(i+1)*N,N),mask)
-        proof.paste(tile,(i*N,0),tile)
+    for row in range(2):
+        for i,pigment in enumerate(pigments):
+            if row and i==4: continue # A crystalline packet is not a retained cell.
+            d,tile,mask=optical_material(i,spent=bool(row))
+            if not row: paths.append(d)
+            else: pigment='#ffffff'
+            dest=(i*N,row*N)
+            atlas.paste(tile,dest)
+            proof.paste(pigment,(*dest,dest[0]+N,dest[1]+N),mask)
+            proof.paste(tile,dest,tile)
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/'contours.txt').write_text('\n'.join(paths)+'\n',encoding='ascii')
     atlas.save(OUT/'relief.png', optimize=True)
@@ -200,12 +216,13 @@ if __name__=='__main__':
     # sparkle and dark inclusions vanish. Filter each tile in isolation so the
     # neighbouring lineage never bleeds across the edge of a mip.
     for name, pixels in [('overview',24),('colony',72)]:
-        strip=Image.new('RGBA',(pixels*count,pixels))
-        for i in range(count):
-            source=atlas.crop((i*N,0,(i+1)*N,N))
-            tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
-            if name=='overview':
-                tile.putalpha(tile.getchannel('A').point(lambda a: round(a*.84)))
-            strip.paste(tile,(i*pixels,0))
+        strip=Image.new('RGBA',(pixels*count,pixels*2))
+        for row in range(2):
+            for i in range(count):
+                source=atlas.crop((i*N,row*N,(i+1)*N,(row+1)*N))
+                tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
+                if name=='overview':
+                    tile.putalpha(tile.getchannel('A').point(lambda a: round(a*.84)))
+                strip.paste(tile,(i*pixels,row*pixels))
         strip.save(OUT/f'relief-{name}.png',optimize=True)
     if opts.proof: proof.save(opts.proof)

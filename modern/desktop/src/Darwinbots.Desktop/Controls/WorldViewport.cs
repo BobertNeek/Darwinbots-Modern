@@ -379,16 +379,18 @@ public sealed class WorldViewport : Control
             monitorFrames.Add(new MonitorFrame(organism, center, radius));
         if (_selectedKey == KeyOf(instance) && slide) _focusBodyRadius = radius;
         var pigment = new SolidColorBrush(color);
+        var spent = organism?.IsCorpse == true && RenderSkins && !OldColors;
         if (slide)
         {
             var form = SpecimenForm(instance, organism);
             // When zoomed out the silhouette reads; subpixel surface detail does not.
-            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi);
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent);
         }
         else
         {
             context.DrawEllipse(pigment, new Pen(new SolidColorBrush(ContrastColor(color, strong: false)),
                 selected ? 1.1 : 0.65), center, radius, radius);
+            if (spent) MicroscopePlate.MarkCollapsedDot(context, center, radius);
         }
 
         if (selected)
@@ -401,7 +403,7 @@ public sealed class WorldViewport : Control
             return;
         }
 
-        if (RenderSkins) DrawSkin(context, instance, center, radius, color, slide && !selected);
+        if (RenderSkins) DrawSkin(context, instance, center, radius, color, spent || (slide && !selected));
         DrawHeading(context, instance, center, radius, color);
     }
 
@@ -527,6 +529,8 @@ public sealed class WorldViewport : Control
                 center,
                 radius,
                 radius);
+            if (organism.IsCorpse && RenderSkins && !OldColors)
+                MicroscopePlate.MarkCollapsedDot(context, center, radius);
         }
     }
 
