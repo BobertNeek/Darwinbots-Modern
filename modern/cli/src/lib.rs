@@ -284,6 +284,7 @@ where
                     "layout": "uniform-grid",
                     "elapsed_seconds": elapsed,
                     "ticks_per_second": ticks as f64 / elapsed,
+                    "snapshot_vision": snapshot_vision_receipt(&engine),
                     "phase_ms": engine.last_phase_timings(),
                 }),
             )?;
@@ -329,6 +330,12 @@ where
     }
     writeln!(output)?;
     Ok(())
+}
+
+fn snapshot_vision_receipt(engine: &Engine) -> Option<serde_json::Value> {
+    engine
+        .snapshot_vision_counts()
+        .map(|(dispatches, exact_ticks)| json!({"dispatches":dispatches,"exact_ticks":exact_ticks}))
 }
 
 fn snapshot_hash(engine: &Engine) -> Result<String, serde_json::Error> {

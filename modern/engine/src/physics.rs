@@ -31,6 +31,7 @@ fn validate_gpu_grid_extent(
 mod collision;
 mod environment;
 mod movement;
+mod snapshot_eyes;
 
 pub(crate) use collision::{
     moving_circle_fraction, native_dot, native_full_magnitude, native_magnitude, native_scalar,
@@ -377,6 +378,7 @@ impl IntegrationBuffers {
 }
 
 pub struct GpuPhysicsBackend {
+    pub(crate) snapshot_optics: Option<snapshot_eyes::SnapshotEyes>,
     adapter_receipt: GpuAdapterReceipt,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -552,7 +554,11 @@ impl GpuPhysicsBackend {
             make_grid_pipeline("darwinbots grid prefix pipeline", "prefix_offsets");
         let grid_scatter_pipeline =
             make_grid_pipeline("darwinbots grid scatter pipeline", "scatter_members");
+        let snapshot_optics = (std::env::var_os("DB2_GPU_VISION").as_deref()
+            == Some(std::ffi::OsStr::new("snapshot")))
+        .then(|| snapshot_eyes::SnapshotEyes::new(&device));
         Ok(Self {
+            snapshot_optics,
             adapter_receipt,
             device,
             queue,

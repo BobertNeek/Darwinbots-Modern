@@ -30,13 +30,16 @@ pub struct VisionSnapshot {
 }
 
 impl VisionSnapshot {
+    pub(crate) fn focus_index(memory: &VmMemory) -> usize {
+        (i64::from(memory.read(FOCUS_EYE)) + 4).unsigned_abs() as usize % EYE_COUNT
+    }
+
     pub fn from_memory(memory: &VmMemory, aim: i32) -> Self {
         Self::from_heading(memory, aim as f32 / AIM_UNITS_PER_RADIAN, 1.0)
     }
 
     pub(crate) fn from_heading(memory: &VmMemory, heading: f32, strength: f32) -> Self {
-        let focus_value = memory.read(FOCUS_EYE) as i64 + 4;
-        let focus_eye = (focus_value.unsigned_abs() % EYE_COUNT as u64) as u8;
+        let focus_eye = Self::focus_index(memory) as u8;
         let eyes = std::array::from_fn(|index| {
             let direction = memory.read(EYE_DIRECTION_START + index as i32);
             let width = memory.read(EYE_WIDTH_START + index as i32);

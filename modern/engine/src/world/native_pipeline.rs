@@ -263,6 +263,9 @@ impl Engine {
             .filter_map(|slot| slot.organism.as_ref())
             .map(|robot| robot.materials.radius)
             .fold(415.0_f32, f32::max);
+        let started = Instant::now();
+        let eye_frame = self.snapshot_native_eyes(radius_bound)?;
+        self.phase_timings.sensing += elapsed_ms(started);
         let ids = self.slots.ids_in_slot_order();
         let mut births = LifecycleQueues::default();
         let result = (|| {
@@ -327,7 +330,7 @@ impl Engine {
                 self.shock_phase();
                 self.trace_robot_phase(trace, CyclePhase::Senses);
                 let started = Instant::now();
-                self.sensing_phase()?;
+                self.sensing_phase_with_frame(eye_frame.as_ref())?;
                 self.publish_core_senses_phase();
                 self.phase_timings.sensing += elapsed_ms(started);
                 self.trace_robot_phase(trace, CyclePhase::TieFire);

@@ -1,6 +1,6 @@
 //! Behavioral contract across exact and opt-in optics. No equality between backends:
 //! test the animal sees what it should and forgets the target when it moves behind.
-use darwinbots_engine::{BackendPreference, Engine, EngineConfig, LegacyDna, SaveFile};
+use darwinbots_engine::{BackendPreference, Engine, EngineConfig, LegacyDna, Obstacle, SaveFile};
 
 fn optics_and_resume(backend: BackendPreference) {
     let mut engine = Engine::new_native(EngineConfig {
@@ -47,9 +47,34 @@ fn optics_and_resume(backend: BackendPreference) {
     );
     engine.validate_invariants().unwrap();
 
+    let snapshot = backend == BackendPreference::Gpu
+        && std::env::var("DB2_GPU_VISION").as_deref() == Ok("snapshot");
+    assert_eq!(engine.snapshot_vision_counts().is_some(), snapshot);
+    if snapshot {
+        assert_eq!(engine.snapshot_vision_counts(), Some((7, 0)));
+    }
+    engine
+        .add_obstacle(Obstacle::new(42, [1680.0, 1400.0], [1760.0, 1600.0]))
+        .unwrap();
+    engine.tick().unwrap();
+    assert_ne!(
+        engine.memory(observer, "refxpos").unwrap(),
+        1950,
+        "opaque barrier leaked target"
+    );
+    if snapshot {
+        assert_eq!(engine.snapshot_vision_counts(), Some((7, 1)));
+    }
+    engine.remove_obstacle(42).unwrap();
+    engine.tick().unwrap();
+    assert_eq!(engine.memory(observer, "refxpos").unwrap(), 1950);
+    if snapshot {
+        assert_eq!(engine.snapshot_vision_counts(), Some((8, 1)));
+    }
     let checkpoint = SaveFile::encode(&engine).unwrap();
     let mut restored = SaveFile::decode(&checkpoint).unwrap();
     assert_eq!(restored.backend(), engine.backend());
+    assert_eq!(restored.snapshot_vision_counts().is_some(), snapshot);
     let native = engine.export_native_sim().unwrap();
     assert_eq!(
         restored.export_native_sim().unwrap(),

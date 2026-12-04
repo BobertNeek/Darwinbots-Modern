@@ -126,6 +126,35 @@ impl SpatialIndex {
         }
     }
 
+    // CSR row spans in the same cell order as the populated CPU index. Offsets
+    // are absolute word addresses, so contiguous horizontal cells need two loads.
+    pub(crate) fn snapshot_eye_grid(&self, max_radius: f32) -> Option<Vec<u32>> {
+        let prefix = 7usize.checked_add(self.cells.len())?;
+        let total = prefix.checked_add(self.slots.len())?;
+        if self.slots.is_empty() || total > u32::MAX as usize {
+            return None;
+        }
+        let mut packed = Vec::with_capacity(total);
+        packed.extend([
+            self.origin.0 as u32,
+            self.origin.1 as u32,
+            self.dimensions.0 as u32,
+            self.dimensions.1 as u32,
+            max_radius.to_bits(),
+            self.cell_size.to_bits(),
+        ]);
+        let mut offset = prefix;
+        for cell in &self.cells {
+            packed.push(offset as u32);
+            offset += cell.len();
+        }
+        packed.push(offset as u32);
+        for cell in &self.cells {
+            packed.extend(cell.iter().map(|entry| self.slots[*entry] as u32));
+        }
+        Some(packed)
+    }
+
     pub fn neighbors(&self, position: [f32; 2], radius: f32) -> Vec<usize> {
         let radius = radius.max(0.0);
         let min = cell([position[0] - radius, position[1] - radius], self.cell_size);

@@ -6790,6 +6790,18 @@ impl Engine {
         self.publish_snapshot();
     }
 
+    /// Actual completed dispatches and scene-level exact fallbacks since device
+    /// creation. Not persisted; a software Vulkan dispatch is not a hardware win.
+    pub fn snapshot_vision_counts(&self) -> Option<(u64, u64)> {
+        match &self.physics {
+            RuntimePhysics::Gpu(gpu) => gpu
+                .snapshot_optics
+                .as_ref()
+                .map(|s| (s.dispatches, s.exact_ticks)),
+            RuntimePhysics::Cpu(_) => None,
+        }
+    }
+
     pub fn gpu_adapter_receipt(&self) -> Option<&GpuAdapterReceipt> {
         match &self.physics {
             RuntimePhysics::Gpu(backend) => Some(backend.adapter_receipt()),
@@ -8949,7 +8961,15 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(test)]
     fn sensing_phase(&mut self) -> Result<(), EngineError> {
+        self.sensing_phase_with_frame(None)
+    }
+
+    fn sensing_phase_with_frame(
+        &mut self,
+        frame: Option<&native_vision::NativeEyeFrame>,
+    ) -> Result<(), EngineError> {
         if self.native_phase.is_none() {
             self.sensing_gpu_publication_phase()?;
         }
@@ -8987,109 +9007,124 @@ impl Engine {
                     self.config.vegetation.gradient,
                     self.config.vegetation.daytime,
                 );
-                let vision = VisionSnapshot::from_heading(
-                    &observer.program.memory,
-                    observer.heading(),
-                    sight_strength,
-                );
+                let vision = std::cell::LazyCell::new(|| {
+                    VisionSnapshot::from_heading(
+                        &observer.program.memory,
+                        observer.heading(),
+                        sight_strength,
+                    )
+                });
                 let observer_radius = observer.materials.radius;
-                let mut nearest_by_eye = [None; 9];
-                let target_range = if native {
-                    vision.native_target_range(sight_strength)
+                let nearest_by_eye = if let Some(hits) =
+                    frame.and_then(|f| f.hits(&self.slots, observer_slot))
+                {
+                    hits
                 } else {
-                    vision.max_range()
-                };
-                let sensing_radius = target_range + observer_radius + max_organism_radius;
-                // Native borders relocate robots; vision uses their actual positions.
-                let target_slots =
-                    self.vision_target_slots(observer_slot, observer_position, sensing_radius);
-                for target_slot in target_slots {
-                    if target_slot == observer_slot || self.slots[target_slot].organism.is_none() {
-                        continue;
-                    }
-                    let target = self.slots[target_slot].organism.as_ref().unwrap();
-                    let target_position = target.kinematics.position;
-                    let target_delta = [
-                        target_position[0] - observer_position[0],
-                        target_position[1] - observer_position[1],
-                    ];
-                    let target_radius = target.materials.radius;
-                    if self.obstacles.iter().any(|obstacle| {
-                        obstacle.vision_policy != ShapeVisionPolicy::SeeThrough
-                            && crate::physics::segment_aabb_fraction(
-                                observer_position,
-                                target_position,
-                                obstacle.minimum,
-                                obstacle.maximum,
-                            )
-                            .is_some()
-                    }) {
-                        continue;
-                    }
-                    let edge_distance = if native {
-                        // CompareRobots3 subtracts both radii before storing the Single edge distance.
-                        let center = crate::physics::native_full_magnitude(target_delta);
-                        (f64::from(center) - f64::from(observer_radius) - f64::from(target_radius))
-                            as f32
+                    let mut nearest_by_eye = [None; 9];
+                    let target_range = if native {
+                        vision.native_target_range(sight_strength)
                     } else {
-                        let [x, y] = target_delta;
-                        (x * x + y * y).sqrt() - observer_radius - target_radius
-                    }
-                    .max(0.0);
-                    if edge_distance > target_range {
-                        continue;
-                    }
-                    let matching = vision.matching_eyes(
-                        observer_position,
-                        [
-                            observer_position[0] + target_delta[0],
-                            observer_position[1] + target_delta[1],
-                        ],
-                        observer_radius,
-                        target_radius,
-                    );
-                    for (eye_index, matches) in matching.into_iter().enumerate() {
-                        if !matches {
+                        vision.max_range()
+                    };
+                    let sensing_radius = target_range + observer_radius + max_organism_radius;
+                    // Native borders relocate robots; vision uses their actual positions.
+                    let target_slots =
+                        self.vision_target_slots(observer_slot, observer_position, sensing_radius);
+                    for target_slot in target_slots {
+                        if target_slot == observer_slot
+                            || self.slots[target_slot].organism.is_none()
+                        {
                             continue;
                         }
-                        let raw = crate::vision::raw_eye_value(
-                            vision.eyes[eye_index].range,
-                            edge_distance,
-                        );
-                        let strength = raw.round_ties_even() as i32;
-                        let previous = nearest_by_eye[eye_index].map_or(0, |(_, value)| value);
-                        // VB compares Single eyevalue with Integer memory before
-                        // assigning (and rounding) it. A later weaker target can
-                        // replace a rounded-down reference with the same integer.
-                        let closer = if native {
-                            raw > previous as f32
+                        let target = self.slots[target_slot].organism.as_ref().unwrap();
+                        let target_position = target.kinematics.position;
+                        let target_delta = [
+                            target_position[0] - observer_position[0],
+                            target_position[1] - observer_position[1],
+                        ];
+                        let target_radius = target.materials.radius;
+                        if self.obstacles.iter().any(|obstacle| {
+                            obstacle.vision_policy != ShapeVisionPolicy::SeeThrough
+                                && crate::physics::segment_aabb_fraction(
+                                    observer_position,
+                                    target_position,
+                                    obstacle.minimum,
+                                    obstacle.maximum,
+                                )
+                                .is_some()
+                        }) {
+                            continue;
+                        }
+                        let edge_distance = if native {
+                            // CompareRobots3 subtracts both radii before storing the Single edge distance.
+                            let center = crate::physics::native_full_magnitude(target_delta);
+                            (f64::from(center)
+                                - f64::from(observer_radius)
+                                - f64::from(target_radius)) as f32
                         } else {
-                            strength > previous
-                        };
-                        if closer {
-                            nearest_by_eye[eye_index] = Some((target_slot, strength));
+                            let [x, y] = target_delta;
+                            (x * x + y * y).sqrt() - observer_radius - target_radius
+                        }
+                        .max(0.0);
+                        if edge_distance > target_range {
+                            continue;
+                        }
+                        let matching = vision.matching_eyes(
+                            observer_position,
+                            [
+                                observer_position[0] + target_delta[0],
+                                observer_position[1] + target_delta[1],
+                            ],
+                            observer_radius,
+                            target_radius,
+                        );
+                        for (eye_index, matches) in matching.into_iter().enumerate() {
+                            if !matches {
+                                continue;
+                            }
+                            let raw = crate::vision::raw_eye_value(
+                                vision.eyes[eye_index].range,
+                                edge_distance,
+                            );
+                            let strength = raw.round_ties_even() as i32;
+                            let previous = nearest_by_eye[eye_index].map_or(0, |(_, value)| value);
+                            // VB compares Single eyevalue with Integer memory before
+                            // assigning (and rounding) it. A later weaker target can
+                            // replace a rounded-down reference with the same integer.
+                            let closer = if native {
+                                raw > previous as f32
+                            } else {
+                                strength > previous
+                            };
+                            if closer {
+                                nearest_by_eye[eye_index] = Some((target_slot, strength));
+                            }
                         }
                     }
-                }
+                    nearest_by_eye
+                };
                 let mut eye_values = [0; 9];
                 for (sector, target) in nearest_by_eye.iter().enumerate() {
                     if let Some((_, strength)) = target {
                         eye_values[sector] = *strength;
                     }
                 }
-                let (eye_values, shape_reference) = if self.config.shapes_visible {
-                    native_shape_vision::compare_shapes(
-                        &self.obstacles,
-                        observer,
-                        &vision,
-                        eye_values,
-                    )
-                } else {
-                    (eye_values, None)
-                };
+                let (eye_values, shape_reference) =
+                    if self.config.shapes_visible && !self.obstacles.is_empty() {
+                        native_shape_vision::compare_shapes(
+                            &self.obstacles,
+                            observer,
+                            &vision,
+                            eye_values,
+                        )
+                    } else {
+                        (eye_values, None)
+                    };
                 let focused_slot = shape_reference
                     .is_none()
-                    .then_some(nearest_by_eye[vision.focus_eye as usize])
+                    .then_some(
+                        nearest_by_eye[VisionSnapshot::focus_index(&observer.program.memory)],
+                    )
                     .flatten()
                     .map(|(slot, _)| slot);
                 let focused_id = focused_slot
@@ -17434,7 +17469,9 @@ mod tests {
                 ..EngineConfig::testing()
             })
             .unwrap();
-            engine.spawn(LegacyDna::parse("start stop").unwrap()).unwrap();
+            engine
+                .spawn(LegacyDna::parse("start stop").unwrap())
+                .unwrap();
             let before = crate::SaveFile::encode(&engine).unwrap();
             let RuntimePhysics::Gpu(backend) = &engine.physics else {
                 panic!("GPU required")
@@ -17444,7 +17481,13 @@ mod tests {
                 engine.tick().unwrap();
                 assert_eq!(engine.backend(), BackendKind::Cpu);
             } else {
-                assert!(engine.tick().unwrap_err().to_string().contains("after GPU submission"));
+                assert!(
+                    engine
+                        .tick()
+                        .unwrap_err()
+                        .to_string()
+                        .contains("after GPU submission")
+                );
                 assert_eq!(crate::SaveFile::encode(&engine).unwrap(), before);
                 engine.tick().unwrap();
                 assert_eq!(engine.backend(), BackendKind::Gpu);

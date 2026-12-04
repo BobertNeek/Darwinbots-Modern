@@ -2,8 +2,8 @@
 """Independent ecological non-regression screen; never measures hardware throughput.
 
 Compare six same-seed CPU/GPU pairs to the variation of separate CPU seeds.
-Require evidence outside this script that snapshot dispatch occurred and that
-single-organism senses, exported state, and exact-mode fallback are correct.
+Require every scored GPU room to dispatch for its entire eligible horizon.
+Single-organism senses, exported state, and exact fallback have separate tests.
 """
 import argparse
 import hashlib
@@ -36,12 +36,17 @@ def sample(cli, fixture, seed, backend, snapshot):
     row = json.loads(p.stdout)
     if row["backend"].lower() != backend or row["tick"] != ticks or row["starting_population"] != n + plants:
         raise ValueError(f"Wrong backend, population or horizon: {row}")
+    optics = row.get("snapshot_vision")
+    if snapshot and (not optics or optics.get("dispatches") != ticks or optics.get("exact_ticks") != 0):
+        raise ValueError(f"Snapshot optics did not serve every eligible tick: {optics} (wanted {ticks})")
+    if not snapshot and optics is not None:
+        raise ValueError(f"Exact control unexpectedly ran snapshot optics: {optics}")
     for k in METRICS:
         if not math.isfinite(row[k]) or row[k] < 0:
             raise ValueError(f"{k} invalid: {row[k]}")
     if row["starting_population"] + row["births"] - row["deaths"] != row["final_population"]:
         raise ValueError("Population accounting mismatch")
-    return {k: row[k] for k in (*METRICS, "births", "deaths", "gpu_adapter")}
+    return {**{k: row[k] for k in (*METRICS, "births", "deaths", "gpu_adapter")}, "snapshot_vision": optics}
 
 
 def evaluate(calibration, pairs):
