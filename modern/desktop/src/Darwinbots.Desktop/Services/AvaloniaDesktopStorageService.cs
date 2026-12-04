@@ -490,6 +490,11 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         catch (DirectoryNotFoundException) { return false; }
     }
 
+    public bool CanUseRecoveryArtifact(string path) =>
+        Path.GetExtension(path).Equals(".db3s", StringComparison.OrdinalIgnoreCase)
+            ? HasCompleteCheckpointFrame(path)
+            : File.Exists(path);
+
     public string? FindLatestAutosave()
     {
         var directory = AutosaveDirectory();

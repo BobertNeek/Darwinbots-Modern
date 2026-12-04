@@ -2890,7 +2890,7 @@ public sealed partial class MainWindow : Window
 
     private string? RecoveryArtifactPath()
     {
-        if (_diagnostics.RecoveryArtifactPath is { } remembered && File.Exists(remembered))
+        if (_diagnostics.RecoveryArtifactPath is { } remembered && _storage.CanUseRecoveryArtifact(remembered))
             return remembered;
         return _storage.FindLatestAutosave() ?? _storage.FindLastStart();
     }
