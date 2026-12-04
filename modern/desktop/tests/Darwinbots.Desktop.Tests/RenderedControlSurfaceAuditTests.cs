@@ -2459,7 +2459,7 @@ internal sealed class AuditEngineClientFactory(bool includeWorldObjects = true, 
     }
 }
 
-internal sealed class AuditEngineClient : IEngineClient
+internal class AuditEngineClient : IEngineClient
 {
     private ulong _tick;
     private string _backend = "CPU";
@@ -2537,7 +2537,7 @@ internal sealed class AuditEngineClient : IEngineClient
         return spare;
     }
 
-    public EngineCapabilities Capabilities() => new(1, _backend, true, null);
+    public virtual EngineCapabilities Capabilities() => new(1, _backend, true, null);
     public void Tick(uint count = 1)
     {
         _tick += count;
@@ -2627,7 +2627,7 @@ internal sealed class AuditEngineClient : IEngineClient
         Calls.Enqueue($"Reproduce:{firstSlot}:{firstGeneration}");
         return new OrganismKey(41, 0);
     }
-    public void SwitchBackend(string backend) { _backend = backend.ToUpperInvariant(); Calls.Enqueue($"Switch:{backend}"); }
+    public virtual void SwitchBackend(string backend) { _backend = backend.ToUpperInvariant(); Calls.Enqueue($"Switch:{backend}"); }
     public void AddObstacle(ObstacleSnapshot obstacle) { Calls.Enqueue("AddObstacle"); _snapshot = _snapshot with { Obstacles = [.. _snapshot.Obstacles, obstacle] }; }
     public void UpdateObstacle(ObstacleSnapshot obstacle) { Calls.Enqueue("UpdateObstacle"); _snapshot = _snapshot with { Obstacles = _snapshot.Obstacles.Select(value => value.Id == obstacle.Id ? obstacle : value).ToArray() }; }
     public void RemoveObstacle(uint id) { Calls.Enqueue($"RemoveObstacle:{id}"); _snapshot = _snapshot with { Obstacles = _snapshot.Obstacles.Where(value => value.Id != id).ToArray() }; }
