@@ -36,6 +36,9 @@ public sealed class SettingSlider : NumericUpDown
 
     public SettingSlider()
     {
+        // NumericUpDown tabs into its text box. This template hides that box:
+        // the slider itself is the Tab stop and owns the fine-adjustment keys.
+        IsTabStop = true;
         AddHandler(PointerPressedEvent, (_, _) =>
         {
             if (_entry is { IsVisible: false }) Focus();

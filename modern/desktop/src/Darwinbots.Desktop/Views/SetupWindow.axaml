@@ -4,7 +4,7 @@
         x:Class="Darwinbots.Desktop.Views.SetupWindow"
         x:CompileBindings="False"
         Title="Darwinbots Modern — New World"
-        Width="1280" Height="820" MinWidth="1080" MinHeight="720"
+        Width="1280" Height="820" MinWidth="720" MinHeight="520"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         KeyDown="SetupWindow_KeyDown">
   <Window.Resources>
@@ -29,7 +29,7 @@
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </Window.Resources>
-  <Grid x:Name="SetupSurfaceGrid" RowDefinitions="64,*,Auto" ColumnDefinitions="210,*,290">
+  <Grid x:Name="SetupSurfaceGrid" RowDefinitions="64,Auto,*,Auto" ColumnDefinitions="210,*,290">
     <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#193B35" BorderBrush="#315C4D" BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="Auto,*,Auto" Margin="22,0" ColumnSpacing="20">
         <StackPanel VerticalAlignment="Center">
@@ -59,7 +59,17 @@
       </Grid>
     </Border>
 
-    <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+    <Border x:Name="CompactSetupNavigation" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False" Padding="20,6"
+            Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="Setup sections">
+        <RadioButton x:Name="CompactCulture" Content="Culture &amp; species" GroupName="CompactSetup" IsChecked="True"
+                     IsCheckedChanged="CompactSection_IsCheckedChanged" ToolTip.Tip="Choose a starting culture and set its founders."/>
+        <RadioButton x:Name="CompactWorld" Content="World settings" GroupName="CompactSetup"
+                     IsCheckedChanged="CompactSection_IsCheckedChanged" ToolTip.Tip="Set world size and save or load settings."/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="WideSetupNavigation" Grid.Row="2" Grid.Column="0" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
       <TabControl x:Name="SimulationSettingsTabs" TabStripPlacement="Left" Margin="8,20" SelectionChanged="SimulationSettingsTab_SelectionChanged">
         <TabControl.Styles><Style Selector="TabItem"><Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="8,12"/></Style></TabControl.Styles>
         <TabItem Header="SPECIES"><TextBlock Text="Species and DNA" TextWrapping="Wrap" Margin="8"/></TabItem>
@@ -70,7 +80,7 @@
       </TabControl>
     </Border>
 
-    <ScrollViewer x:Name="SpeciesRosterScroll" Grid.Row="1" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="SpeciesRosterScroll" Grid.Row="2" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="28,22" Spacing="12">
         <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
         <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10">
@@ -244,7 +254,7 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border x:Name="WorldSettingsPanel" Grid.Row="1" Grid.Column="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
+    <Border x:Name="WorldSettingsPanel" Grid.Row="2" Grid.Column="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
       <ScrollViewer><StackPanel Margin="24,28" Spacing="10">
         <TextBlock Classes="section" Text="WORLD SETTINGS" FontSize="15" Margin="0,0,0,8"/>
         <TextBlock Text="BACKEND" FontWeight="Bold"/><ComboBox x:Name="Backend" SelectedIndex="0"><ComboBoxItem Content="Auto"/><ComboBoxItem Content="Cpu"/><ComboBoxItem Content="Gpu"/></ComboBox>
@@ -268,7 +278,7 @@
       </StackPanel></ScrollViewer>
     </Border>
 
-    <Border Grid.Row="2" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}"
+    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}"
             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,8">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="15">
         <StackPanel VerticalAlignment="Center" Spacing="1">
@@ -291,11 +301,11 @@
       </Grid>
     </Border>
 
-    <Border x:Name="OnboardingPanel" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False" Background="{DynamicResource PanelBrush}" BorderBrush="#47763A" BorderThickness="2" Padding="44" HorizontalAlignment="Center" VerticalAlignment="Center" Width="620">
+    <Border x:Name="OnboardingPanel" Grid.Row="2" Grid.ColumnSpan="3" IsVisible="False" Background="{DynamicResource PanelBrush}" BorderBrush="#47763A" BorderThickness="2" Padding="44" HorizontalAlignment="Center" VerticalAlignment="Center" Width="620">
       <StackPanel Spacing="16">
         <TextBlock Text="GETTING STARTED" Classes="section" FontSize="22"/>
         <TextBlock Text="Please select your first simulation." FontSize="24" FontWeight="SemiBold"/>
-        <TextBlock Text="Choose starter bots or Zerobots, then use the five offline settings tabs to review the working copy before starting." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+        <TextBlock x:Name="OnboardingHint" Text="Choose starter bots or Zerobots, then use the five offline settings tabs to review the working copy before starting." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
         <Button x:Name="OnboardingGotItButton" Content="GOT IT" HorizontalAlignment="Right" Click="OnboardingGotIt_Click"/>
       </StackPanel>
     </Border>

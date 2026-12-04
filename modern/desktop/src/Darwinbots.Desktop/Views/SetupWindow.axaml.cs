@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 
@@ -10,8 +11,11 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class SetupWindow : Window
 {
+    private const double WideSetupWidth = 1080;
+    private const double WideSetupHeight = 720;
     private bool _controlsReady;
     private bool _exitPromptOpen;
+    private bool _compactLayout;
     private readonly bool _speciesEditor;
     private readonly bool _nativeSpeciesImport;
     private readonly Func<string, string, bool, Task<NativeSpeciesAppearance?>>? _stageNativeAppearance;
@@ -104,6 +108,65 @@ public sealed partial class SetupWindow : Window
             SpeciesEditActions.IsVisible = true;
             SetupStatus.Text = "Apply changes to the current world, or start a new one.";
         }
+        else
+        {
+            SizeChanged += (_, e) => UpdateSetupLayout(e.NewSize.Width);
+        }
+    }
+
+    private void UpdateSetupLayout(double width)
+    {
+        var compact = width is > 0 and < WideSetupWidth;
+        if (_compactLayout == compact) return;
+
+        // Never hide the input currently being edited just because the window
+        // crossed the breakpoint. Both pages keep the same controls and drafts.
+        var focused = FocusManager?.GetFocusedElement() as Avalonia.Visual;
+        if (compact && focused is not null)
+        {
+            if (WorldSettingsPanel.IsVisualAncestorOf(focused))
+                CompactWorld.IsChecked = true;
+            else if (SpeciesRosterScroll.IsVisualAncestorOf(focused))
+                CompactCulture.IsChecked = true;
+        }
+        _compactLayout = compact;
+        SetupSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "210,*,290");
+        Grid.SetColumn(WorldSettingsPanel, compact ? 1 : 2);
+        CompactSetupNavigation.IsVisible = compact;
+        WideSetupNavigation.IsVisible = !compact;
+        OnboardingHint.Text = compact
+            ? "Choose starter bots or Zerobots, then review the world settings before starting."
+            : "Choose starter bots or Zerobots, then use the five offline settings tabs to review the working copy before starting.";
+        ShowSetupSection(CompactWorld.IsChecked == true);
+        if (!compact && (ReferenceEquals(focused, CompactWorld) || ReferenceEquals(focused, CompactCulture)))
+        {
+            if (ReferenceEquals(focused, CompactWorld)) WorldWidth.Focus();
+            else StarterMode.Focus();
+        }
+    }
+
+    private void CompactSection_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        // The newly checked radio can notify before the old member unchecks.
+        if (_compactLayout && sender is RadioButton { IsChecked: true } page)
+            ShowSetupSection(ReferenceEquals(page, CompactWorld));
+    }
+
+    private void FitSetupDialog(Window dialog)
+    {
+        if (Bounds.Width >= WideSetupWidth && Bounds.Height >= WideSetupHeight) return;
+        // The settings controls already scroll; keep their fixed action rows
+        // inside a small owner instead of opening a larger off-screen window.
+        dialog.MinWidth = Math.Min(dialog.MinWidth, Bounds.Width);
+        dialog.MinHeight = Math.Min(dialog.MinHeight, Bounds.Height);
+        dialog.Width = Math.Min(dialog.Width, Bounds.Width);
+        dialog.Height = Math.Min(dialog.Height, Bounds.Height);
+    }
+
+    private void ShowSetupSection(bool showWorld)
+    {
+        WorldSettingsPanel.IsVisible = !_compactLayout || showWorld;
+        SpeciesRosterScroll.IsVisible = !_compactLayout || !showWorld;
     }
 
     internal static GlobalSettings ReadProfileSettings(IDesktopStorageService storage, out string? error)
@@ -273,6 +336,7 @@ public sealed partial class SetupWindow : Window
     {
         if (sender is not Button { Tag: SetupSpeciesRow row }) return;
         var dialog = new MutationRatesWindow(row.MutationProfile ?? _mutationSettings.Profile ?? MutationProfileUpdate.Default);
+        FitSetupDialog(dialog);
         await dialog.ShowDialog(this);
         if (!dialog.Accepted) return;
         row.MutationProfile = dialog.Profile;
@@ -411,7 +475,7 @@ public sealed partial class SetupWindow : Window
 
     private async void SimulationSettingsTab_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_controlsReady || !ReferenceEquals(e.Source, SimulationSettingsTabs)) return;
+        if (!_controlsReady || _compactLayout || !ReferenceEquals(e.Source, SimulationSettingsTabs)) return;
         var section = SimulationSettingsTabs.SelectedIndex;
         if (section == 1) { WorldWidth.BringIntoView(); WorldWidth.Focus(); return; }
         if (section == 2) await EditAdvancedSettingsAsync(2);
@@ -445,6 +509,7 @@ public sealed partial class SetupWindow : Window
             var costs = staged.SimulationCosts ?? _globalSettings.Costs;
             var dialog = new AdvancedSettingsWindow(_environment with { Vegetation = presented }, snapshot, selectedTab,
                 costs, currentCostPreset: staged.NativeCostPreset ?? Db2CostPreset.Custom);
+            FitSetupDialog(dialog);
             await dialog.ShowDialog(this);
             if (!dialog.Accepted) return;
             if (dialog.CostPresetUpdate is not null || dialog.CostUpdate is not null)
@@ -493,6 +558,7 @@ public sealed partial class SetupWindow : Window
         {
             var dialog = new GlobalSettingsWindow(_globalSettings);
             dialog.FindControl<TabControl>("Tabs")!.SelectedIndex = selectedTab;
+            FitSetupDialog(dialog);
             await dialog.ShowDialog(this);
             if (!dialog.Accepted) return;
             await _storage.SaveGlobalSettingsAsync(dialog.Settings);
