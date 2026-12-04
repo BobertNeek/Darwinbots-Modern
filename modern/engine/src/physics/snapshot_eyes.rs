@@ -62,7 +62,7 @@ impl SnapshotEyes {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         bodies: &[[f32; 4]],
-        eyes: &[[[f32; 3]; 9]],
+        eyes: &[[u32; 10]],
         grid: &[u32],
     ) -> Result<Vec<[u32; 9]>, EngineError> {
         let n = bodies.len();
@@ -75,7 +75,7 @@ impl SnapshotEyes {
         if n == 0
             || n > 65535
             || n as u32 > limits.max_compute_workgroups_per_dimension
-            || (bots * 108) as u64 > limit
+            || (bots * size_of::<[u32; 10]>()) as u64 > limit
             || (words * 4) as u64 > limit
         {
             return Err(EngineError::Gpu(
@@ -88,7 +88,7 @@ impl SnapshotEyes {
             .is_none_or(|b| b.bots < bots || b.words < words)
         {
             let bodies = storage_upload_buffer(device, "eye bodies", bots * 16);
-            let eyes = storage_upload_buffer(device, "eye geometry", bots * 108);
+            let eyes = storage_upload_buffer(device, "eye geometry", bots * size_of::<[u32; 10]>());
             let grid = storage_upload_buffer(device, "eye spatial rows", words * 4);
             let make = |label, usage| {
                 device.create_buffer(&wgpu::BufferDescriptor {
@@ -168,7 +168,7 @@ impl GpuPhysicsBackend {
     pub(crate) fn snapshot_eyes(
         &mut self,
         bodies: &[[f32; 4]],
-        eyes: &[[[f32; 3]; 9]],
+        eyes: &[[u32; 10]],
         grid: &[u32],
     ) -> Result<Vec<[u32; 9]>, EngineError> {
         self.snapshot_optics
@@ -181,7 +181,108 @@ impl GpuPhysicsBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SpatialIndex, VisionSnapshot, VmMemory};
+    use crate::{SpatialIndex, VmMemory};
+
+    #[test]
+    fn snapshot_eye_standard_sector_interval_matches_cpu_across_bearings() {
+        let Ok(mut gpu) = GpuPhysicsBackend::new() else {
+            eprintln!("No compute adapter: sector interval test not exercised");
+            return;
+        };
+        gpu.snapshot_optics = Some(SnapshotEyes::new(&gpu.device));
+        let memory = VmMemory::default();
+        let mut bodies = vec![];
+        let mut params = vec![];
+        let mut expected = vec![];
+        for j in 0..8 {
+            for i in 0..18 {
+                let origin = [i as f32 * 4100., j as f32 * 4100.];
+                let heading = (j as f32 - 4.) * 1.4517;
+                let angle =
+                    heading + (i as f32 * 10.37 - 84.61 + (j % 3) as f32 * 69.).to_radians();
+                let (sy, cx) = angle.sin_cos();
+                let target = [origin[0] + 320. * cx, origin[1] - 320. * sy];
+                let radius = [0., 2., 38., 120.][j % 4];
+                bodies.extend([
+                    [origin[0], origin[1], 10., 1.],
+                    [target[0], target[1], radius, -1.],
+                ]);
+                params.extend([crate::vision::snapshot_eye_words(&memory, heading), [0; 10]]);
+                let v = crate::VisionSnapshot::from_heading(&memory, heading, 1.);
+                let mask = v.matching_eyes(origin, target, 10., radius);
+                let edge = (origin[0] - target[0]).hypot(origin[1] - target[1]) - 10. - radius;
+                let strength = crate::eye_value(1440., edge) as u32;
+                expected.push(mask.map(|m| if m { strength } else { 0 }));
+            }
+        }
+        let positions = bodies.iter().map(|v| [v[0], v[1]]).collect::<Vec<_>>();
+        let grid = SpatialIndex::build(&positions, 1000.);
+        let rows = gpu
+            .snapshot_eyes(&bodies, &params, &grid.snapshot_eye_grid(120.).unwrap())
+            .unwrap();
+        for (pair, want) in expected.into_iter().enumerate() {
+            assert_eq!(rows[pair * 2].map(|key| key >> 16), want, "pair {pair}");
+            assert_eq!(rows[pair * 2 + 1], [0; 9]);
+        }
+    }
+
+    #[test]
+    fn snapshot_eye_kernel_packed_cones_preserve_native_geometry_and_raw_width_gate() {
+        let Ok(mut gpu) = GpuPhysicsBackend::new() else {
+            eprintln!("No compute adapter: packed cone test not exercised");
+            return;
+        };
+        gpu.snapshot_optics = Some(SnapshotEyes::new(&gpu.device));
+        // Angles/widths, raw heading, asymmetric/negative native cells, night range,
+        // and two sums whose normalized eye settings alone can't reconstruct the
+        // original scan gate. One candidate makes CPU feature comparison unambiguous.
+        for (heading, daylight, target, dirs, widths) in [
+            (0., 1., [1600., 0.], [0; 9], [0, 0, 0, 0, -34, 0, 0, 0, 0]),
+            (0., 1., [1600., 0.], [0; 9], [34, 0, 0, 0, -34, 0, 0, 0, 0]),
+            (std::f32::consts::PI, 0.8, [-500., 12.], [0; 9], [0; 9]),
+            (
+                0.8,
+                0.77,
+                [-130., -100.],
+                [-32768, 32767, -630, -2512, 0, 629, 1256, 83, 2300],
+                [37, 0, -1200, 1256, 32767, -32768, 150, -1260, 115],
+            ),
+            (-1.57, 1., [20., 400.], [0; 9], [0; 9]),
+        ] {
+            let mut memory = VmMemory::default();
+            for i in 0..9 {
+                memory.restore_native_cell(521 + i, dirs[i as usize]);
+                memory.restore_native_cell(531 + i, widths[i as usize]);
+            }
+            let vision = crate::VisionSnapshot::from_heading(&memory, heading, daylight);
+            let bodies = [[0., 0., 5., daylight], [target[0], target[1], 5., -1.]];
+            let words = [
+                crate::vision::snapshot_eye_words(&memory, heading),
+                [0u32; 10],
+            ];
+            let grid = SpatialIndex::build(&[[0., 0.], target], 1000.);
+            let rows = gpu
+                .snapshot_eyes(&bodies, &words, &grid.snapshot_eye_grid(5.).unwrap())
+                .unwrap();
+            let edge = (target[0].hypot(target[1]) - 10.).max(0.);
+            let matches = vision.matching_eyes([0., 0.], target, 5., 5.);
+            for i in 0..9 {
+                let expected = if edge <= vision.native_target_range(daylight) && matches[i] {
+                    crate::eye_value(vision.eyes[i].range, edge)
+                } else {
+                    0
+                };
+                assert_eq!(
+                    (rows[0][i] >> 16) as i32,
+                    expected,
+                    "eye={i}, target={target:?}, heading={heading}, widths={widths:?}"
+                );
+                if expected > 0 {
+                    assert_eq!(rows[0][i] & 65535, 65534);
+                }
+            }
+        }
+    }
 
     #[test]
     fn snapshot_eye_kernel_resolves_front_rear_ties_holes_range_and_overlap() {
@@ -193,20 +294,15 @@ mod tests {
         // Packed grid origin is negative and there is an empty slot inside
         // the slot range. Equal-strength front targets must never race.
         let mut bodies = vec![
-            [-2500., -1000., 5., 1440.],
+            [-2500., -1000., 5., 1.],
             [-2300., -1000., 5., -1.],
             [-2700., -1000., 5., -1.],
             [-2490., -1000., 5., -1.], // hidden/nonexistent
             [-2300., -1000., 5., -1.],
-            [1000., 1000., 5., 1440.], // isolated
+            [1000., 1000., 5., 1.], // isolated
         ];
         let active = [true, true, true, false, true, true];
-        let eye = VisionSnapshot::from_memory(&VmMemory::default(), 0);
-        let eyes = vec![
-            eye.eyes
-                .map(|e| [e.center_radians, e.half_width_radians, e.range]);
-            bodies.len()
-        ];
+        let eyes = vec![crate::vision::snapshot_eye_words(&VmMemory::default(), 0.0); bodies.len()];
         let run = |gpu: &mut GpuPhysicsBackend, bodies: &[[f32; 4]]| {
             let positions = bodies.iter().map(|b| [b[0], b[1]]).collect::<Vec<_>>();
             let mut grid = SpatialIndex::default();

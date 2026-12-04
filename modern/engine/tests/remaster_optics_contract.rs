@@ -102,3 +102,81 @@ fn cpu_optics_contract() {
 fn gpu_optics_contract() {
     optics_and_resume(BackendPreference::Gpu);
 }
+
+// Move the same target around the same observer rather than sampling only a crowded,
+// default-eyed culture. Custom eyes and crossing the 0/2π bearing seam use different GPU math.
+#[test]
+#[ignore = "requires DB2_GPU_VISION=snapshot and a Vulkan adapter"]
+fn configured_eyes_remain_directional_across_bearings() {
+    assert_eq!(std::env::var("DB2_GPU_VISION").as_deref(), Ok("snapshot"));
+    for (name, program) in [
+        ("standard", "start stop"),
+        ("aimed", "start 314 .eye5dir store stop"),
+        (
+            "asymmetric",
+            "start -80 .eye2width store 180 .eye8dir store stop",
+        ),
+    ] {
+        let mut engines = [BackendPreference::Cpu, BackendPreference::Gpu].map(|backend| {
+            let mut e = Engine::new_native(EngineConfig {
+                backend,
+                allow_cpu_fallback: false,
+                world_width: 8000.0,
+                world_height: 6000.0,
+                ..EngineConfig::testing()
+            })
+            .unwrap();
+            let observer = e
+                .spawn_at(LegacyDna::parse(program).unwrap(), [3500.0, 3000.0])
+                .unwrap();
+            e.set_organism_aim(observer, 0).unwrap();
+            let target = e
+                .spawn_at(LegacyDna::parse("start stop").unwrap(), [4200.0, 3000.0])
+                .unwrap();
+            (e, observer, target)
+        });
+        let mut hits = 0;
+        let mut misses = 0;
+        for degrees in [
+            -155.0_f32, -94.0, -60.0, -32.0, -18.0, -8.0, -2.0, 2.0, 8.0, 18.0, 32.0, 60.0, 94.0,
+            155.0,
+        ] {
+            let a = degrees.to_radians();
+            let position = [3500.0 + 720.0 * a.cos(), 3000.0 - 720.0 * a.sin()];
+            let mut flags = [[false; 9]; 2];
+            for (row, (e, o, t)) in engines.iter_mut().enumerate() {
+                e.move_organism(*t, position).unwrap();
+                e.tick_many(2).unwrap();
+                for i in 0..9 {
+                    let value = e.memory_at(*o, 501 + i).unwrap();
+                    assert!((0..=32000).contains(&value));
+                    flags[row][i as usize] = value > 0;
+                }
+            }
+            hits += flags[0].iter().filter(|v| **v).count();
+            misses += flags[0].iter().filter(|v| !**v).count();
+            // Away from ambiguous edges, changing sectors or shape must not discard
+            // a target from every eye, invent a target, or move it across the whole view.
+            assert_eq!(
+                flags[0].contains(&true),
+                flags[1].contains(&true),
+                "{name} {degrees}: {flags:?}"
+            );
+            for i in 0..9 {
+                if flags[0][i] {
+                    assert!(
+                        flags[1][i.saturating_sub(1)..=(i + 1).min(8)].contains(&true),
+                        "{name} {degrees}: lost CPU eye {i}, {flags:?}"
+                    );
+                } else if flags[1][i] {
+                    assert!(
+                        flags[0][i.saturating_sub(1)..=(i + 1).min(8)].contains(&true),
+                        "{name} {degrees}: phantom GPU eye {i}, {flags:?}"
+                    );
+                }
+            }
+        }
+        assert!(hits > 0 && misses > 0);
+        assert_eq!(engines[1].0.snapshot_vision_counts(), Some((28, 0)));
+    }
+}

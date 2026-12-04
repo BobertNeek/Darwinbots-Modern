@@ -65,7 +65,7 @@ impl Engine {
         for slot in self.slots.iter() {
             generations.push(slot.generation);
             let mut body = [0.0, 0.0, 0.0, -1.0];
-            let mut cones = [[0.0; 3]; 9];
+            let mut eye_words = [0; 10];
             if let Some(robot) = &slot.organism {
                 let [x, y] = robot.kinematics.position;
                 body = [x, y, robot.materials.radius, -1.0];
@@ -81,19 +81,13 @@ impl Engine {
                         self.config.vegetation.gradient,
                         self.config.vegetation.daytime,
                     );
-                    let vision = VisionSnapshot::from_heading(
-                        &robot.program.memory,
-                        robot.heading(),
-                        strength,
-                    );
-                    body[3] = vision.native_target_range(strength);
-                    cones = vision
-                        .eyes
-                        .map(|e| [e.center_radians, e.half_width_radians, e.range]);
+                    body[3] = strength;
+                    eye_words =
+                        crate::vision::snapshot_eye_words(&robot.program.memory, robot.heading());
                 }
             }
             bodies.push(body);
-            eyes.push(cones);
+            eyes.push(eye_words);
         }
         match backend.snapshot_eyes(&bodies, &eyes, &grid) {
             Ok(rows) => Ok(Some(NativeEyeFrame { rows, generations })),

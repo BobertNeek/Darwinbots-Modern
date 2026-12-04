@@ -72,6 +72,19 @@ impl VmMemory {
         }
     }
 
+    /// Visit only populated addresses in a small contiguous register bank.
+    pub(crate) fn nonzero_bank(
+        &self,
+        first: u16,
+        last: u16,
+    ) -> impl Iterator<Item = (u16, i32)> + '_ {
+        let start = self.cells.partition_point(|&(address, _)| address < first);
+        self.cells[start..]
+            .iter()
+            .copied()
+            .take_while(move |&(address, _)| address <= last)
+    }
+
     pub fn read_sysvar(&self, name: &str) -> i32 {
         sysvar_address(name).map_or(0, |address| self.read(address))
     }
