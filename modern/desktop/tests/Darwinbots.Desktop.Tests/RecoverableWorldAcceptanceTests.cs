@@ -8,9 +8,11 @@ public sealed class RecoverableWorldAcceptanceTests
 {
     // Prove recovery with an actual disposable one-bot world, not a nonempty sentinel.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TwoBackupRequestsReopenTheHealthyWorldDespiteANewerEmptyFile(bool emptyPriorArchive)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task TwoBackupRequestsReopenTheHealthyWorldDespiteDamage(bool damagePriorArchive, bool truncate)
     {
         var profile = Directory.CreateTempSubdirectory("db2-r2-qa-");
         try
@@ -26,14 +28,15 @@ public sealed class RecoverableWorldAcceptanceTests
             await storage.SaveAutosaveAsync(good);
             var folder = Path.GetDirectoryName(storage.FindLatestAutosave())!;
             var boundary = new DateTime(2026, 3, 4, 12, 30, 0);
-            if (emptyPriorArchive)
+            byte[] damaged = truncate ? good[..^1] : [];
+            if (damagePriorArchive)
             {
                 var backups = Directory.CreateDirectory(Path.Combine(folder, "Backups"));
-                await File.WriteAllBytesAsync(Path.Combine(backups.FullName, "autosave-20260304-123000.db3s"), []);
+                await File.WriteAllBytesAsync(Path.Combine(backups.FullName, "autosave-20260304-123000.db3s"), damaged);
             }
             else
             {
-                await File.WriteAllBytesAsync(Path.Combine(folder, "autosave-20990304-123000-0000000.db3s"), []);
+                await File.WriteAllBytesAsync(Path.Combine(folder, "autosave-20990304-123000-0000000.db3s"), damaged);
             }
 
             var results = await Task.WhenAll(
