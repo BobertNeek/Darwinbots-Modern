@@ -1349,10 +1349,11 @@ public sealed class RenderedControlSurfaceAuditTests
     }
 
     [Theory]
+    [InlineData(720)]
     [InlineData(760)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public async Task RuntimeUsesOneScrollableToolbarWithoutDuplicateTransportActions(int width)
+    public async Task RuntimePinsPlaybackWhileNavigatingLabToolsWithoutDuplicateActions(int width)
     {
         await DesktopTestApplication.Session.Dispatch(() =>
         {
@@ -1368,13 +1369,16 @@ public sealed class RenderedControlSurfaceAuditTests
                 Assert.Equal(0, Named<Grid>(window, "MainSurfaceGrid").RowDefinitions[1].ActualHeight);
                 Assert.True(scroller.Extent.Width > scroller.Viewport.Width);
 
-                var buttons = toolbar.Children.OfType<Button>().ToArray();
+                var buttons = shell.GetVisualDescendants().OfType<Button>().ToArray();
                 foreach (var action in new[] { "RUN", "PAUSE", "STEP", "LOAD", "SAVE", "GRAPHS", "CONTEST RESULTS", "TRAY" })
                     Assert.Single(buttons, button => Equals(button.Content, action));
 
+                var clock = Named<StackPanel>(window, "ClockControls");
+                foreach (var name in new[] { "RunButton", "PauseButton", "StepButton", "RuntimeSpeed", "TurboButton" })
+                    Assert.Contains(clock, Named<Control>(window, name).GetVisualAncestors());
                 foreach (var name in new[]
                 {
-                    "RunButton", "PauseButton", "StepButton", "ImportButton", "RuntimeSpeed", "BackendButton",
+                    "ImportButton", "BackendButton",
                     "ToolbarSlot09", "ToolbarSlot10", "ToolbarSlot11", "ToolbarSlot12", "ToolbarSlot13", "ToolbarSlot14",
                     "ToolbarSlot16", "ToolbarSlot17", "ToolbarSlot18", "ToolbarSlot21", "IgnoreErrorsToggle",
                 })
@@ -1383,14 +1387,43 @@ public sealed class RenderedControlSurfaceAuditTests
                 foreach (var obsoleteDuplicate in new[] { "ToolbarSlot02", "ToolbarSlot03", "ToolbarSlot05", "ToolbarSlot06", "ToolbarSlot07", "ToolbarSlot19", "ToolbarSlot23", "ToolbarSlot24", "ContestIndicator" })
                     Assert.Null(window.FindControl<Control>(obsoleteDuplicate));
 
-                // The transport style is 34px high; ordinary buttons use the
-                // theme height and are centered in the same toolbar row.
+                // Navigate with real pointer and keyboard actions. No drawer, proxy click
+                // or lateral panning back to the clock is necessary.
                 var runButton = Named<Button>(window, "RunButton");
-                var graphicsButton = Named<Button>(window, "ToolbarSlot14");
-                var run = runButton.TranslatePoint(new Point(runButton.Bounds.Width / 2, runButton.Bounds.Height / 2), window);
-                var graphics = graphicsButton.TranslatePoint(new Point(graphicsButton.Bounds.Width / 2, graphicsButton.Bounds.Height / 2), window);
-                Assert.True(run.HasValue && graphics.HasValue);
-                Assert.InRange(Math.Abs(run.Value.Y - graphics.Value.Y), 0, 1);
+                var initialRun = runButton.TranslatePoint(default, window);
+                var tools = new[]
+                {
+                    ("JumpObserve", "GraphsButton"), ("JumpTuning", "ToolbarSlot09"),
+                    ("JumpSpecimens", "ImportButton"), ("JumpWorld", "ToolbarSlot01"),
+                };
+                foreach (var (jumpName, targetName) in tools)
+                {
+                    var jump = Named<Button>(window, jumpName);
+                    if (jumpName == "JumpTuning")
+                    {
+                        Assert.True(jump.Focus());
+                        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                    }
+                    else Click(window, jump);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    var target = Named<Control>(window, targetName);
+                    Assert.Same(target, window.FocusManager.GetFocusedElement());
+                    var x = target.TranslatePoint(default, scroller)!.Value.X;
+                    Assert.InRange(x, -1, scroller.Viewport.Width - target.Bounds.Width + 1);
+                    Assert.Equal(initialRun, runButton.TranslatePoint(default, window));
+                    if (jumpName != "JumpWorld") Assert.True(scroller.Offset.X > 0);
+                    else Assert.InRange(scroller.Offset.X, 0, 1);
+                    if (jumpName != "JumpSpecimens") continue;
+                    var offset = scroller.Offset.X;
+                    Click(window, runButton);
+                    Assert.True(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
+                    Click(window, Named<Button>(window, "PauseButton"));
+                    Assert.False(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
+                    Assert.Equal(offset, scroller.Offset.X);
+                    Capture(window, $"lab-clock-specimens-{width}.png");
+                }
                 Assert.True(Named<WorldViewport>(window, "Viewport").Bounds.Height > 250);
                 Capture(window, $"single-runtime-toolbar-{width}.png");
             }
