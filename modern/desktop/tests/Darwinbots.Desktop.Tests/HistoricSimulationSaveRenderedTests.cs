@@ -20,9 +20,13 @@ public sealed class HistoricSimulationSaveRenderedTests
     private const BindingFlags WindowFields = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ModernSavePickersPauseAndDrainTheActiveStepBeforeSerializing(bool exportNative)
+    [InlineData(false, "valid")]
+    [InlineData(true, "valid")]
+    [InlineData(false, "unnamed")]
+    [InlineData(true, "unnamed")]
+    [InlineData(false, "unavailable")]
+    [InlineData(true, "unavailable")]
+    public async Task ModernSavePickersPauseAndDrainTheActiveStepBeforeSerializing(bool exportNative, string providerName)
     {
         var timeout = TimeSpan.FromSeconds(8);
         var tickStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -44,6 +48,9 @@ public sealed class HistoricSimulationSaveRenderedTests
             var pickerRequested = new TaskCompletionSource<FilePickerSaveOptions>();
             var selection = new TaskCompletionSource<IStorageFile?>();
             using var output = new MemoryStream();
+            var writes = 0;
+            var original = new byte[] { 7, 4, 1 };
+            if (providerName != "valid") output.Write(original);
             var window = OpenRunningFilePickerWindow(session, StorageProxy.Create<IStorageProvider>((method, args) =>
             {
                 Assert.Equal(nameof(IStorageProvider.SaveFilePickerAsync), method.Name);
@@ -78,13 +85,36 @@ public sealed class HistoricSimulationSaveRenderedTests
 
                 selection.SetResult(StorageProxy.Create<IStorageFile>((method, _) =>
                 {
-                    if (method.Name == "get_Path") return new Uri("memory:///simulation");
+                    // A stream provider may use an opaque URI. Its display name, not
+                    // the random document key, carries the user-selected file extension.
+                    if (method.Name == "get_Path") return new Uri("memory:///doc-315");
+                    if (method.Name == "get_Name") return providerName switch
+                    {
+                        "valid" => "chosen" + extension,
+                        "unnamed" => "",
+                        _ => throw new IOException("File provider name unavailable."),
+                    };
                     Assert.Equal(nameof(IStorageFile.OpenWriteAsync), method.Name);
+                    writes++;
                     return Task.FromResult<Stream>(output);
                 }));
-                await WaitForStatusAsync(Assert.IsType<MainWindowViewModel>(window.DataContext),
-                    exportNative ? "DARWINBOTS 2 SIMULATION EXPORTED" : "SAVED");
-                Assert.Equal(1ul, BitConverter.ToUInt64(output.ToArray()));
+                var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                if (providerName == "valid")
+                {
+                    await WaitForStatusAsync(model, exportNative ? "DARWINBOTS 2 SIMULATION EXPORTED" : "SAVED");
+                    Assert.Equal(1, writes);
+                    Assert.Equal(1ul, BitConverter.ToUInt64(output.ToArray()));
+                }
+                else
+                {
+                    var prefix = exportNative ? "FileSaveNativeSimulation failed: " : "SAVE FAILED · ";
+                    var reason = providerName == "unnamed"
+                        ? $"Choose a {extension} filename for this save format."
+                        : "File provider name unavailable.";
+                    await WaitForStatusAsync(model, prefix + reason);
+                    Assert.Equal(0, writes);
+                    Assert.Equal(original, output.ToArray());
+                }
                 Assert.Equal(1ul, session.LatestSnapshot.Tick);
                 Assert.True(timer.IsEnabled);
             }
