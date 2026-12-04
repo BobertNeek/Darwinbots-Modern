@@ -9,7 +9,9 @@ namespace Darwinbots.Desktop.Controls;
 internal static class MicroscopePlate
 {
     internal const int Virus = 4;
-    private const int TileCount = Virus + 1;
+    private const int Spiral = 5;
+    private const int Chain = 6;
+    private const int TileCount = Chain + 1;
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
     private static readonly Geometry[] Outlines = ReadOutlines();
@@ -21,7 +23,13 @@ internal static class MicroscopePlate
     {
         if (vegetable) return 3;
         // The family, not the individual slot or frame, determines morphology.
-        return (int)((lineage == 0 ? species : lineage) % 3);
+        var family = lineage == 0 ? species : lineage;
+        return (family % 11) switch
+        {
+            8 => Spiral,
+            9 => Chain,
+            _ => (int)(family % 3),
+        };
     }
 
     internal static void Draw(DrawingContext context, Point center, double radius, double angle,
