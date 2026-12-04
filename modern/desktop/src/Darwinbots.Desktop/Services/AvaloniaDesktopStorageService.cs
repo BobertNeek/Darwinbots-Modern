@@ -242,22 +242,56 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             ".db3s" => SimulationSaveFormat.Modern,
             _ => throw new InvalidDataException("Use .sim or .db3s for the simulation file."),
         };
+        // This is the destination the player just confirmed. Do not infer
+        // permission to overwrite a later file after native serialization.
+        var selected = await ObserveSelectedSimulationAsync(file, format);
         var save = await createSave(format);
-        await WriteSelectedSimulationAsync(file, save, format);
+        await WriteSelectedSimulationAsync(file, save, format, selected);
         return format;
     }
 
-    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
+    private sealed record LocalSaveSelection(string Path, LocalSaveVersion? Original);
+    private sealed record LocalSaveVersion(byte[] Digest, UnixFileMode? Mode);
+
+    private static async Task<LocalSaveSelection?> ObserveSelectedSimulationAsync(IStorageFile file, SimulationSaveFormat format)
     {
         var path = file.TryGetLocalPath();
         var expected = format == SimulationSaveFormat.Legacy ? ".sim" : ".db3s";
         // Picker filters are a hint, not a guarantee about the selected filename.
         if (!string.Equals(Path.GetExtension(path ?? file.Name), expected, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"Choose a {expected} filename for this save format.");
-        RequireWorldBytes(save);
-        if (path is not null)
+        return path is null ? null : new(path, await ReadLocalSimulationVersionAsync(path));
+    }
+
+    private static async Task<LocalSaveVersion?> ReadLocalSimulationVersionAsync(string path)
+    {
+        try
         {
-            await ReplaceLocalSimulationAsync(path, save, format);
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new IOException("Select a writable simulation file, not a directory or link.");
+            UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(path);
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                65_536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            return new(await SHA256.HashDataAsync(stream), mode);
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
+    {
+        var selected = await ObserveSelectedSimulationAsync(file, format);
+        await WriteSelectedSimulationAsync(file, save, format, selected);
+    }
+
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save,
+        SimulationSaveFormat format, LocalSaveSelection? selected)
+    {
+        RequireWorldBytes(save);
+        if (selected is not null)
+        {
+            await ReplaceLocalSimulationAsync(selected, save, format);
             return;
         }
 
@@ -267,12 +301,12 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         await stream.WriteAsync(save);
     }
 
-    private static async Task ReplaceLocalSimulationAsync(string path, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
-    {
-        var existing = File.Exists(path);
-        if (existing && (File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
-            throw new IOException("Select a writable simulation file, not a link.");
+    private static IOException DestinationChanged(Exception? cause = null) =>
+        new("The selected save file changed after you chose it. It was not overwritten. Choose a name again to retry.", cause);
 
+    private static async Task ReplaceLocalSimulationAsync(LocalSaveSelection selected, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
+    {
+        var path = selected.Path;
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
@@ -280,12 +314,8 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             Share = FileShare.None,
             Options = FileOptions.Asynchronous,
         };
-        UnixFileMode? previousMode = null;
         if (!OperatingSystem.IsWindows())
-        {
-            if (existing) previousMode = File.GetUnixFileMode(path);
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
 
         // Stage on the same volume and never truncate the player's current world.
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -297,16 +327,33 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
                 staged = true;
                 await stream.WriteAsync(save);
             }
-            if (!OperatingSystem.IsWindows() && previousMode is { } mode)
+
+            if (selected.Original is not { } original)
+            {
+                // The picker did not confirm overwrite. Use the filesystem's
+                // no-replace move even if a later file now occupies the name.
+                try { File.Move(temporary, path); }
+                catch (IOException error) when (File.Exists(path) || Directory.Exists(path))
+                { throw DestinationChanged(error); }
+                return;
+            }
+
+            // Compare exact bytes, not length or timestamp. This detects a file
+            // already changed before publication, not a filesystem-wide CAS
+            // against a non-cooperating writer racing the final replacement.
+            var current = await ReadLocalSimulationVersionAsync(path);
+            if (current is null || !original.Digest.AsSpan().SequenceEqual(current.Digest))
+                throw DestinationChanged();
+
+            if (!OperatingSystem.IsWindows() && current.Mode is { } mode)
                 File.SetUnixFileMode(temporary, mode);
-            if (existing && OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows())
             {
                 // The Windows replacement owns this complete stage, including error recovery.
                 staged = false;
                 WindowsSelectedSaveReplacement.Replace(temporary, path, format);
             }
-            else if (existing) File.Replace(temporary, path, null);
-            else File.Move(temporary, path);
+            else File.Replace(temporary, path, null);
         }
         finally { if (staged) File.Delete(temporary); }
     }
