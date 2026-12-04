@@ -1361,6 +1361,7 @@ public sealed class RenderedControlSurfaceAuditTests
             try
             {
                 ShowForInteraction(window, width, 900);
+                RenderedSliderInput.ShowLabDetails(window);
                 var toolbar = Named<StackPanel>(window, "LegacyToolbar");
                 var scroller = Named<ScrollViewer>(window, "LegacyToolbarScroller");
                 var shell = Named<Border>(window, "RuntimeToolbarShell");

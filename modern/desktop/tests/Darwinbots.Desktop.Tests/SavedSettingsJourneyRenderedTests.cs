@@ -89,6 +89,10 @@ public sealed class SavedSettingsJourneyRenderedTests
                 Assert.Single(factory.Clients);
                 Redraw(window);
                 Assert.Equal(720, window.Bounds.Width);
+                var details = Named<Avalonia.Controls.Primitives.ToggleButton>(window, "LabDetailsToggle");
+                FocusWithTabs(window, details);
+                Press(window, Key.Space, PhysicalKey.Space);
+                Assert.True(details.IsChecked);
                 var speed = Named<PlaybackSlider>(window, "RuntimeSpeed");
                 Assert.Equal(13u, speed.Ticks);
                 FocusWithTabs(window, speed);

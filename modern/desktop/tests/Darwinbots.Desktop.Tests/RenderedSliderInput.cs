@@ -42,6 +42,13 @@ internal static class RenderedSliderInput
         Assert.True(control.IsEffectivelyVisible);
     }
 
+    public static void ShowLabDetails(Window window)
+    {
+        if (window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LabDetailsToggle") is
+            { IsEffectivelyVisible: true, IsChecked: not true } toggle)
+            Click(window, toggle);
+    }
+
     public static void Click(Window window, Control target)
     {
         Reveal(window, target);

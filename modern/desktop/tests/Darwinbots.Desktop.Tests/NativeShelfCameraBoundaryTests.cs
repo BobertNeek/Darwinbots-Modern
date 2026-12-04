@@ -29,6 +29,7 @@ public sealed class NativeShelfCameraBoundaryTests
                 var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 model.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MainWindowViewModel.Status)&&model.Status.StartsWith("WORLD READY",StringComparison.Ordinal))ready.TrySetResult();};
                 win.Show();await ready.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                RenderedSliderInput.ShowLabDetails(win);
                 var shelf=Assert.IsType<ScrollViewer>(win.FindControl<ScrollViewer>("LegacyToolbarScroller"));
                 var viewport=Assert.IsType<WorldViewport>(win.FindControl<WorldViewport>("Viewport"));
                 var initialZoom=viewport.Zoom;

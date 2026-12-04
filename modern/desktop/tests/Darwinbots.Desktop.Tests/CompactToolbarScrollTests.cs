@@ -39,6 +39,7 @@ public sealed class CompactToolbarScrollTests
                 };
                 window.Show();
                 await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                RenderedSliderInput.ShowLabDetails(window);
                 T Find<T>(string name) where T : Control => Assert.IsType<T>(window.FindControl<T>(name));
                 var run = Find<Button>("RunButton");
                 var pause = Find<Button>("PauseButton");

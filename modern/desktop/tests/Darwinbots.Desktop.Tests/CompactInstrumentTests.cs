@@ -48,6 +48,7 @@ public sealed class CompactInstrumentTests
             try
             {
                 window.Show();
+                RenderedSliderInput.ShowLabDetails(window);
                 Dispatcher.UIThread.RunJobs();
                 var model = new MainWindowViewModel();
                 window.DataContext = model;

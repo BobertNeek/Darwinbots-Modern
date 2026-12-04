@@ -45,6 +45,7 @@ public sealed class PausedBackendReceiptTests
 
                 window.Show();
                 await ready.Task.WaitAsync(deadline.Token);
+                RenderedSliderInput.ShowLabDetails(window);
                 var badge = Assert.IsType<TextBlock>(window.FindControl<TextBlock>("ActiveComputeBackend"));
                 Assert.Equal("CPU (Auto)", badge.Text);
                 var session = Assert.IsType<SimulationSession>(typeof(MainWindow)

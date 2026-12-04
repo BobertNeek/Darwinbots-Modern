@@ -457,6 +457,7 @@ public sealed partial class MainWindow : Window
         OrganismPanel.IsVisible = !compact;
         MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "250,*,280");
         Grid.SetColumnSpan(PlayfieldPanel, compact ? 3 : 1);
+        UpdateCompactPlayfield(compact);
     }
 
     private void ThemeSelector_Changed(object? sender, SelectionChangedEventArgs e)
@@ -1060,8 +1061,11 @@ public sealed partial class MainWindow : Window
         RefreshLegacyMenuStates();
     }
 
-    private void RefreshLegacyMenuStates() =>
+    private void RefreshLegacyMenuStates()
+    {
         HistoricMenuBar.RefreshStates(_legacyCommands.GetState);
+        InspectCellButton.IsEnabled = _legacyCommands.GetState(LegacyCommandId.RobotShowInfo).Enabled;
+    }
 
     private ContextMenu BuildViewportContextMenu()
     {
@@ -3102,7 +3106,9 @@ public sealed partial class MainWindow : Window
                         await SynchronizePlayerBotTargetsAsync();
                 });
             };
-            _viewModel.Status = "ENGINE READY — IMPORT A LEGACY BOT";
+            _viewModel.Status = _setup.LoadSavePath is not null ? "OPENING WORLD"
+                : (_setup.Species.Count > 0 || _startupBots.Count > 0) ? "CREATING WORLD"
+                : "ENGINE READY — IMPORT A LEGACY BOT";
             await _session.RefreshSnapshotAsync();
             if (_windowClosed) return;
             var compatibilityWarnings = new List<string>();
@@ -3167,6 +3173,7 @@ public sealed partial class MainWindow : Window
             }
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
+            UpdateCompactPlaybackAvailability(ClientSize.Width < CompactRuntimeWidth && LabDetailsToggle.IsChecked != true);
             if (_setup.ResumeRestartMode)
             {
                 _runTimer.Start();

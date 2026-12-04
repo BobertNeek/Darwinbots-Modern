@@ -18,6 +18,10 @@
     <Style Selector="Border.compactLab Button.jump">
       <Setter Property="ToolTip.Placement" Value="Top" />
     </Style>
+    <Style Selector="Border.compactPlay Button.cameraTool">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
     <Style Selector="TextBlock.statLabel">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
@@ -38,7 +42,7 @@
             <Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="Transparent"/></Style>
         </Grid.Styles>
         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <TextBlock Classes="section" Text="PLAYBACK" FontSize="11" VerticalAlignment="Center"/>
+          <TextBlock x:Name="PlaybackCaption" Classes="section" Text="PLAYBACK" FontSize="11" VerticalAlignment="Center"/>
           <TextBlock x:Name="OpenedWorldSeed" Text="Seed unavailable" FontSize="11" VerticalAlignment="Center"
                      Foreground="{DynamicResource MutedBrush}"
                      ToolTip.Tip="World seed reported by the engine when this world was created or opened. A save also preserves the random state at its saved cycle."
@@ -50,14 +54,19 @@
           <Button x:Name="StepButton" Classes="transport" Content="STEP" ToolTip.Tip="Advance one cycle (F7)" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="1" Click="Step_Click" />
           <Button x:Name="PauseButton" Classes="transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
           <Button x:Name="TurboButton" Content="TURBO" ToolTip.Tip="Toggle turbo simulation and viewport rendering" AutomationProperties.Name="Toggle turbo mode" KeyboardNavigation.TabIndex="3" Click="Turbo_Click" />
-          <Grid Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
+          <Grid x:Name="PlaybackPacing" Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
             <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Pacing (F9): ticks per simulation update. MAX adjusts batches automatically. Not measured speed or display FPS."
                                      AutomationProperties.Name="Simulation pacing"
                                      AutomationProperties.HelpText="Ticks per simulation update. MAX adjusts batches automatically. Not display FPS." KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
             <TextBlock Grid.Column="1" Text="{Binding #RuntimeSpeed.Caption}" FontSize="10" VerticalAlignment="Center" IsHitTestVisible="False"/>
           </Grid>
+          <Button x:Name="InspectCellButton" Content="Cell info" IsVisible="False" KeyboardNavigation.TabIndex="4"
+                  AutomationProperties.Name="Inspect the selected cell" AutomationProperties.HelpText="Click a cell in the world first."
+                  ToolTip.Tip="Click a cell in the world, then open its details." Click="InspectCell_Click"/>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
+        <TextBlock x:Name="CompactPlayGuide" Grid.Column="1" IsVisible="False" Text="Click a cell to inspect it."
+                   FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+        <StackPanel x:Name="LabToolJumps" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
           <TextBlock x:Name="JumpCaption" Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
           <Button x:Name="JumpWorld" Classes="jump" Content="World" Tag="{Binding #ToolbarSlot01}" KeyboardNavigation.TabIndex="5" Click="JumpLabTools_Click"
                   AutomationProperties.Name="Jump to file and world tools" ToolTip.Tip="Scroll to file and world tools"/>
@@ -67,6 +76,12 @@
                   AutomationProperties.Name="Jump to runtime and display tools" ToolTip.Tip="Scroll to runtime and display tools"/>
           <Button x:Name="JumpSpecimens" Classes="jump" Content="Specimens" Tag="{Binding #ImportButton}" KeyboardNavigation.TabIndex="8" Click="JumpLabTools_Click"
                   AutomationProperties.Name="Jump to specimen tools" ToolTip.Tip="Scroll to specimen tools"/>
+        </StackPanel>
+        <StackPanel x:Name="CompactWorldFiles" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="False"
+                    AutomationProperties.Name="World files">
+          <Button Content="New" ToolTip.Tip="Start a new world" AutomationProperties.Name="New world" KeyboardNavigation.TabIndex="6" Click="ToolbarNew_Click"/>
+          <Button Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
+          <Button Content="Save" ToolTip.Tip="Save this world" AutomationProperties.Name="Save this world" KeyboardNavigation.TabIndex="8" Click="Save_Click"/>
         </StackPanel>
         <ScrollViewer x:Name="LegacyToolbarScroller" Grid.Row="1" Grid.Column="1" Height="44" VerticalAlignment="Center"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden"
@@ -108,7 +123,7 @@
         </ScrollViewer>
         <!-- Rate and cycle digits grow while running. Reserve instrument width so
              the tool strip never pans beneath the pointer when the readouts change. -->
-        <StackPanel Grid.Column="2" Grid.RowSpan="2" Width="88" Margin="4,0,0,0" VerticalAlignment="Center">
+        <StackPanel x:Name="TimingInstrument" Grid.Column="2" Grid.RowSpan="2" Width="88" Margin="4,0,0,0" VerticalAlignment="Center">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
             <TextBlock Classes="section" Text="CYCLE" FontSize="10" VerticalAlignment="Center"/>
             <TextBlock x:Name="CycleValue" Grid.Column="1" Text="{Binding CycleLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CycleLabel}" FontWeight="Bold" FontSize="14" AutomationProperties.Name="Simulation cycle"/>
@@ -286,9 +301,9 @@
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
-          <Button x:Name="ZoomInButton" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
-          <Button x:Name="ZoomOutButton" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
-          <Button x:Name="ZoomLockButton" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
+          <Button x:Name="ZoomInButton" Classes="cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
+          <Button x:Name="ZoomOutButton" Classes="cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
+          <Button x:Name="ZoomLockButton" Classes="cameraTool" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
         </StackPanel>
         <Border x:Name="BuoyancyWarning" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="8" MaxWidth="420">
           <TextBlock Text="Buoyancy requires vertical gravity, pond mode, and an unwrapped bottom edge." TextWrapping="Wrap" Foreground="#794A1D" FontSize="11"/>
@@ -359,7 +374,7 @@
       </ScrollViewer>
     </Border>
 
-    <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="1*,1*,1.2*" Margin="8,4,8,6">
+    <Grid x:Name="LabInstruments" Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="1*,1*,1.2*" Margin="8,4,8,6">
       <Border x:Name="PopulationInstrument" Grid.Column="0" Classes="panel" Margin="0,0,4,0" Padding="10,7">
         <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
           <TextBlock Classes="section" Text="POPULATION"/>
@@ -454,7 +469,8 @@
     <Border Grid.Row="5" Grid.ColumnSpan="3" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="8,4">
       <Grid ColumnDefinitions="*,Auto,Auto,110,Auto,142,Auto" ColumnSpacing="6">
         <StackPanel Spacing="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Status}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}"/>
+          <TextBlock x:Name="WorldStatusMessage" Text="{Binding Status}" FontSize="11" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" AutomationProperties.HelpText="{Binding Status}" AutomationProperties.LiveSetting="Polite"/>
           <Grid x:Name="OpenedArchiveDetails" IsVisible="False" ColumnDefinitions="Auto,*" ColumnSpacing="4">
             <TextBlock Text="Opened:" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="OpenedWorldArchive" Grid.Column="1" FontSize="11" FontWeight="SemiBold"
@@ -474,7 +490,12 @@
           <ComboBoxItem Content="Deutsch" />
           <ComboBoxItem Content="Italiano" />
         </ComboBox>
-        <Ellipse Grid.Column="6" Width="8" Height="8" Fill="#45A23D" VerticalAlignment="Center"/>
+        <Panel Grid.Column="6" VerticalAlignment="Center">
+          <Ellipse x:Name="WorldStatusLight" Width="8" Height="8" Fill="#45A23D" VerticalAlignment="Center"/>
+          <ToggleButton x:Name="LabDetailsToggle" IsVisible="False" Content="Lab details" Click="LabDetails_Click"
+                        AutomationProperties.Name="Lab details" AutomationProperties.HelpText="Show or hide charts, exact world seed, performance, and advanced controls."
+                        ToolTip.Tip="Show or hide charts, settings and performance."/>
+        </Panel>
       </Grid>
     </Border>
     </Grid>

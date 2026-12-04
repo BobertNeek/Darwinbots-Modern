@@ -54,6 +54,7 @@ public sealed class WorldSeedProvenanceRenderedTests
                 try
                 {
                     await OnStatus(original, status => status.StartsWith("WORLD READY", StringComparison.Ordinal), original.Show);
+                    RenderedSliderInput.ShowLabDetails(original);
                     Capture(original, "experiment-created-720.png");
                     startedWithVisibleSeed = ShowsSeed(original, exact);
                     var save = Assert.IsType<Button>(original.FindControl<Button>("SaveButton"));
@@ -82,6 +83,7 @@ public sealed class WorldSeedProvenanceRenderedTests
                 try
                 {
                     await OnStatus(reopened, status => status == "LOADED", reopened.Show);
+                    RenderedSliderInput.ShowLabDetails(reopened);
                     var backend = Assert.IsType<TextBlock>(reopened.FindControl<TextBlock>("ActiveComputeBackend"));
                     Assert.True(backend.IsEffectivelyVisible);
                     Assert.Equal("CPU", backend.Text);

@@ -49,6 +49,7 @@ public sealed class BackendAndTimingRenderedTests
                 var tickRate = Set<TextBlock>(window, "SimulationTickRate");
                 var snapshotRate = Set<TextBlock>(window, "SnapshotUpdateRate");
                 await WaitFor(() => model.Status.Contains("WORLD READY", StringComparison.Ordinal), () => model.Status);
+                RenderedSliderInput.ShowLabDetails(window);
                 Assert.Equal("Cpu", model.Backend, ignoreCase: true);
                 Assert.Contains("CPU", badge.Text, StringComparison.Ordinal);
                 Assert.Contains("not display FPS", ToolTip.GetTip(tickRate)?.ToString(), StringComparison.Ordinal);
