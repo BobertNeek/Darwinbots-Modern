@@ -186,9 +186,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [SimulationFileType()],
         });
         if (file is null) return false;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await stream.WriteAsync(save);
+        await WriteSelectedSimulationAsync(file, save);
         return true;
     }
 
@@ -202,9 +200,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [LegacySimulationFileType()],
         });
         if (file is null) return false;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await stream.WriteAsync(save);
+        await WriteSelectedSimulationAsync(file, save);
         return true;
     }
 
@@ -246,10 +242,61 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             _ => throw new InvalidDataException("Use .sim or .db3s for the simulation file."),
         };
         var save = await createSave(format);
+        await WriteSelectedSimulationAsync(file, save);
+        return format;
+    }
+
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save)
+    {
+        RequireWorldBytes(save);
+        if (file.TryGetLocalPath() is { } path)
+        {
+            await ReplaceLocalSimulationAsync(path, save);
+            return;
+        }
+
+        // A virtual picker URI only grants a provider stream, not a filesystem sibling.
         await using var stream = await file.OpenWriteAsync();
         stream.SetLength(0);
         await stream.WriteAsync(save);
-        return format;
+    }
+
+    private static async Task ReplaceLocalSimulationAsync(string path, ReadOnlyMemory<byte> save)
+    {
+        var existing = File.Exists(path);
+        if (existing && (File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
+            throw new IOException("Select a writable simulation file, not a link.");
+
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+        UnixFileMode? previousMode = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            if (existing) previousMode = File.GetUnixFileMode(path);
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        // Stage on the same volume and never truncate the player's current world.
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var staged = false;
+        try
+        {
+            await using (var stream = new FileStream(temporary, options))
+            {
+                staged = true;
+                await stream.WriteAsync(save);
+            }
+            if (!OperatingSystem.IsWindows() && previousMode is { } mode)
+                File.SetUnixFileMode(temporary, mode);
+            if (existing) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally { if (staged) File.Delete(temporary); }
     }
 
     private static async Task<IStorageFolder?> NativeSimulationFolderAsync(IStorageProvider storage, string? mainDirectory)

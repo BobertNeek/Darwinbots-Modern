@@ -78,6 +78,7 @@ public sealed class HistoricSimulationSaveRenderedTests
 
                 selection.SetResult(StorageProxy.Create<IStorageFile>((method, _) =>
                 {
+                    if (method.Name == "get_Path") return new Uri("memory:///simulation");
                     Assert.Equal(nameof(IStorageFile.OpenWriteAsync), method.Name);
                     return Task.FromResult<Stream>(output);
                 }));
@@ -137,6 +138,7 @@ public sealed class HistoricSimulationSaveRenderedTests
                 selection.SetResult(StorageProxy.Create<IStorageFile>((method, _) =>
                 {
                     if (method.Name == "get_Name") return "modal.db3s";
+                    if (method.Name == "get_Path") return new Uri("memory:///modal.db3s");
                     Assert.Equal(nameof(IStorageFile.OpenWriteAsync), method.Name);
                     writeRequested.SetResult();
                     return writeStream.Task;
@@ -393,6 +395,7 @@ public sealed class HistoricSimulationSaveRenderedTests
                     selection.SetResult(StorageProxy.Create<IStorageFile>((method, _) => method.Name switch
                     {
                         "get_Name" => fileName,
+                        "get_Path" => new Uri("memory:///" + fileName),
                         nameof(IStorageFile.OpenWriteAsync) => Task.FromResult<Stream>(fileContent),
                         _ => throw new NotSupportedException(method.Name),
                     }));
