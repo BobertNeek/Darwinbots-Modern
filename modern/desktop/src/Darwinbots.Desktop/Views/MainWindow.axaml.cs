@@ -450,6 +450,7 @@ public sealed partial class MainWindow : Window
     {
         if (width <= 0) return;
         var compact = width < CompactRuntimeWidth;
+        RuntimeToolbarShell.Classes.Set("compactLab", compact);
         LegacyToolbarScroller.AllowAutoHide = !compact;
         JumpCaption.IsVisible = width >= 760;
         SpeciesPanel.IsVisible = !compact;

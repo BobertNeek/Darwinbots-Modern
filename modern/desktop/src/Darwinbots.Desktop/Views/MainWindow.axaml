@@ -13,6 +13,11 @@
     <controls:CompactCountConverter x:Key="CompactCount" />
   </Window.Resources>
   <Window.Styles>
+    <!-- A pointer-positioned jump hint can cover the narrow tool shelf below
+         it and absorb the next real wheel event. Leave the shelf unobstructed. -->
+    <Style Selector="Border.compactLab Button.jump">
+      <Setter Property="ToolTip.Placement" Value="Top" />
+    </Style>
     <Style Selector="TextBlock.statLabel">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />

@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.ViewModels;
 using Darwinbots.Desktop.Views;
@@ -58,6 +59,8 @@ public sealed class CompactToolbarScrollTests
                 void Wheel(Vector delta, RawInputModifiers modifiers = RawInputModifiers.None)
                 {
                     var point = scroll.TranslatePoint(new(scroll.Viewport.Width * 0.75, 12), window)!.Value;
+                    window.MouseMove(point);
+                    Dispatcher.UIThread.RunJobs();
                     window.MouseWheel(point, delta, modifiers);
                     Dispatcher.UIThread.RunJobs();
                     window.UpdateLayout();
@@ -66,7 +69,20 @@ public sealed class CompactToolbarScrollTests
                 RenderedSliderInput.Click(window, worldJump);
                 Assert.InRange(scroll.Offset.X, 0, 1);
                 Assert.Equal(!compact, FullyVisible(reset));
-                if (compact) Capture(window, "running-tools-initial-720.png");
+                if (compact)
+                {
+                    // A user can linger on World before moving the mouse. Keep
+                    // its real tooltip open instead of racing the hover timer.
+                    ToolTip.SetIsOpen(worldJump, true);
+                    Dispatcher.UIThread.RunJobs();
+                    Capture(window, "running-tools-initial-720.png");
+                    Assert.True(ToolTip.GetIsOpen(worldJump));
+                    var overTools = scroll.TranslatePoint(new(scroll.Viewport.Width * .75, 12), window)!.Value;
+                    var target = Assert.IsAssignableFrom<Visual>(window.InputHitTest(overTools));
+                    Assert.True(target == scroll || scroll.IsVisualAncestorOf(target),
+                        $"The open World hint covers the tool shelf: {target}.");
+                }
+                else Assert.Equal(PlacementMode.Pointer, ToolTip.GetPlacement(worldJump));
                 Wheel(new(0, -1));
                 Assert.Equal(compact, scroll.Offset.X > 0);
                 Assert.True(FullyVisible(reset), "The ordinary mouse wheel did not uncover the complete Reset button.");
