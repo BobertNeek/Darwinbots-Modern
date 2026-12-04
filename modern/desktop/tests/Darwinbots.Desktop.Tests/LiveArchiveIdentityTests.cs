@@ -54,6 +54,9 @@ public sealed class LiveArchiveIdentityTests
                     await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
                     var session = Assert.IsType<SimulationSession>(
                         typeof(MainWindow).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
+                    var entrySeed = Assert.IsType<TextBlock>(window.FindControl<TextBlock>("OpenedWorldSeed"));
+                    Assert.False(entrySeed.IsEffectivelyVisible);
+                    RenderedSliderInput.ShowLabDetails(window);
                     CheckOpenedLabel(0);
                     Assert.Equal(1, session.LatestSnapshot.Population);
 
