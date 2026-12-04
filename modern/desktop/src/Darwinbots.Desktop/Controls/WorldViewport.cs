@@ -1235,7 +1235,7 @@ public sealed class WorldViewport : Control
         // An arrowhead marks the existing measured velocity in the direction of
         // travel, not the cell's own heading. A short or stationary vector stays
         // quiet. When the line extends far, keep the tip near the selected cell.
-        var flow = end - start;
+        var flow = new Vector(end.X - start.X, end.Y - start.Y);
         var length = flow.Length;
         var clearance = Math.Max(16, _focusBodyRadius + 8);
         if (!double.IsFinite(length) || length < clearance) return;
