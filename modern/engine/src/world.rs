@@ -6792,6 +6792,13 @@ impl Engine {
 
     /// Actual completed dispatches and scene-level exact fallbacks since device
     /// creation. Not persisted; a software Vulkan dispatch is not a hardware win.
+    /// Device hierarchy and sector snapshot fallback counts, only if explicitly requested.
+    pub fn hierarchy_vision_counts(&self) -> Option<(u64, u64)> {
+        match &self.physics {
+            RuntimePhysics::Gpu(gpu) => gpu.snapshot_optics.as_ref()?.hierarchy_counts(),
+            RuntimePhysics::Cpu(_) => None,
+        }
+    }
     pub fn snapshot_vision_counts(&self) -> Option<(u64, u64)> {
         match &self.physics {
             RuntimePhysics::Gpu(gpu) => gpu

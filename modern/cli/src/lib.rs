@@ -285,6 +285,7 @@ where
                     "elapsed_seconds": elapsed,
                     "ticks_per_second": ticks as f64 / elapsed,
                     "snapshot_vision": snapshot_vision_receipt(&engine),
+                    "hierarchy_vision": hierarchy_vision_receipt(&engine),
                     "phase_ms": engine.last_phase_timings(),
                 }),
             )?;
@@ -330,6 +331,12 @@ where
     }
     writeln!(output)?;
     Ok(())
+}
+
+fn hierarchy_vision_receipt(engine: &Engine) -> Option<serde_json::Value> {
+    engine
+        .hierarchy_vision_counts()
+        .map(|(hierarchy, sector)| json!({"hierarchy_ticks":hierarchy,"sector_ticks":sector}))
 }
 
 fn snapshot_vision_receipt(engine: &Engine) -> Option<serde_json::Value> {

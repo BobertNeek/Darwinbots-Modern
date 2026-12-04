@@ -32,6 +32,7 @@ mod collision;
 mod environment;
 mod movement;
 mod snapshot_eyes;
+mod snapshot_hierarchy;
 
 pub(crate) use collision::{
     moving_circle_fraction, native_dot, native_full_magnitude, native_magnitude, native_scalar,
@@ -554,9 +555,14 @@ impl GpuPhysicsBackend {
             make_grid_pipeline("darwinbots grid prefix pipeline", "prefix_offsets");
         let grid_scatter_pipeline =
             make_grid_pipeline("darwinbots grid scatter pipeline", "scatter_members");
-        let snapshot_optics = (std::env::var_os("DB2_GPU_VISION").as_deref()
-            == Some(std::ffi::OsStr::new("snapshot")))
-        .then(|| snapshot_eyes::SnapshotEyes::new(&device));
+        let choice = std::env::var("DB2_GPU_VISION");
+        let snapshot_optics =
+            matches!(choice.as_deref(), Ok("snapshot" | "hierarchy")).then(|| {
+                snapshot_eyes::SnapshotEyes::configured(
+                    &device,
+                    choice.as_deref() == Ok("hierarchy"),
+                )
+            });
         Ok(Self {
             snapshot_optics,
             adapter_receipt,

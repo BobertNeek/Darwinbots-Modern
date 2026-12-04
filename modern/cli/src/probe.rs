@@ -183,6 +183,7 @@ pub(crate) fn execute(options: Options) -> Result<Value, Box<dyn Error>> {
         "compatibility_warnings": warnings,
         "backend": format!("{:?}", engine.backend()),
         "snapshot_vision": crate::snapshot_vision_receipt(&engine),
+        "hierarchy_vision": crate::hierarchy_vision_receipt(&engine),
         "gpu_adapter": engine.gpu_adapter_receipt().map(|adapter| json!({
             "name": &adapter.name,
             "backend": &adapter.backend,

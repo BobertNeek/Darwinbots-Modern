@@ -1,10 +1,14 @@
 //! Opt-in snapshot optics; resources grow geometrically and stay resident.
+use super::snapshot_hierarchy::{self, Tree, TreeBuffers};
 use super::*;
 
 pub(crate) struct SnapshotEyes {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     buffers: Option<Buffers>,
+    hierarchy: Option<Tree>,
+    pub(crate) hierarchy_dispatches: u64,
+    pub(crate) hierarchy_sector_ticks: u64,
     pub(crate) dispatches: u64,
     pub(crate) exact_ticks: u64,
 }
@@ -18,10 +22,15 @@ struct Buffers {
     hits: wgpu::Buffer,
     read: wgpu::Buffer,
     group: wgpu::BindGroup,
+    hierarchy: Option<TreeBuffers>,
 }
 
 impl SnapshotEyes {
+    #[cfg(test)]
     pub(crate) fn new(device: &wgpu::Device) -> Self {
+        Self::configured(device, false)
+    }
+    pub(crate) fn configured(device: &wgpu::Device, hierarchy: bool) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native snapshot eyes"),
             entries: &[
@@ -52,9 +61,18 @@ impl SnapshotEyes {
             pipeline,
             layout,
             buffers: None,
+            hierarchy: hierarchy.then(|| Tree::new(device)),
+            hierarchy_dispatches: 0,
+            hierarchy_sector_ticks: 0,
             dispatches: 0,
             exact_ticks: 0,
         }
+    }
+
+    pub(crate) fn hierarchy_counts(&self) -> Option<(u64, u64)> {
+        self.hierarchy
+            .as_ref()
+            .map(|_| (self.hierarchy_dispatches, self.hierarchy_sector_ticks))
     }
 
     pub(crate) fn sense(
@@ -82,6 +100,10 @@ impl SnapshotEyes {
                 "snapshot optics exceeds binding or dispatch limit".into(),
             ));
         }
+        let admitted = self
+            .hierarchy
+            .as_ref()
+            .and_then(|_| snapshot_hierarchy::admit(bodies, eyes, grid));
         if self
             .buffers
             .as_ref()
@@ -116,6 +138,10 @@ impl SnapshotEyes {
                     buffer_entry(3, &hits),
                 ],
             });
+            let hierarchy = self
+                .hierarchy
+                .as_ref()
+                .map(|t| t.buffers(device, bots, [&bodies, &eyes, &grid, &hits]));
             self.buffers = Some(Buffers {
                 bots,
                 words,
@@ -125,6 +151,7 @@ impl SnapshotEyes {
                 hits,
                 read,
                 group,
+                hierarchy,
             });
         }
         let b = self.buffers.as_ref().unwrap();
@@ -135,7 +162,15 @@ impl SnapshotEyes {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("native snapshot optics"),
         });
-        {
+        if let Some(members) = admitted {
+            self.hierarchy.as_ref().unwrap().encode(
+                queue,
+                &mut enc,
+                b.hierarchy.as_ref().unwrap(),
+                n as u32,
+                members,
+            );
+        } else {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("eye pair math & reduction"),
                 timestamp_writes: None,
@@ -160,6 +195,11 @@ impl SnapshotEyes {
         let out = bytemuck::cast_slice::<u8, [u32; 9]>(&slice.get_mapped_range()).to_vec();
         b.read.unmap();
         self.dispatches += 1;
+        if admitted.is_some() {
+            self.hierarchy_dispatches += 1;
+        } else if self.hierarchy.is_some() {
+            self.hierarchy_sector_ticks += 1;
+        }
         Ok(out)
     }
 }
