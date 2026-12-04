@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Darwinbots.Desktop.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -8,7 +10,7 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class AdvancedSettingsWindow : Window
 {
-    private readonly List<(uint Species, Slider Slider)> _speciesRates = [];
+    private readonly List<(uint Species, SettingSlider Slider)> _speciesRates = [];
     private bool _initializing = true;
     private bool _updatingTopology;
     private MutationProfileUpdate _mutationProfile = MutationProfileUpdate.Default;
@@ -34,7 +36,7 @@ public sealed partial class AdvancedSettingsWindow : Window
     public MutationSettingsUpdate MutationUpdate => new(
         MutationsEnabled.IsChecked == true,
         (float)(GlobalMutationRate.Value ?? 1m),
-        _speciesRates.Select(value => new SpeciesMutationRateUpdate(value.Species, (float)value.Slider.Value)).ToArray())
+        _speciesRates.Select(value => new SpeciesMutationRateUpdate(value.Species, (float)(value.Slider.Value ?? 0m))).ToArray())
     {
         Profile = _editedMutationRates.Count == 0 ? null : ReadMutationProfile(),
     };
@@ -291,12 +293,11 @@ public sealed partial class AdvancedSettingsWindow : Window
 
     private void AddSpeciesRow(uint index, SpeciesSnapshot species)
     {
-        var slider = new Slider { Minimum = 0, Maximum = 100, TickFrequency = 0.1, Value = species.MutationRate };
-        var numeric = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 0.1m, FormatString = "0.0'%'", Value = (decimal)species.MutationRate };
-        slider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) numeric.Value = (decimal)slider.Value; };
-        numeric.ValueChanged += (_, _) => slider.Value = (double)(numeric.Value ?? 0m);
+        var slider = new SettingSlider { Minimum = 0, Maximum = 100, Increment = 0.1m, FormatString = "0.0'%'" };
+        slider.LoadTrusted((decimal)species.MutationRate);
+        AutomationProperties.SetName(slider, $"{species.Name} mutation rate");
         var label = new StackPanel(); label.Children.Add(new TextBlock { Text = species.Name, FontWeight = FontWeight.SemiBold }); label.Children.Add(new TextBlock { Text = species.Vegetable ? "AUTOTROPH" : "HETEROTROPH", FontSize = 10, Foreground = Brushes.DimGray });
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("180,*,118"), ColumnSpacing = 12 }; grid.Children.Add(label); Grid.SetColumn(slider, 1); grid.Children.Add(slider); Grid.SetColumn(numeric, 2); grid.Children.Add(numeric);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("180,*"), ColumnSpacing = 12 }; grid.Children.Add(label); Grid.SetColumn(slider, 1); grid.Children.Add(slider);
         SpeciesMutationRows.Children.Add(grid); _speciesRates.Add((index, slider));
     }
 

@@ -111,7 +111,7 @@ public sealed class RuntimeControlSurfaceTests
                     else Assert.Single(window.KeyBindings, binding => Equals(binding.Gesture, gesture));
                 }
 
-                var speed = window.FindControl<ComboBox>("RuntimeSpeed")!;
+                var speed = window.FindControl<PlaybackSlider>("RuntimeSpeed")!;
                 speed.Focus();
 
                 window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
@@ -846,7 +846,7 @@ public sealed class RuntimeControlSurfaceTests
             Assert.False(timer.IsEnabled);
             Assert.Equal("PAUSED", viewModel.Status);
 
-            var speed = window.FindControl<ComboBox>("RuntimeSpeed")!;
+            var speed = window.FindControl<PlaybackSlider>("RuntimeSpeed")!;
             speed.SelectedIndex = 1;
             Assert.Equal(5U, Field<uint>(window, "_ticksPerUpdate"));
             speed.SelectedIndex = 2;
@@ -1113,7 +1113,7 @@ public sealed class RuntimeControlSurfaceTests
                     var model = Field<MainWindowViewModel>(window, "_viewModel");
                     await WaitFor(() => model.Status == "LOADED", () => model.Status);
                     var session = Field<SimulationSession>(window, "_session");
-                    window.FindControl<ComboBox>("RuntimeSpeed")!.Focus();
+                    window.FindControl<PlaybackSlider>("RuntimeSpeed")!.Focus();
                     window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                     window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                     await WaitFor(() => window.FindControl<Expander>("LeagueExpander")!.IsExpanded);

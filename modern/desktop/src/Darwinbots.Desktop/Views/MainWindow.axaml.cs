@@ -290,7 +290,7 @@ public sealed partial class MainWindow : Window
         Viewport.ToroidalWorld = _liveEnvironment.ToroidalWorld;
         Viewport.WrapX = _liveEnvironment.WrapX;
         Viewport.WrapY = _liveEnvironment.WrapY;
-        RuntimeSpeed.SelectedIndex = _ticksPerUpdate switch { <= 1 => 0, <= 5 => 1, <= 20 => 2, _ => 3 };
+        RuntimeSpeed.LoadTicks(_ticksPerUpdate);
         _maximumSpeed = DesktopControlRules.IsMaximumSpeed(RuntimeSpeed.SelectedIndex);
         Viewport.IsPlayerBotEnabled = () => _playerBotEnabled;
         Viewport.CanAimPlayerBot = () => _playerBotEnabled && _insertion?.IsActive != true
@@ -3438,7 +3438,7 @@ public sealed partial class MainWindow : Window
         _viewModel.Status = (await ReplaceSimulationAsync(openSetup: false)).Status;
     }
 
-    private void Speed_Changed(object? sender, SelectionChangedEventArgs e)
+    private void Speed_Changed(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (!_controlsReady) return;
         _ticksPerUpdate = DesktopControlRules.TicksForSelection(RuntimeSpeed.SelectedIndex);

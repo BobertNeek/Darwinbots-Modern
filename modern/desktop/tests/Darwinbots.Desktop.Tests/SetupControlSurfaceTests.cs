@@ -166,7 +166,7 @@ public sealed class SetupControlSurfaceTests
             window.FindControl<NumericUpDown>("WorldHeight")!.Value = 88_000;
             window.FindControl<NumericUpDown>("PopulationCap")!.Value = 77_000;
             window.FindControl<NumericUpDown>("VegetablePopulationCap")!.Value = 66_000;
-            window.FindControl<ComboBox>("Speed")!.SelectedIndex = 0;
+            window.FindControl<PlaybackSlider>("Speed")!.SelectedIndex = 0;
 
             Invoke(window, "NewWorld_Click");
 
@@ -176,7 +176,7 @@ public sealed class SetupControlSurfaceTests
             Assert.Equal(12_000, window.FindControl<NumericUpDown>("WorldHeight")!.Value);
             Assert.Equal(25_000, window.FindControl<NumericUpDown>("PopulationCap")!.Value);
             Assert.Equal(500, window.FindControl<NumericUpDown>("VegetablePopulationCap")!.Value);
-            Assert.Equal(3, window.FindControl<ComboBox>("Speed")!.SelectedIndex);
+            Assert.Equal(3, window.FindControl<PlaybackSlider>("Speed")!.SelectedIndex);
 
             var custom = EnvironmentUpdate.Default with
             {
@@ -287,7 +287,7 @@ public sealed class SetupControlSurfaceTests
                 window.FindControl<NumericUpDown>("WorldWidth")!.Value = 70_000;
                 window.FindControl<NumericUpDown>("WorldHeight")!.Value = 60_000;
                 window.FindControl<NumericUpDown>("PopulationCap")!.Value = 55_000;
-                window.FindControl<ComboBox>("Speed")!.SelectedIndex = 2;
+                window.FindControl<PlaybackSlider>("Speed")!.SelectedIndex = 2;
 
                 var save = window.FindControl<Button>("SaveSettingsButton");
                 var load = window.FindControl<Button>("LoadSettingsButton");

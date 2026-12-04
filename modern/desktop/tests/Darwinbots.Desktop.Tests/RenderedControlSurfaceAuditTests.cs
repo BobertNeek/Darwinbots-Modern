@@ -829,22 +829,22 @@ public sealed class RenderedControlSurfaceAuditTests
 
             var rowNumbers = rowControls.OfType<NumericUpDown>()
                 .Where(control => control.IsEffectivelyVisible && ReferenceEquals(control.DataContext, firstRow)).ToArray();
-            Assert.Equal(2, rowNumbers.Length);
-            AssertKeyboardIncrement(window, rowNumbers[0]);
-            AssertKeyboardIncrement(window, rowNumbers[1]);
+            Assert.Equal(3, rowNumbers.Length);
+            var founder = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Initial count");
+            var energy = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Initial energy");
+            var rate = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Legacy mutation rate");
+            AssertKeyboardIncrement(window, founder);
+            AssertKeyboardIncrement(window, energy);
 
-            var slider = rowControls.OfType<Slider>().First(control => ReferenceEquals(control.DataContext, firstRow));
+            var slider = Assert.Single(rate.GetVisualDescendants().OfType<Slider>(), control => control.Name == "SettingTrack");
             DragSlider(window, slider, 0.20);
             var lowMutationRate = firstRow.MutationRate;
             DragSlider(window, slider, 0.80);
             var highMutationRate = firstRow.MutationRate;
-            Assert.True(
-                highMutationRate > lowMutationRate + 40,
+            Assert.True(highMutationRate > lowMutationRate + 40,
                 $"Mutation slider did not traverse its range: low={lowMutationRate:0.##}, high={highMutationRate:0.##}.");
-            var mutationLabel = rowControls.OfType<TextBlock>()
-                .First(control => ReferenceEquals(control.DataContext, firstRow)
-                    && control.Text?.Contains('%', StringComparison.Ordinal) == true);
-            Assert.Contains('%', mutationLabel.Text!);
+            var readout = Assert.Single(rate.GetVisualDescendants().OfType<Button>(), button => button.Name == "SettingReadout");
+            Assert.Contains('%', Assert.IsType<string>(readout.Content));
 
             var remove = rowControls.OfType<Button>()
                 .Last(control => control.IsEffectivelyVisible && control.Tag is SetupSpeciesRow);
@@ -859,7 +859,7 @@ public sealed class RenderedControlSurfaceAuditTests
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "PopulationCap"));
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "VegetablePopulationCap"));
             AssertComboSelection(window, Named<ComboBox>(window, "Backend"), 1);
-            AssertComboSelection(window, Named<ComboBox>(window, "Speed"), 1);
+            AssertSpeedSelection(window, Named<PlaybackSlider>(window, "Speed"), 1);
 
             Click(window, Named<RadioButton>(window, "ZerobotMode"));
             var sustenance = Named<ComboBox>(window, "Sustenance");
@@ -895,7 +895,7 @@ public sealed class RenderedControlSurfaceAuditTests
 
             ActivateMenu(Named<MenuItem>(window, "NewWorldMenuItem"));
             Assert.True(Named<RadioButton>(window, "StarterMode").IsChecked);
-            Assert.Equal(3, Named<ComboBox>(window, "Speed").SelectedIndex);
+            Assert.Equal(3, Named<PlaybackSlider>(window, "Speed").SelectedIndex);
             Capture(window, "setup-exercised.png");
             window.Close();
 
@@ -1481,7 +1481,7 @@ public sealed class RenderedControlSurfaceAuditTests
             Assert.True(Named<WorldViewport>(window, "Viewport").IsVisible);
             Click(window, Named<Button>(window, "PauseButton"));
 
-            AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 2);
+            AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 2);
             Click(window, Named<Button>(window, "BackendButton"));
             Click(window, Named<Button>(window, "ImportButton"));
             Click(window, Named<Button>(window, "SaveButton"));
@@ -1951,9 +1951,9 @@ public sealed class RenderedControlSurfaceAuditTests
                     System.Text.Json.JsonSerializer.Serialize(engine.MutationUpdates.Last()));
                 Assert.Contains("LIVE SETTINGS APPLIED", viewModel.Status, StringComparison.Ordinal);
 
-                AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 1);
+                AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 1);
                 Assert.Contains("5 TICKS/FRAME", viewModel.Status, StringComparison.Ordinal);
-                AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 3);
+                AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 3);
                 Assert.Contains("MAXIMUM", viewModel.Status, StringComparison.Ordinal);
                 Click(window, Named<Button>(window, "RunButton"));
                 Assert.True(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
@@ -2236,6 +2236,17 @@ public sealed class RenderedControlSurfaceAuditTests
         window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
         window.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
         Assert.True(numeric.Value > before, $"{numeric.Name} did not increment from {before}.");
+    }
+
+    private static void AssertSpeedSelection(Window window, PlaybackSlider slider, int index)
+    {
+        StabilizeForInput(window, slider);
+        slider.SelectedIndex = index - 1;
+        slider.Focus();
+        window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(index, slider.SelectedIndex);
     }
 
     private static void AssertComboSelection(Window window, ComboBox combo, int targetIndex)

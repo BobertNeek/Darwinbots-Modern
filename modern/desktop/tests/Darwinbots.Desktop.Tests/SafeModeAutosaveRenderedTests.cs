@@ -49,7 +49,7 @@ public sealed class SafeModeAutosaveRenderedTests
                 var engine = Assert.Single(factory.Clients);
                 var session = Field<SimulationSession>(window, "_session");
                 var timer = Field<DispatcherTimer>(window, "_runTimer");
-                var speed = Named<ComboBox>(window, "RuntimeSpeed");
+                var speed = Named<PlaybackSlider>(window, "RuntimeSpeed");
                 void Click(string name) => Named<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                 engine.NativeCycle = 1999;
@@ -579,7 +579,7 @@ public sealed class SafeModeAutosaveRenderedTests
                 var timer = Field<DispatcherTimer>(window, "_runTimer");
                 var graphics = Named<Button>(window, "ToolbarSlot14");
                 var fast = Named<Button>(window, "ToolbarSlot10");
-                var speed = Named<ComboBox>(window, "RuntimeSpeed");
+                var speed = Named<PlaybackSlider>(window, "RuntimeSpeed");
                 int? PaintedCycle() => Field<EngineSnapshot>(viewport, "_snapshot").NativeCycle;
 
                 engine.NativeCycle = 2001;

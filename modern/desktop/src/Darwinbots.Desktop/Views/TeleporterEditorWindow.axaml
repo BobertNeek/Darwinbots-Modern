@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Darwinbots.Desktop.Views.TeleporterEditorWindow"
         Title="Teleporter properties" Width="560" Height="780" MinWidth="520" MinHeight="700"
         WindowStartupLocation="CenterOwner" Background="#F4F0E6">
@@ -20,11 +20,11 @@
         <Grid ColumnDefinitions="*,200"><TextBlock Text="Destination X" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="DestinationX" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
         <Grid ColumnDefinitions="*,200"><TextBlock Text="Destination Y" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="DestinationY" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
         <TextBlock x:Name="RandomDestinationNotice" Text="Local transfers through this gateway choose a random field destination." IsVisible="False" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,200"><TextBlock Text="Radius" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="Radius" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,200"><TextBlock Text="Radius" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Radius" Grid.Column="1" x:Name="Radius" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
         <TextBlock Text="TRANSFER POLICY" FontWeight="Bold" Margin="0,8,0,0" />
-        <Grid ColumnDefinitions="*,200"><TextBlock Text="Poll interval" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="PollInterval" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
-        <Grid ColumnDefinitions="*,200"><TextBlock Text="Capacity per poll" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="Capacity" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
-        <Grid ColumnDefinitions="*,200"><TextBlock Text="Backflow limit" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="BackflowLimit" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,200"><TextBlock Text="Poll interval" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Poll Interval" Grid.Column="1" x:Name="PollInterval" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,200"><TextBlock Text="Capacity per poll" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Capacity" Grid.Column="1" x:Name="Capacity" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,200"><TextBlock Text="Backflow limit" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Backflow Limit" Grid.Column="1" x:Name="BackflowLimit" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
         <CheckBox x:Name="TeleportVegetables" Content="Transfer autotrophs" />
         <CheckBox x:Name="TeleportCorpses" Content="Transfer corpses" />
         <CheckBox x:Name="TeleportHeterotrophs" Content="Transfer heterotrophs" />
