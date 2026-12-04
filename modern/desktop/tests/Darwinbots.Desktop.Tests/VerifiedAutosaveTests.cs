@@ -314,6 +314,36 @@ public sealed class VerifiedAutosaveTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task LengthMismatchInAnOwnedNativeAutosaveFallsBackWithoutTouchingEitherFile()
+    {
+        var profile = Directory.CreateTempSubdirectory("db-verified-recovery-length-mismatch-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            await using var valid = Start();
+            await valid.StepAsync(3);
+            var previous = await valid.CaptureAutosaveAsync();
+            var older = Assert.IsType<string>(await storage.SaveCapturedAutosaveAsync(previous));
+            await valid.StepAsync(4);
+            var newer = Assert.IsType<string>(await storage.SaveCapturedAutosaveAsync(await valid.CaptureAutosaveAsync()));
+
+            var oldReceipt = await File.ReadAllBytesAsync(ReceiptPath(newer));
+            var replaced = (await File.ReadAllBytesAsync(newer)).Concat(new byte[16]).ToArray();
+            BinaryPrimitives.WriteUInt32LittleEndian(replaced.AsSpan(6, 4), (uint)replaced.Length - 10);
+            await File.WriteAllBytesAsync(newer, replaced);
+            Assert.True(storage.CanUseRecoveryArtifact(newer)); // Frame alone appears loadable.
+            var failure = await Assert.ThrowsAsync<IOException>(
+                () => storage.ReadAutosaveRecoveryCandidateAsync(newer, CancellationToken.None));
+            Assert.Contains("recorded checksum length", failure.Message);
+            Assert.Equal((older, 3ul), await ReopenFirstAsync(new(profile.FullName)));
+            Assert.Equal(previous.Bytes.ToArray(), await File.ReadAllBytesAsync(older));
+            Assert.Equal(replaced, await File.ReadAllBytesAsync(newer));
+            Assert.Equal(oldReceipt, await File.ReadAllBytesAsync(ReceiptPath(newer)));
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static string ReceiptPath(string path) =>
         Path.Combine(Path.GetDirectoryName(path)!, ".verified-receipts", Path.GetFileName(path) + ".bin");
 

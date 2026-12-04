@@ -610,7 +610,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     public async Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken)
     {
-        var save = await File.ReadAllBytesAsync(path, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var protectedHash = string.Equals(Path.GetDirectoryName(path), ProtectedAutosaveDirectory(),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
             ? ProtectedAutosaveHash(path)
@@ -618,13 +618,30 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         // Protected files carry their checksum independently of the pruning
         // receipt, which can be missing or damaged after an interrupted update.
         var receipt = protectedHash is null ? VerifiedAutosaveLedger.ReadReceipt(path) : null;
-        if (protectedHash is not null || receipt is not null)
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var length = stream.Length;
+        // Do not allocate up to a corrupt replacement's declared size before
+        // checking its old receipt. Use the same file handle for size and bytes.
+        if (receipt is not null && receipt.Length != length)
+            throw new IOException("Autosave bytes do not match the recorded checksum length.");
+        if (length > Array.MaxLength)
+            throw new IOException("This autosave is larger than this process can reopen.");
+
+        byte[] save;
+        try { save = GC.AllocateUninitializedArray<byte>((int)length); }
+        catch (OutOfMemoryException error)
         {
-            var actual = SHA256.HashData(save);
-            if ((protectedHash is not null && !actual.AsSpan().SequenceEqual(protectedHash))
-                || (receipt is not null && (receipt.Length != save.Length || !actual.AsSpan().SequenceEqual(receipt.Sha256))))
-                throw new IOException("Autosave bytes do not match the recorded checksum.");
+            // An oversized otherwise eligible candidate must not strand earlier
+            // recovery files or be mistaken for disk corruption.
+            throw new IOException("Not enough memory to reopen this autosave.", error);
         }
+        await stream.ReadExactlyAsync(save, cancellationToken);
+        if (stream.Length != length)
+            throw new IOException("The autosave changed length while it was being opened.");
+        if ((protectedHash ?? receipt?.Sha256) is { } expected
+            && !SHA256.HashData(save).AsSpan().SequenceEqual(expected))
+            throw new IOException("Autosave bytes do not match the recorded checksum.");
         return save;
     }
 
