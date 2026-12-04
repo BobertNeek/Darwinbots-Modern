@@ -205,6 +205,12 @@ public sealed class LiveArchiveIdentityTests
                     var toggle=Assert.IsType<Avalonia.Controls.Primitives.ToggleButton>(window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LabDetailsToggle"));
                     window.UpdateLayout();
                     Assert.True(toggle.IsEffectivelyVisible);
+                    // Hit-test a frame actually presented after the file result/layout switch.
+                    // This does not scroll to, focus, reposition or programmatically click the button.
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    using var observedFrame=window.CaptureRenderedFrame();
+                    Assert.NotNull(observedFrame);
                     var pt=toggle.TranslatePoint(new Point(toggle.Bounds.Width/2,toggle.Bounds.Height/2),window)!.Value;
                     var hit=Assert.IsAssignableFrom<Visual>(window.InputHitTest(pt));
                     Assert.True(hit==toggle || toggle.IsVisualAncestorOf(hit), $"Lab toggle inaccessible; pt={pt}, client={window.ClientSize}, toggle={toggle.Bounds}, hit={string.Join(" / ",hit.GetSelfAndVisualAncestors().OfType<Control>().Select(c=>c.GetType().Name+":"+c.Name).Take(8))}, status={model.Status}, active={toggle.IsChecked}");

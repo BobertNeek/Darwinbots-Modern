@@ -38,6 +38,15 @@ public sealed class StatusInstrumentContrastTests
                 window.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 var strip = window.FindControl<Border>("LabStatusStrip")!;
+                if (width == 720)
+                {
+                    // Compact opens in Play. A player deliberately chooses Lab to see these counters.
+                    Assert.False(strip.IsEffectivelyVisible);
+                    RenderedSliderInput.ShowLabDetails(window);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+                Assert.True(strip.IsEffectivelyVisible);
                 var bg = Luminance(strip.Background);
                 var readings = strip.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
                 Assert.True(readings.Length >= 26, $"Observed {readings.Length} visible counter labels or values.");
