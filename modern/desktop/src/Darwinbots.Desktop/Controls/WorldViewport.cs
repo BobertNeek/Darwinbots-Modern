@@ -23,6 +23,8 @@ public sealed class WorldViewport : Control
     private static readonly ImmutablePen LightEdge = new(0xffd8d8cf, 0.65);
     private static readonly ImmutablePen DarkSelectedEdge = new(0xff4c5752, 1.1);
     private static readonly ImmutablePen LightSelectedEdge = new(0xffd8d8cf, 1.1);
+    private static readonly ImmutablePen DeepLivingDotEdge = new(0xeb101b24, 0.98);
+    private static readonly ImmutablePen LightLivingDotEdge = new(0xdba6c6d1, 0.98);
     private static readonly ImmutablePen DarkFallbackEdge = new(0xff4c5752, 0.8);
     private static readonly ImmutablePen LightFallbackEdge = new(0xffd8d8cf, 0.8);
     private const int RetainedPigments = 128;
@@ -455,7 +457,13 @@ public sealed class WorldViewport : Control
         }
         else
         {
-            var edge = pale ? (selected ? DarkSelectedEdge : DarkEdge) : (selected ? LightSelectedEdge : LightEdge);
+            // A filled live dot at normal play has room for a clear rim.
+            // Distant point marks are pixel-limited: keep their exact tint and
+            // footprint instead of washing the whole point in outline ink.
+            var edge = details && RenderSkins && !OldColors && _snapshot.NativeCycle.HasValue
+                && organism is { Exists: true, IsCorpse: false } && (instance.Color >> 24) == 255
+                ? (MicroscopePlate.NeedsLightContour(color) ? LightLivingDotEdge : DeepLivingDotEdge)
+                : (pale ? (selected ? DarkSelectedEdge : DarkEdge) : (selected ? LightSelectedEdge : LightEdge));
             if (details && !spent && RenderSkins && !OldColors && _snapshot.NativeCycle.HasValue
                 && instance.Vegetable && organism is { Vegetable: true }
                 && (instance.Color >> 24) == 255

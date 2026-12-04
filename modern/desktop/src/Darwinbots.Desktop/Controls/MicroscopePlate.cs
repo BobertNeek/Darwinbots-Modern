@@ -16,9 +16,18 @@ internal static class MicroscopePlate
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
     private static readonly Rect SurfaceTile = new(-1.08, -1.08, 2.16, 2.16);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
-    // The soft overlap lip is baked into the overview material. Keep the thin
-    // geometry stroke for uncached colours as well as the hot sprite path.
-    private static readonly Pen OverviewLip = new(new SolidColorBrush(Color.FromArgb(139, 19, 34, 40)), 0.035);
+    private static readonly Color DeepContourInk = Color.FromArgb(235, 16, 27, 36);
+    private static readonly Color LightContourInk = Color.FromArgb(219, 166, 198, 209);
+    private static readonly ImmutablePen[] DeepRims = LivingRims(DeepContourInk);
+    private static readonly ImmutablePen[] LightRims = LivingRims(LightContourInk);
+    private static ImmutablePen[] LivingRims(Color ink) =>
+        // Unit geometry scales by radius. The first four bands are exactly the
+        // existing surface-cache bins, so direct and cached widths agree.
+        new double[] { .143, .092, .067, .044, .028, .016, .011 }
+            .Select(thickness => new ImmutablePen(ink.ToUInt32(), thickness)).ToArray();
+    internal static bool NeedsLightContour(Color color) => 2 * color.R + 7 * color.G + color.B <= 830;
+    private static int RimBand(double diameter) => diameter <= 18 ? 0 : diameter <= 27 ? 1
+        : diameter <= 36 ? 2 : diameter <= 56 ? 3 : diameter <= 112 ? 4 : diameter <= 168 ? 5 : 6;
     private static readonly Geometry CourierFacet = Geometry.Parse("M0,-2.5 L2.5,0 L0,2.5 L-2.5,0 Z");
     private static readonly IBrush CourierGlaze = new ImmutableSolidColorBrush(Color.FromArgb(130, 180, 247, 237));
     private static readonly Pen CourierOutline = new(new ImmutableSolidColorBrush(Color.FromArgb(188, 25, 47, 53)), 0.75);
@@ -64,12 +73,16 @@ internal static class MicroscopePlate
             context.DrawImage(surface, SurfaceTile);
             return;
         }
-        DrawLayers(context, form, pigment, atlas, spent);
+        DrawLayers(context, form, pigment, atlas, spent, diameter);
     }
 
-    private static void DrawLayers(DrawingContext context, int form, IBrush pigment, Bitmap atlas, bool spent)
+    private static void DrawLayers(DrawingContext context, int form, ISolidColorBrush pigment, Bitmap atlas, bool spent, double diameter)
     {
-        var rim = !spent && form != Virus && atlas == Overview ? OverviewLip : Membrane;
+        // Use the existing contour draw; impressions may soften the inside of
+        // the rim, but the stronger outer spine stays readable against water.
+        // Inert material and real projectiles keep their previous silhouettes.
+        IPen rim = spent || form == Virus ? Membrane :
+            (NeedsLightContour(pigment.Color) ? LightRims : DeepRims)[RimBand(diameter)];
         context.DrawGeometry(pigment, rim, Outlines[form]);
         var tile = atlas.Size.Width / TileCount;
         context.DrawImage(atlas, new Rect(form * tile, spent ? tile : 0, tile, tile), UnitTile);
@@ -139,7 +152,7 @@ internal static class MicroscopePlate
                 using var graphics = sprite.CreateDrawingContext();
                 var scale = resolution / SurfaceTile.Width;
                 using var transform = graphics.PushTransform(new Matrix(scale, 0, 0, scale, resolution / 2.0, resolution / 2.0));
-                DrawLayers(graphics, form, new ImmutableSolidColorBrush(tint), atlas, spent: false);
+                DrawLayers(graphics, form, new ImmutableSolidColorBrush(tint), atlas, spent: false, diameter);
             }
             catch
             {
