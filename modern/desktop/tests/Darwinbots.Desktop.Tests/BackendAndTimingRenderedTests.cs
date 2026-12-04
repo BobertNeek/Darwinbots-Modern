@@ -80,9 +80,30 @@ public sealed class BackendAndTimingRenderedTests
 
                 var backend = Set<Button>(window, "BackendButton");
                 Assert.Contains("try GPU", AutomationProperties.GetHelpText(backend), StringComparison.Ordinal);
+                // Observe the actual instant when completion is announced. A
+                // later repaint may not erase an initially contradictory receipt.
+                (string Status, string Backend, string Badge)? atCompletion = null;
+                model.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(model.Status) && atCompletion is null
+                        && (model.Status.StartsWith("COMPUTE BACKEND", StringComparison.Ordinal)
+                            || model.Status.StartsWith("GPU NOT ACTIVE", StringComparison.Ordinal)))
+                        atCompletion = (model.Status, model.Backend, model.BackendBadge);
+                };
                 RenderedSliderInput.Click(window, backend);
-                await WaitFor(() => model.Status.StartsWith("COMPUTE BACKEND", StringComparison.Ordinal)
-                    || model.Status.StartsWith("GPU NOT ACTIVE", StringComparison.Ordinal), () => model.Status);
+                await WaitFor(() => atCompletion.HasValue, () => model.Status);
+                var observed = atCompletion!.Value;
+                Assert.NotEqual("CPU (Auto)", observed.Badge);
+                if (observed.Status.StartsWith("COMPUTE BACKEND", StringComparison.Ordinal))
+                {
+                    Assert.Equal("Gpu", observed.Backend, ignoreCase: true);
+                    Assert.Equal($"COMPUTE BACKEND · {observed.Badge}", observed.Status);
+                }
+                else
+                {
+                    Assert.Equal("Cpu", observed.Backend, ignoreCase: true);
+                    Assert.Equal("CPU fallback", observed.Badge);
+                }
                 if (model.Backend.Equals("Gpu", StringComparison.OrdinalIgnoreCase))
                 {
                     Assert.Contains(badge.Text, new[] { "Software GPU", "Hardware GPU", "Virtual GPU", "GPU (unverified)" });

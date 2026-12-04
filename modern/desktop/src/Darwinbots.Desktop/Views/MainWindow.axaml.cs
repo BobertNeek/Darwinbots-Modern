@@ -3500,17 +3500,18 @@ public sealed partial class MainWindow : Window
 
     private async void SwitchBackend_Click(object? sender, RoutedEventArgs e)
     {
-        if (_session is null) return;
+        if (_session is not { } session) return;
         var target = _viewModel.Backend.Equals("GPU", StringComparison.OrdinalIgnoreCase) ? "Cpu" : "Gpu";
         try
         {
-            await _session.SwitchBackendAsync(target);
-            var snapshot = _session.LatestSnapshot;
-            var report = MainWindowViewModel.DescribeComputeBackend(snapshot.Backend, snapshot.ComputeCapabilities);
+            await session.SwitchBackendAsync(target);
+            if (_windowClosed || !ReferenceEquals(_session, session)) return;
+            var snapshot = session.LatestSnapshot;
+            _viewModel.PresentComputeBackend(snapshot);
             _viewModel.Status = string.Equals(target, "Gpu", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(snapshot.Backend, "Gpu", StringComparison.OrdinalIgnoreCase)
                 ? "GPU NOT ACTIVE · RUNNING ON CPU"
-                : $"COMPUTE BACKEND · {report.Badge}";
+                : $"COMPUTE BACKEND · {_viewModel.BackendBadge}";
         }
         catch (Exception error) { await HandleEngineErrorAsync(error, attemptRecovery: true); }
     }

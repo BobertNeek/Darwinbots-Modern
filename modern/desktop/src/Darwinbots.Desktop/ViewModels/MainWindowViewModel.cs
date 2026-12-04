@@ -165,12 +165,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         CycleLabel = snapshot.NativeCycle?.ToString(CultureInfo.InvariantCulture)
             ?? snapshot.Tick.ToString(CultureInfo.InvariantCulture);
         Population = snapshot.Population;
-        if (Backend != snapshot.Backend || !ReferenceEquals(_displayedComputeCapabilities, snapshot.ComputeCapabilities))
-        {
-            Backend = snapshot.Backend;
-            _displayedComputeCapabilities = snapshot.ComputeCapabilities;
-            (BackendBadge, BackendHelp) = DescribeComputeBackend(Backend, _displayedComputeCapabilities);
-        }
+        PresentComputeBackend(snapshot);
         if (_selectedKey is null && !_selectionWasLost)
             _selectedKey = snapshot.PlayerBot.Enabled ? snapshot.PlayerBot.Focus : SelectDefaultOrganism(snapshot);
         if (_selectedKey is { } selected && !Contains(selected))
@@ -322,6 +317,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }) is { } selected
             ? new OrganismKey(selected.Slot, selected.Generation)
             : null;
+    }
+
+    // A switch finishes on the session worker. Its ordinary posted snapshot
+    // and the UI continuation are independently scheduled. Publish only the
+    // backend fields here so the completion and the displayed badge agree;
+    // never apply a whole extra frame or count a second simulation tick.
+    internal void PresentComputeBackend(EngineSnapshot snapshot)
+    {
+        if (Backend == snapshot.Backend && ReferenceEquals(_displayedComputeCapabilities, snapshot.ComputeCapabilities))
+            return;
+        Backend = snapshot.Backend;
+        _displayedComputeCapabilities = snapshot.ComputeCapabilities;
+        (BackendBadge, BackendHelp) = DescribeComputeBackend(Backend, _displayedComputeCapabilities);
     }
 
     internal static (string Badge, string Help) DescribeComputeBackend(string backend, EngineCapabilities? reported)
