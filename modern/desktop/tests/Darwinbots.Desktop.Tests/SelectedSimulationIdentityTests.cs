@@ -100,6 +100,97 @@ public sealed class SelectedSimulationIdentityTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task ExistingDestinationPublishesOnlyOneSaveFromTheApprovedVersion()
+    {
+        var profile = Directory.CreateTempSubdirectory("db-selected-save-simultaneous-");
+        try
+        {
+            var path = Path.Combine(profile.FullName, "Two windows.db3s");
+            var (old, first, second) = CreateWorlds();
+            await File.WriteAllBytesAsync(path, old);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var lockHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var allowPublication = new ManualResetEventSlim(false);
+            var holder = Task.Factory.StartNew(() =>
+            {
+                using var mutex = new Mutex(false, AvaloniaDesktopStorageService.LocalSimulationSaveMutexName(path));
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(4))) throw new TimeoutException("Test could not reserve the destination.");
+                try
+                {
+                    lockHeld.TrySetResult();
+                    allowPublication.Wait(deadline.Token);
+                }
+                finally { mutex.ReleaseMutex(); }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            try
+            {
+                await lockHeld.Task.WaitAsync(deadline.Token);
+                await DesktopTestApplication.Session.Dispatch(async () =>
+                {
+                    var storage = new AvaloniaDesktopStorageService(profile.FullName);
+                    var a = WindowFor(path);
+                    var b = WindowFor(path);
+                    var bothSelected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var releaseCaptures = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var selected = 0;
+                    try
+                    {
+                        var firstResult = Save(a, first);
+                        var secondResult = Save(b, second);
+                        await bothSelected.Task.WaitAsync(deadline.Token);
+                        releaseCaptures.TrySetResult();
+                        using var ready = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                        ready.CancelAfter(TimeSpan.FromSeconds(3)); // shorter than the product lock wait
+                        while (Directory.GetFiles(profile.FullName, "*.tmp").Length != 2
+                            && !firstResult.IsCompleted && !secondResult.IsCompleted)
+                            await Task.Delay(10, ready.Token);
+                        await Task.Delay(100, ready.Token);
+                        Assert.False(firstResult.IsCompleted);
+                        Assert.False(secondResult.IsCompleted);
+                        Assert.Equal(old, await File.ReadAllBytesAsync(path, ready.Token));
+
+                        allowPublication.Set();
+                        var results = await Task.WhenAll(firstResult, secondResult);
+                        var winner = Assert.Single(results, result => result.Error is null);
+                        var loser = Assert.Single(results, result => result.Error is not null);
+                        Assert.Contains("Choose a name again", loser.Error!.Message);
+                        Assert.Equal(winner.Bytes, await File.ReadAllBytesAsync(path, deadline.Token));
+                        Assert.Empty(Directory.GetFiles(profile.FullName, "*.tmp"));
+                    }
+                    finally
+                    {
+                        releaseCaptures.TrySetResult();
+                        allowPublication.Set();
+                        a.Close();
+                        b.Close();
+                    }
+
+                    async Task<(byte[] Bytes, IOException? Error)> Save(Window owner, byte[] bytes)
+                    {
+                        try
+                        {
+                            await storage.SaveSimulationWithFormatAsync(owner, async _ =>
+                            {
+                                if (++selected == 2) bothSelected.TrySetResult();
+                                await releaseCaptures.Task.WaitAsync(deadline.Token);
+                                return bytes;
+                            }, profile.FullName);
+                            return (bytes, null);
+                        }
+                        catch (IOException error) { return (bytes, error); }
+                    }
+                }, deadline.Token);
+            }
+            finally
+            {
+                allowPublication.Set();
+                await holder;
+            }
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static Window WindowFor(string path)
     {
         var owner = new Window();

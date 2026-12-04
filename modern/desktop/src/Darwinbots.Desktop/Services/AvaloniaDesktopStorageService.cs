@@ -263,20 +263,55 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         return path is null ? null : new(path, await ReadLocalSimulationVersionAsync(path));
     }
 
-    private static async Task<LocalSaveVersion?> ReadLocalSimulationVersionAsync(string path)
+    private static FileStream? OpenLocalSimulationVersion(string path, FileOptions options, out UnixFileMode? mode)
     {
+        mode = null;
         try
         {
             var attributes = File.GetAttributes(path);
             if ((attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 throw new IOException("Select a writable simulation file, not a directory or link.");
-            UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(path);
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                65_536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return new(await SHA256.HashDataAsync(stream), mode);
+            if (!OperatingSystem.IsWindows()) mode = File.GetUnixFileMode(path);
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                65_536, options | FileOptions.SequentialScan);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static async Task<LocalSaveVersion?> ReadLocalSimulationVersionAsync(string path)
+    {
+        await using var stream = OpenLocalSimulationVersion(path, FileOptions.Asynchronous, out var mode);
+        return stream is null ? null : new(await SHA256.HashDataAsync(stream), mode);
+    }
+
+    private static LocalSaveVersion? ReadLocalSimulationVersion(string path)
+    {
+        using var stream = OpenLocalSimulationVersion(path, FileOptions.None, out var mode);
+        return stream is null ? null : new(SHA256.HashData(stream), mode);
+    }
+
+    internal static string LocalSimulationSaveMutexName(string path)
+    {
+        var key = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            key = key.ToUpperInvariant();
+        var digest = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+        return $"DarwinbotsModern.SaveAs.{Convert.ToHexString(digest)}";
+    }
+
+    private static void SerializeLocalSimulationReplacement(string path, Action replace)
+    {
+        // A named OS mutex coordinates cooperating app processes without adding
+        // lock files beside every saved world. No live native work is under it.
+        using var gate = new Mutex(false, LocalSimulationSaveMutexName(path));
+        bool acquired;
+        try { acquired = gate.WaitOne(TimeSpan.FromSeconds(5)); }
+        catch (AbandonedMutexException) { acquired = true; }
+        if (!acquired)
+            throw new IOException("Another save is finishing at that name. It was not overwritten. Choose a name again to retry.");
+        try { replace(); }
+        finally { gate.ReleaseMutex(); }
     }
 
     private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
@@ -338,22 +373,25 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
                 return;
             }
 
-            // Compare exact bytes, not length or timestamp. This detects a file
-            // already changed before publication, not a filesystem-wide CAS
-            // against a non-cooperating writer racing the final replacement.
-            var current = await ReadLocalSimulationVersionAsync(path);
-            if (current is null || !original.Digest.AsSpan().SequenceEqual(current.Digest))
-                throw DestinationChanged();
-
-            if (!OperatingSystem.IsWindows() && current.Mode is { } mode)
-                File.SetUnixFileMode(temporary, mode);
-            if (OperatingSystem.IsWindows())
+            // Acquire/release the thread-affine mutex on one worker thread.
+            // Compare exact bytes in the same guarded region as replacement
+            // for official saves of this path; external writers don't join it.
+            await Task.Run(() => SerializeLocalSimulationReplacement(path, () =>
             {
-                // The Windows replacement owns this complete stage, including error recovery.
-                staged = false;
-                WindowsSelectedSaveReplacement.Replace(temporary, path, format);
-            }
-            else File.Replace(temporary, path, null);
+                var current = ReadLocalSimulationVersion(path);
+                if (current is null || !original.Digest.AsSpan().SequenceEqual(current.Digest))
+                    throw DestinationChanged();
+
+                if (!OperatingSystem.IsWindows() && current.Mode is { } mode)
+                    File.SetUnixFileMode(temporary, mode);
+                if (OperatingSystem.IsWindows())
+                {
+                    // The Windows replacement owns the complete stage and failure recovery.
+                    staged = false;
+                    WindowsSelectedSaveReplacement.Replace(temporary, path, format);
+                }
+                else File.Replace(temporary, path, null);
+            }));
         }
         finally { if (staged) File.Delete(temporary); }
     }
