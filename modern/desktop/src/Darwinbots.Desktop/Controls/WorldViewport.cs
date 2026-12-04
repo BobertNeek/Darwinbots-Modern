@@ -14,6 +14,7 @@ public sealed class WorldViewport : Control
     private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
     private Bitmap? _backgroundImage;
     private double _focusBodyRadius;
+    private double _objectiveDpi = 1;
     private Size _reticleSize;
     private StreamGeometry? _reticleMarks;
     private EngineSnapshot _snapshot = EngineSnapshot.Empty;
@@ -272,6 +273,7 @@ public sealed class WorldViewport : Control
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
+        _objectiveDpi = RenderScale;
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
@@ -375,7 +377,7 @@ public sealed class WorldViewport : Control
         {
             var form = SpecimenForm(instance, organism);
             // When zoomed out the silhouette reads; subpixel surface detail does not.
-            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, radius >= 8);
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi);
         }
         else
         {
@@ -1030,7 +1032,7 @@ public sealed class WorldViewport : Control
             {
                 var shellRadius = Math.Clamp(2.5 * _zoom, 5, 18);
                 MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
-                    new SolidColorBrush(color), true);
+                    new SolidColorBrush(color), _objectiveDpi);
             }
             if (!drawFlash && shot.Color is not null)
             {

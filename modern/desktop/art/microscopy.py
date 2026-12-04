@@ -179,4 +179,16 @@ if __name__=='__main__':
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/'contours.txt').write_text('\n'.join(paths)+'\n',encoding='ascii')
     atlas.save(OUT/'relief.png', optimize=True)
+    # Minifying a full inspection tile in a single sample makes bright membranes
+    # sparkle and dark inclusions vanish. Filter each tile in isolation so the
+    # neighbouring lineage never bleeds across the edge of a mip.
+    for name, pixels in [('overview',24),('colony',72)]:
+        strip=Image.new('RGBA',(pixels*5,pixels))
+        for i in range(5):
+            source=atlas.crop((i*N,0,(i+1)*N,N))
+            tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
+            if name=='overview':
+                tile.putalpha(tile.getchannel('A').point(lambda a: round(a*.84)))
+            strip.paste(tile,(i*pixels,0))
+        strip.save(OUT/f'relief-{name}.png',optimize=True)
     if opts.proof: proof.save(opts.proof)

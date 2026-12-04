@@ -13,8 +13,9 @@ internal static class MicroscopePlate
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
     private static readonly Geometry[] Outlines = ReadOutlines();
-    private static readonly Bitmap Relief = ReadRelief();
-    private static readonly double Tile = Relief.Size.Height;
+    private static readonly Bitmap Overview = ReadRelief("relief-overview.png");
+    private static readonly Bitmap Colony = ReadRelief("relief-colony.png");
+    private static readonly Bitmap Inspection = ReadRelief("relief.png");
 
     internal static int Form(bool vegetable, ulong lineage, uint species)
     {
@@ -24,15 +25,18 @@ internal static class MicroscopePlate
     }
 
     internal static void Draw(DrawingContext context, Point center, double radius, double angle,
-        int form, IBrush pigment, bool relief)
+        int form, IBrush pigment, double outputScale)
     {
         var (sine, cosine) = Math.SinCos(angle);
         var transform = new Matrix(cosine * radius, sine * radius, -sine * radius, cosine * radius,
             center.X, center.Y);
         using var world = context.PushTransform(transform);
         context.DrawGeometry(pigment, Membrane, Outlines[form]);
-        if (relief)
-            context.DrawImage(Relief, new Rect(form * Tile, 0, Tile, Tile), UnitTile);
+        // Choose using physical pixels so a scaled desktop doesn't get a blurry inspection.
+        var diameter = 2 * radius * outputScale;
+        var atlas = diameter <= 36 ? Overview : diameter <= 112 ? Colony : Inspection;
+        var tile = atlas.Size.Height;
+        context.DrawImage(atlas, new Rect(form * tile, 0, tile, tile), UnitTile);
     }
 
     internal static StreamGeometry EtchReticle(Size size, double spacing)
@@ -67,9 +71,9 @@ internal static class MicroscopePlate
         return Enumerable.Range(0, TileCount).Select(_ => Geometry.Parse(reader.ReadLine()!)).ToArray();
     }
 
-    private static Bitmap ReadRelief()
+    private static Bitmap ReadRelief(string filename)
     {
-        using var stream = Open("relief.png");
+        using var stream = Open(filename);
         return new Bitmap(stream);
     }
 }

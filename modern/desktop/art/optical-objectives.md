@@ -4,10 +4,10 @@
 
 | View | Silhouette and material |
 | --- | --- |
-| Overview | Below six logical pixels of radius, preserve the native dot. Use a lineage-stable silhouette, then one shaded tile as soon as there is enough screen area. |
+| Overview | Below six logical pixels of radius, preserve the native dot. A softened, prefiltered overview tile introduces lineage-stable silhouettes without subpixel sparkle. |
 | Colony | Soft rod with a condensed ribbon; crescent swimmer with layered bands; trifold with a rosette; plant with bilateral ribs. Native colours and headings identify individuals. An actual tie reads as a fine sleeved strand. |
 | Inspection | Zoom scales the specimen beyond the former 28-pixel cap (up to 120 px radius). Paired membranes, grains, fluid pockets and refractive depth resolve. The six-spoked crystalline virus has a different material, but its saved endpoint stays intact. |
 
-The presenter composites a neutral, pre-baked five-tile atlas over each eligible native body, with no per-cell procedural shading or pass over neighbouring organisms. Below the relief threshold only the silhouette is drawn. Classic/old-colour and transparent instances keep the old body, sizing and centre pick. Reticle geometry is cached per viewport size. The macro picker resolves the rotated contour, not its rectangular tile.
+The presenter composites a neutral, pre-baked five-tile atlas over each eligible native body, with no per-cell procedural shading or pass over neighbouring organisms. The same single draw uses independently prefiltered 24/72/256-pixel tiles selected by physical screen diameter. Classic/old-colour and transparent instances keep the old body, sizing and centre pick. Reticle geometry is cached per viewport size. The macro picker resolves the rotated contour, not its rectangular tile.
 
 **Author and inspect.** From the repo root, run `python modern/desktop/art/microscopy.py --proof /tmp/optical-material.png` to generate the contours, atlas and a material proof. To see actual frames, run `DARWINBOTS_GUI_AUDIT_DIR=/tmp/colony dotnet test modern/desktop/tests/Darwinbots.Desktop.Tests --filter FullyQualifiedName~MicroscopeObjectiveTests`. It renders the same fixed snapshot through the real viewport at 1×, 2.07× and 6.19×; it does not enlarge screenshots. The test also checks actual visible pigment, picking on the magnified silhouette and missing its transparent corner. Fixtures here are controlled gameplay-snapshot rows, not captures of a live simulation evolving in real time.
