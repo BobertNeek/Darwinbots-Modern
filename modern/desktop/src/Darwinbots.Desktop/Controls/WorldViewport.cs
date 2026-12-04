@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 
@@ -12,6 +13,20 @@ public sealed class WorldViewport : Control
 {
     private static readonly Pen SelectionInk = new(Brushes.Black, 2.2);
     private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
+    private static readonly ImmutableSolidColorBrush DarkDetailInk = new(0xff26302c);
+    private static readonly ImmutableSolidColorBrush LightDetailInk = new(0xfff4f2e8);
+    private static readonly ImmutableSolidColorBrush QuietDarkDetailInk = new(Color.FromUInt32(0xff26302c), 0.36);
+    private static readonly ImmutableSolidColorBrush QuietLightDetailInk = new(Color.FromUInt32(0xfff4f2e8), 0.36);
+    private static readonly ImmutablePen DarkHeading = new(DarkDetailInk, 1.15);
+    private static readonly ImmutablePen LightHeading = new(LightDetailInk, 1.15);
+    private static readonly ImmutablePen DarkEdge = new(0xff4c5752, 0.65);
+    private static readonly ImmutablePen LightEdge = new(0xffd8d8cf, 0.65);
+    private static readonly ImmutablePen DarkSelectedEdge = new(0xff4c5752, 1.1);
+    private static readonly ImmutablePen LightSelectedEdge = new(0xffd8d8cf, 1.1);
+    private static readonly ImmutablePen DarkFallbackEdge = new(0xff4c5752, 0.8);
+    private static readonly ImmutablePen LightFallbackEdge = new(0xffd8d8cf, 0.8);
+    private const int RetainedPigments = 128;
+    private readonly Dictionary<uint, ImmutableSolidColorBrush> _pigments = [];
     private Bitmap? _backgroundImage;
     // Reused scratch for foreground optical flashes; native impacts always draw even
     // when a crowded field exhausts the decoration budget. Cleared before each frame.
@@ -385,7 +400,8 @@ public sealed class WorldViewport : Control
         if (monitorFrames is not null && organism is not null && IsOnScreen(center, radius))
             monitorFrames.Add(new MonitorFrame(organism, center, radius));
         if (_selectedKey == KeyOf(instance) && slide) _focusBodyRadius = radius;
-        var pigment = new SolidColorBrush(color);
+        var pigment = OrganismPigment(instance.Color, color);
+        var pale = HasPalePigment(color);
         var spent = organism?.IsCorpse == true && RenderSkins && !OldColors;
         if (slide)
         {
@@ -395,8 +411,8 @@ public sealed class WorldViewport : Control
         }
         else
         {
-            context.DrawEllipse(pigment, new Pen(new SolidColorBrush(ContrastColor(color, strong: false)),
-                selected ? 1.1 : 0.65), center, radius, radius);
+            var edge = pale ? (selected ? DarkSelectedEdge : DarkEdge) : (selected ? LightSelectedEdge : LightEdge);
+            context.DrawEllipse(pigment, edge, center, radius, radius);
             if (spent) MicroscopePlate.MarkCollapsedDot(context, center, radius);
         }
 
@@ -410,8 +426,8 @@ public sealed class WorldViewport : Control
             return;
         }
 
-        if (RenderSkins) DrawSkin(context, instance, center, radius, color, spent || (slide && !selected));
-        DrawHeading(context, instance, center, radius, color);
+        if (RenderSkins) DrawSkin(context, instance, center, radius, pale, spent || (slide && !selected));
+        DrawHeading(context, instance, center, radius, pale);
     }
 
     private bool ForegroundSelection => RenderSkins && !OldColors;
@@ -447,7 +463,7 @@ public sealed class WorldViewport : Control
         RenderInstanceSnapshot instance,
         Point center,
         double radius,
-        Color fill,
+        bool pale,
         bool subdued)
     {
         var points = OrganismVisualGeometry.SkinPoints(instance.Skin, (float)radius, instance.Aim);
@@ -455,7 +471,8 @@ public sealed class WorldViewport : Control
         {
             return;
         }
-        var pen = new Pen(new SolidColorBrush(ContrastColor(fill, strong: true), subdued ? 0.36 : 1.0), Math.Clamp(radius * 0.09, 0.65, 1.35));
+        var ink = pale ? (subdued ? QuietDarkDetailInk : DarkDetailInk) : (subdued ? QuietLightDetailInk : LightDetailInk);
+        var pen = new ImmutablePen(ink, Math.Clamp(radius * 0.09, 0.65, 1.35));
         for (var index = 1; index < points.Length; index++)
         {
             context.DrawLine(
@@ -470,12 +487,12 @@ public sealed class WorldViewport : Control
         RenderInstanceSnapshot instance,
         Point center,
         double radius,
-        Color fill)
+        bool pale)
     {
         var inner = OrganismVisualGeometry.HeadingPoint((float)(radius * 0.78), instance.Aim);
         var outer = OrganismVisualGeometry.HeadingPoint((float)(radius + Math.Clamp(radius * 0.28, 2.0, 4.0)), instance.Aim);
         context.DrawLine(
-            new Pen(new SolidColorBrush(ContrastColor(fill, strong: true)), 1.15),
+            pale ? DarkHeading : LightHeading,
             new Point(center.X + inner.X, center.Y - inner.Y),
             new Point(center.X + outer.X, center.Y - outer.Y));
     }
@@ -551,8 +568,8 @@ public sealed class WorldViewport : Control
             var color = Color.FromUInt32(organism.Phenotype.Color);
             var classicSelected = selected && !ring;
             context.DrawEllipse(
-                new SolidColorBrush(color),
-                new Pen(classicSelected ? Brushes.Black : new SolidColorBrush(ContrastColor(color, false)), classicSelected ? 2.2 : 0.8),
+                OrganismPigment(organism.Phenotype.Color, color),
+                classicSelected ? (IPen)SelectionInk : (HasPalePigment(color) ? DarkFallbackEdge : LightFallbackEdge),
                 center,
                 radius,
                 radius);
@@ -582,15 +599,18 @@ public sealed class WorldViewport : Control
         position[0] * scaleX * _zoom + _pan.X,
         position[1] * scaleY * _zoom + _pan.Y);
 
-    private static Color ContrastColor(Color color, bool strong)
+    private ImmutableSolidColorBrush OrganismPigment(uint argb, Color color)
     {
-        var luminance = (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
-        if (luminance > 0.58)
-        {
-            return Color.Parse(strong ? "#26302C" : "#4C5752");
-        }
-        return Color.Parse(strong ? "#F4F2E8" : "#D8D8CF");
+        if (_pigments.TryGetValue(argb, out var cached)) return cached;
+        // A tiny palette covers ordinary species. Unique colours still render as
+        // before without allowing a mutating population to grow this cache forever.
+        var generated = new ImmutableSolidColorBrush(color);
+        if (_pigments.Count < RetainedPigments) _pigments.Add(argb, generated);
+        return generated;
     }
+
+    private static bool HasPalePigment(Color color) =>
+        (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0 > 0.58;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -1149,7 +1169,7 @@ public sealed class WorldViewport : Control
                 radius,
                 radius);
         }
-        if (!ShowDeathPoffs) return;
+        if (!ShowDeathPoffs || _snapshot.Corpses.Count == 0) return;
         var arenaBodies = _snapshot.Organisms
             .Select(robot => (robot.UniqueId, robot.Position[0], robot.Position[1])).ToHashSet();
         foreach (var corpse in _snapshot.Corpses)
