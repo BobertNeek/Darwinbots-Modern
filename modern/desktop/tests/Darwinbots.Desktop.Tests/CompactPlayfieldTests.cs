@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -5,8 +6,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
+using Darwinbots.Desktop.Services;
 using Darwinbots.Desktop.ViewModels;
 using Darwinbots.Desktop.Views;
 using Xunit;
@@ -15,15 +18,17 @@ namespace Darwinbots.Desktop.Tests;
 
 public sealed class CompactPlayfieldTests
 {
-    [Fact]
-    public async Task NewPlayerCanPlayPauseInspectAndFindLabDetailsWithoutLosingTheWorld()
+    [Theory]
+    [InlineData(false, "Cell")]
+    [InlineData(true, "Plant")]
+    public async Task NewPlayerCanPlayPauseInspectAndFindLabDetailsWithoutLosingTheWorld(bool plant, string role)
     {
         await DesktopTestApplication.Session.Dispatch(async () =>
         {
             var setup = new WorldSetupOptions
             {
                 Backend = "Cpu", Seed = 19, TicksPerUpdate = 1, PopulationCapacity = 12,
-                Species = [new("Blue starter", "start stop", false, 0xff239ac0, 1, 1000, 0, false, 0)
+                Species = [new("Blue starter", "start stop", plant, 0xff239ac0, 1, 1000, 0, false, 0)
                 {
                     Placement = new(SpeciesPlacementMode.Center),
                 }],
@@ -70,11 +75,22 @@ public sealed class CompactPlayfieldTests
 
                 // Select an actual native actor through the viewport, then open
                 // the existing inspector through the primary beginner control.
+                Point InWorld(double x, double y) => view.TranslatePoint(
+                    new Point(view.Bounds.Width * x, view.Bounds.Height * y), window)!.Value;
+                void ClickWorld(Point point)
+                {
+                    Assert.Same(view, window.InputHitTest(point));
+                    window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+                    window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                ClickWorld(InWorld(.2, .42)); // Clear the engine's normal initial selection.
                 Assert.False(inspect.IsEnabled);
-                var cell = view.TranslatePoint(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(cell, MouseButton.Left, RawInputModifiers.None);
-                window.MouseUp(cell, MouseButton.Left, RawInputModifiers.None);
-                Dispatcher.UIThread.RunJobs();
+                ClickWorld(InWorld(.5, .5));
+                var caption = Named<TextBlock>("CompactPlayGuide");
+                Assert.True(caption.IsEffectivelyVisible);
+                Assert.Equal($"{role} · Blue starter", caption.Text);
+                Assert.Equal(caption.Text, AutomationProperties.GetName(caption));
                 Assert.NotNull(model.SelectedKey);
                 Assert.True(inspect.IsEnabled);
                 RenderedSliderInput.Click(window, inspect);
@@ -105,6 +121,76 @@ public sealed class CompactPlayfieldTests
 
             T Named<T>(string name) where T : Control => Assert.IsType<T>(window.FindControl<T>(name));
         }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeAutosaveRecoveryIsReachableInPlayAndLabAtMinimumSize(bool lab)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-compact-recovery-");
+        try
+        {
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var storage = new AvaloniaDesktopStorageService(profile.FullName);
+                var setup = new WorldSetupOptions
+                {
+                    Backend = "Cpu", Seed = 17, TicksPerUpdate = 1, PopulationCapacity = 12,
+                    Species = [new("Recovery colony", "start stop", false, 0xff239ac0, 1, 1000, 0, false, 0)],
+                    GlobalSettings = new() { Main = new() { SafeMode = true } },
+                };
+                var window = new MainWindow([], setup, NativeEngineClientFactory.Instance, storage)
+                    { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+                try
+                {
+                    var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                    window.Show();
+                    await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
+                    if (lab) RenderedSliderInput.ShowLabDetails(window);
+                    var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
+                        .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
+                    await session.StepAsync(3);
+                    var saved = await session.SaveAsync();
+                    await storage.SaveAutosaveAsync(saved);
+                    var path = Assert.IsType<string>(storage.FindLatestAutosave());
+                    var savedCycle = session.LatestSnapshot.NativeCycle;
+                    await session.StepAsync(2);
+                    Assert.NotEqual(savedCycle, session.LatestSnapshot.NativeCycle);
+
+                    // Start with real native bytes/state, inject only the
+                    // condition which opens the existing recovery decision.
+                    await (Task)typeof(MainWindow).GetMethod("HandleEngineErrorAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(window, [new IOException("Controlled recovery condition"), false])!;
+                    var restore = Assert.IsType<Button>(window.FindControl<Button>("RecoveryRecoverButton"));
+                    var ignore = Assert.IsType<Button>(window.FindControl<Button>("RecoveryIgnoreButton"));
+                    foreach (var button in new[] { restore, ignore })
+                    {
+                        RenderedSliderInput.Reveal(window, button);
+                        var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
+                        Assert.True(ReferenceEquals(button, hit) || button.IsVisualAncestorOf(hit),
+                            $"The recovery window or its parent clipped {button.Name}; got {hit}.");
+                    }
+
+                    Assert.Same(restore, window.FocusManager?.GetFocusedElement());
+                    if (lab) RenderedSliderInput.Press(window, Key.Space, PhysicalKey.Space);
+                    else RenderedSliderInput.Click(window, restore);
+                    await Until(() => model.Status.StartsWith("RECOVERED", StringComparison.Ordinal));
+                    Assert.Equal(savedCycle, model.NativeCycle);
+                    Assert.False(restore.IsEffectivelyVisible);
+                    Assert.Equal(saved, await File.ReadAllBytesAsync(path));
+                    Assert.Equal(lab, window.FindControl<ToggleButton>("LabDetailsToggle")!.IsChecked == true);
+                }
+                finally
+                {
+                    typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .SetValue(window, true);
+                    window.Close();
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
     }
 
     private static async Task Until(Func<bool> completed)

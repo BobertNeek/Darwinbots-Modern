@@ -44,6 +44,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int _selectedParalyzed;
     private int _selectedPoisoned;
     private string _selectedVelocity = "0.0, 0.0";
+    private const string SelectCellHint = "Click a cell, then choose Cell info.";
+    private string _selectedCellCaption = SelectCellHint;
     private string _selectedParents = "NONE / NONE";
     private string _selectedActivity = "NONE";
     private double _ticksPerSecond;
@@ -108,6 +110,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public int SelectedParalyzed { get => _selectedParalyzed; private set => Set(ref _selectedParalyzed, value); }
     public int SelectedPoisoned { get => _selectedPoisoned; private set => Set(ref _selectedPoisoned, value); }
     public string SelectedVelocity { get => _selectedVelocity; private set => Set(ref _selectedVelocity, value); }
+    public string SelectedCellCaption { get => _selectedCellCaption; private set => Set(ref _selectedCellCaption, value); }
     public string SelectedParents { get => _selectedParents; private set => Set(ref _selectedParents, value); }
     public string SelectedActivity { get => _selectedActivity; private set => Set(ref _selectedActivity, value); }
     public double TicksPerSecond { get => _ticksPerSecond; private set => Set(ref _ticksPerSecond, value); }
@@ -275,9 +278,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         SelectedColor = selected is null ? "#858982" : $"#{selected.Phenotype.Color & 0x00ffffff:X6}";
         SelectedEnergy = selected?.Energy ?? 0;
         SelectedAge = selected?.Age ?? 0;
-        SelectedSpecies = selected is null || selected.Species >= _snapshot.Species.Count
-            ? "NONE"
-            : _snapshot.Species[(int)selected.Species].Name;
+        var species = selected is not null && selected.Species < _snapshot.Species.Count
+            ? _snapshot.Species[(int)selected.Species].Name : null;
+        SelectedSpecies = species ?? "NONE";
+        SelectedCellCaption = selected is null
+            ? SelectCellHint
+            : $"{(selected.Vegetable ? "Plant" : "Cell")} · {species ?? "Unknown species"}";
         SelectedBody = selected?.Body ?? 0;
         SelectedWaste = selected?.Waste ?? 0;
         SelectedShell = selected?.Shell ?? 0;

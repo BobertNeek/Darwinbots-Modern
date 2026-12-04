@@ -457,6 +457,8 @@ public sealed partial class MainWindow : Window
         OrganismPanel.IsVisible = !compact;
         MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "250,*,280");
         Grid.SetColumnSpan(PlayfieldPanel, compact ? 3 : 1);
+        Grid.SetColumn(RecoveryPanel, compact ? 0 : 1);
+        Grid.SetColumnSpan(RecoveryPanel, compact ? 3 : 1);
         UpdateCompactPlayfield(compact);
     }
 
@@ -2972,6 +2974,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowRecoveryDecision(DiagnosticRecoveryDecision decision)
     {
+        var opening = !RecoveryPanel.IsVisible;
         RecoveryPanel.IsVisible = true;
         RecoveryTitle.Text = decision.Action switch
         {
@@ -2986,9 +2989,17 @@ public sealed partial class MainWindow : Window
             ? $"RECOVERY ARTIFACT · {Path.GetFileName(artifact)}"
             : "NO RECOVERY ARTIFACT · LAST START SETTINGS MAY STILL BE AVAILABLE";
         RecoveryRecoverButton.IsVisible = decision.Action == DiagnosticRecoveryAction.Recover;
+        if (opening && IsVisible)
+            (RecoveryRecoverButton.IsVisible ? RecoveryRecoverButton : RecoveryIgnoreButton).Focus();
     }
 
-    private void ClearRecoveryPanel() => RecoveryPanel.IsVisible = false;
+    private void ClearRecoveryPanel()
+    {
+        var focused = FocusManager?.GetFocusedElement() as Avalonia.Visual;
+        if (focused is not null && RecoveryPanel.IsVisualAncestorOf(focused))
+            Viewport.Focus();
+        RecoveryPanel.IsVisible = false;
+    }
 
     private async void RecoveryRecover_Click(object? sender, RoutedEventArgs e)
     {

@@ -64,8 +64,10 @@
                   AutomationProperties.Name="Inspect the selected cell" AutomationProperties.HelpText="Click a cell in the world first."
                   ToolTip.Tip="Click a cell in the world, then open its details." Click="InspectCell_Click"/>
         </StackPanel>
-        <TextBlock x:Name="CompactPlayGuide" Grid.Column="1" IsVisible="False" Text="Click a cell to inspect it."
-                   FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+        <TextBlock x:Name="CompactPlayGuide" Grid.Column="1" IsVisible="False" Text="{Binding SelectedCellCaption}"
+                   TextTrimming="CharacterEllipsis" FontSize="12" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
+                   ToolTip.Tip="{Binding SelectedCellCaption}" AutomationProperties.Name="{Binding SelectedCellCaption}"/>
         <StackPanel x:Name="LabToolJumps" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
           <TextBlock x:Name="JumpCaption" Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
           <Button x:Name="JumpWorld" Classes="jump" Content="World" Tag="{Binding #ToolbarSlot01}" KeyboardNavigation.TabIndex="5" Click="JumpLabTools_Click"
@@ -308,17 +310,6 @@
         <Border x:Name="BuoyancyWarning" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="8" MaxWidth="420">
           <TextBlock Text="Buoyancy requires vertical gravity, pond mode, and an unwrapped bottom edge." TextWrapping="Wrap" Foreground="#794A1D" FontSize="11"/>
         </Border>
-        <Border x:Name="RecoveryPanel" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,92,0,0" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="10" Width="310">
-          <StackPanel Spacing="5">
-            <TextBlock x:Name="RecoveryTitle" Text="SAFE MODE RECOVERY" FontWeight="Bold" Foreground="#794A1D" />
-            <TextBlock x:Name="RecoveryFaultWindowText" TextWrapping="Wrap" FontSize="11" />
-            <TextBlock x:Name="RecoveryArtifactText" TextWrapping="Wrap" FontSize="11" Foreground="#59615D" />
-            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
-              <Button x:Name="RecoveryRecoverButton" Content="RECOVER" Click="RecoveryRecover_Click" />
-              <Button x:Name="RecoveryIgnoreButton" Content="IGNORE" Click="RecoveryIgnore_Click" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
       </Grid>
     </Border>
 
@@ -445,6 +436,19 @@
         </Grid>
       </Border>
     </Grid>
+
+    <!-- Recovery must remain above even a minimized playfield and its instruments. -->
+    <Border x:Name="RecoveryPanel" Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" ZIndex="5" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,52,0,0" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="10" Width="310">
+      <StackPanel Spacing="5">
+        <TextBlock x:Name="RecoveryTitle" Text="SAFE MODE RECOVERY" FontWeight="Bold" Foreground="#794A1D" />
+        <TextBlock x:Name="RecoveryFaultWindowText" TextWrapping="Wrap" FontSize="11" Foreground="#594A3A" />
+        <TextBlock x:Name="RecoveryArtifactText" TextWrapping="Wrap" FontSize="11" Foreground="#59615D" />
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+          <Button x:Name="RecoveryRecoverButton" Content="Restore autosave" Click="RecoveryRecover_Click" />
+          <Button x:Name="RecoveryIgnoreButton" Content="Ignore error" Click="RecoveryIgnore_Click" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
 
     <Border x:Name="LabStatusStrip" Grid.Row="4" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="6,4">
       <ItemsControl x:Name="StatusInstrument" ItemsSource="{Binding StatusPanels}">
