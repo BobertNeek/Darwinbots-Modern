@@ -306,6 +306,14 @@
           <Button x:Name="ZoomInButton" Classes="cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
           <Button x:Name="ZoomOutButton" Classes="cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
           <Button x:Name="ZoomLockButton" Classes="cameraTool" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
+          <Border x:Name="FreshLookPlate" IsVisible="False" MinWidth="116" CornerRadius="4"
+                  Background="{DynamicResource PanelBrush}">
+            <ToggleButton x:Name="FreshLookToggle" Content="Look: Remaster" Click="FreshLook_Click"
+                          HorizontalAlignment="Stretch" Foreground="{DynamicResource TextBrush}"
+                          AutomationProperties.Name="Remaster appearance"
+                          AutomationProperties.HelpText="Change how this world looks without changing its contents or saved data."
+                          ToolTip.Tip="Switch between Remaster and Classic appearance. This changes only the view." />
+          </Border>
         </StackPanel>
         <Border x:Name="BuoyancyWarning" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="8" MaxWidth="420">
           <TextBlock Text="Buoyancy requires vertical gravity, pond mode, and an unwrapped bottom edge." TextWrapping="Wrap" Foreground="#794A1D" FontSize="11"/>

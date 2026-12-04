@@ -4433,6 +4433,7 @@ public sealed partial class MainWindow : Window
             // A caller may cancel while native completes the replacement. Once
             // committed, finish publishing that world rather than retrying it.
             if (isSafeModeRecovery && _windowClosed) throw new OperationCanceledException();
+            ClearFreshWorldLook();
             SetLegacyVideoOff(false);
             _awaitingVideoFrame = false;
             if (resumeRestartMode) await _session.ResumeRestartModeAsync();

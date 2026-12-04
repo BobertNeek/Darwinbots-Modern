@@ -50,6 +50,7 @@ public sealed partial class SetupWindow : Window
     internal bool InitialKeepGraphsUpdatingOnClose { get; }
     internal bool InitialNewSeedOnLoad { get; }
     internal bool InitialOldColors { get; }
+    internal bool UsesExternalSetup { get; private set; }
 
     public SetupWindow() : this(AvaloniaDesktopStorageService.Instance)
     {
@@ -311,6 +312,7 @@ public sealed partial class SetupWindow : Window
                     comment: _nativeSpeciesImport ? LegacyDnaText.ReadLeadingComment(file.Content) : null,
                     skin: appearance?.Skin, mutationProfile: file.MutationProfile, dnaPath: file.LocalPath,
                     nativeSkin: _nativeSpeciesImport));
+                UsesExternalSetup = true;
             }
         }
         catch (Exception error) { SetupStatus.Text = $"IMPORT FAILED · {error.Message}"; }
@@ -627,6 +629,7 @@ public sealed partial class SetupWindow : Window
             }
 
             ApplyDesktopSettings(settings);
+            UsesExternalSetup = true;
             SetupStatus.Text = "SETTINGS LOADED";
         }
         catch (Exception error)
@@ -707,6 +710,7 @@ public sealed partial class SetupWindow : Window
     {
         ++_worldIntentRevision;
         _allowEmptyStartupRoster = false;
+        UsesExternalSetup = false;
         _environment = EnvironmentUpdate.Default with
         {
             Vegetation = Db2VegetationOptions.Default with { StartChloroplasts = _environment.Vegetation.StartChloroplasts },

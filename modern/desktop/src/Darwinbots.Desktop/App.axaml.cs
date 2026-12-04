@@ -85,12 +85,18 @@ public sealed partial class App : Application
 
         SetupWindow OpenSetup(string? startupError)
         {
+            // Capture this before Setup dismisses the first-run welcome. Old
+            // profiles/recipes are never an occasion to change the default look.
+            var firstCleanLaunch = arguments.Length == 0 && startupError is null && IsCleanFirstProfile(storage);
             var setup = new SetupWindow(storage, allowLastExitResume: arguments.Length == 0,
                 loadLastExitSettings: arguments.Length == 0, stageNativeAppearance: SetupWindow.CreateNativeAppearanceProvider());
             if (startupError is not null) setup.ShowStartupLoadError(startupError);
             setup.WorldCreated += options =>
             {
                 var simulation = OpenWorld(options, setup.InitialKeepGraphsUpdatingOnClose, setup.InitialNewSeedOnLoad, setup.InitialOldColors);
+                if (firstCleanLaunch && !setup.UsesExternalSetup && options.LoadSavePath is null
+                    && options.GlobalSettings.Main.OldColors is null)
+                    simulation.PreviewFreshWorldLook();
                 if (options.LoadSavePath is { } path)
                     RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
                         ? "Last saved world could not be resumed."
@@ -100,6 +106,20 @@ public sealed partial class App : Application
                 setup.Close();
             };
             return setup;
+        }
+    }
+
+    private static bool IsCleanFirstProfile(IDesktopStorageService storage)
+    {
+        try
+        {
+            return storage.IsFirstRun && !storage.HasLastExitSettings && storage.FindLastExitSimulation() is null
+                && storage.FindLastStart() is null && storage.FindLatestAutosave() is null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Don't let the optional first look make startup depend on profile permissions.
+            return false;
         }
     }
 
