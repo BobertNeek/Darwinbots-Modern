@@ -63,6 +63,7 @@ public interface IDesktopStorageService
     Task<bool> SaveOrganismAsync(TopLevel owner, string suggestedFileName, Func<Stream, Task> writeAsync,
         string? mainDirectory = null);
     string? FindLatestAutosave();
+    bool CanUseRecoveryArtifact(string path) => File.Exists(path);
     Task SaveAutosaveAsync(ReadOnlyMemory<byte> save);
     Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     bool SupportsLastExitSimulation => false;
