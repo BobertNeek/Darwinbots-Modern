@@ -85,6 +85,8 @@ public sealed class ActionIcon : AvaloniaObject
             {
                 if (!owner.IsSet(ToolTip.PlacementProperty))
                     ToolTip.SetPlacement(owner, PlacementMode.Bottom);
+                if (!owner.IsSet(ToolTip.VerticalOffsetProperty))
+                    ToolTip.SetVerticalOffset(owner, ToolTip.GetPlacement(owner) == PlacementMode.Top ? -8 : 8);
                 InstallHint();
                 Refresh();
             };
@@ -103,8 +105,8 @@ public sealed class ActionIcon : AvaloniaObject
             };
             owner.GotFocus += (_, args) =>
             {
-                if (args.NavigationMethod != NavigationMethod.Pointer && !GetAlwaysShowLabels(owner)
-                    && owner.IsEffectivelyVisible && owner.IsEffectivelyEnabled)
+                if (args.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional
+                    && !GetAlwaysShowLabels(owner) && owner.IsEffectivelyVisible && owner.IsEffectivelyEnabled)
                     ToolTip.SetIsOpen(owner, true);
             };
             owner.LostFocus += (_, _) => ToolTip.SetIsOpen(owner, false);

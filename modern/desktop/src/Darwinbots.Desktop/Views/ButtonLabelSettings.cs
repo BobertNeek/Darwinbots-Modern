@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Darwinbots.Desktop.Controls;
@@ -27,6 +28,16 @@ internal static class ButtonLabelSettings
         void Apply() => ActionIcon.SetAlwaysShowLabels(owner, preference.Enabled);
         Apply();
         preference.Changed += Apply;
+        // The visible menu remains available. Also offer a real, window-local
+        // shortcut from the playfield or Setup, without relying on menu focus.
+        owner.AddHandler(InputElement.KeyDownEvent, async (_, args) =>
+        {
+            if (args.Handled || args.Key != Key.S || args.KeyModifiers != KeyModifiers.Alt
+                || owner.OwnedWindows.Any(window => window.IsVisible))
+                return;
+            args.Handled = true;
+            await OpenAsync(owner, storage);
+        }, RoutingStrategies.Tunnel);
         owner.Closed += (_, _) => preference.Changed -= Apply;
     }
 
