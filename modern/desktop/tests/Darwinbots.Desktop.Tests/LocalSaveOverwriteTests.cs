@@ -90,7 +90,15 @@ public sealed class LocalSaveOverwriteTests
                     restored.Load(onDisk);
                     Assert.Equal(denySafeReplacement ? preceding.NativeCycle : expected.NativeCycle, restored.Snapshot().NativeCycle);
                     Assert.Equal(expected.Population, restored.Snapshot().Population);
-                    Assert.Equal(path, Assert.Single(Directory.GetFiles(profile.FullName)));
+                    if (denySafeReplacement && OperatingSystem.IsWindows())
+                    {
+                        // Refused Windows replacements retain the complete staged new world.
+                        var stage = Assert.Single(Directory.GetFiles(profile.FullName, "*.tmp"));
+                        restored.Load(await File.ReadAllBytesAsync(stage));
+                        Assert.Equal(expected.NativeCycle, restored.Snapshot().NativeCycle);
+                        Assert.Equal(2, Directory.GetFiles(profile.FullName).Length);
+                    }
+                    else Assert.Equal(path, Assert.Single(Directory.GetFiles(profile.FullName)));
                 }
                 finally
                 {

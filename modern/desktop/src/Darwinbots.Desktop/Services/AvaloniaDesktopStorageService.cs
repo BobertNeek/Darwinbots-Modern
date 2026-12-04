@@ -293,7 +293,13 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             }
             if (!OperatingSystem.IsWindows() && previousMode is { } mode)
                 File.SetUnixFileMode(temporary, mode);
-            if (existing) File.Replace(temporary, path, null);
+            if (existing && OperatingSystem.IsWindows())
+            {
+                // The Windows replacement owns this complete stage, including error recovery.
+                staged = false;
+                WindowsSelectedSaveReplacement.Replace(temporary, path);
+            }
+            else if (existing) File.Replace(temporary, path, null);
             else File.Move(temporary, path);
         }
         finally { if (staged) File.Delete(temporary); }
