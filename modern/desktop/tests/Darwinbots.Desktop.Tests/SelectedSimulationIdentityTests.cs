@@ -114,7 +114,10 @@ public sealed class SelectedSimulationIdentityTests
             using var allowPublication = new ManualResetEventSlim(false);
             var holder = Task.Factory.StartNew(() =>
             {
-                using var mutex = new Mutex(false, AvaloniaDesktopStorageService.LocalSimulationSaveMutexName(path));
+                var method = typeof(AvaloniaDesktopStorageService).GetMethod("LocalSimulationSaveMutexName",
+                    BindingFlags.Static | BindingFlags.NonPublic)!;
+                var name = (string)method.Invoke(null, [path])!;
+                using var mutex = new Mutex(false, name);
                 if (!mutex.WaitOne(TimeSpan.FromSeconds(4))) throw new TimeoutException("Test could not reserve the destination.");
                 try
                 {
