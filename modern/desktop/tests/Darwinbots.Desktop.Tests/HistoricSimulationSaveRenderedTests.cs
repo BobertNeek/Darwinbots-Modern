@@ -467,6 +467,85 @@ public sealed class HistoricSimulationSaveRenderedTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateOrganismFileCanOnlyJoinTheWorldThatRequestedIt(bool replaceWorld)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-import-world-");
+        try
+        {
+            var setup = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 42, PopulationCapacity = 16,
+                GlobalSettings = new GlobalSettings { Main = new GlobalMainSettings { MainDirectory = profile.FullName } },
+            };
+            using var donor = new NativeEngineClient(setup);
+            donor.ImportSpecies(new("Donor colony", "start stop", false, 0xff112233, 1, 1000, 0, false, 1));
+            var bot = Assert.Single(donor.Snapshot().Organisms);
+            var exported = donor.ExportOrganismGroup([new(bot.Slot, bot.Generation)]);
+
+            using var replacement = new NativeEngineClient(setup);
+            replacement.ImportSpecies(new("Replacement colony", "start stop", false, 0xff112233, 1, 1000, 0, false, 1));
+            replacement.Tick(7);
+            var newer = replacement.Save();
+            await using var live = new SimulationSession(new NativeEngineClient(setup));
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var pendingRead = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var readRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var window = new MainWindow([], setup, new AuditEngineClientFactory(), new AvaloniaDesktopStorageService(profile.FullName));
+                try
+                {
+                    DesktopTestApplication.UseSession(window, live);
+                    var provider = StorageProxy.Create<IStorageProvider>((method, args) =>
+                    {
+                        Assert.Equal(nameof(IStorageProvider.OpenFilePickerAsync), method.Name);
+                        var options = Assert.IsType<FilePickerOpenOptions>(args![0]);
+                        var pickOrganism = options.Title == "Import Darwinbots organism";
+                        var file = StorageProxy.Create<IStorageFile>((item, _) => item.Name switch
+                        {
+                            nameof(IStorageFile.OpenReadAsync) => pickOrganism ? ReadOrganism() : Task.FromResult<Stream>(new MemoryStream(newer)),
+                            "get_Path" => new Uri(Path.Combine(profile.FullName, "replacement.db3s")),
+                            _ => throw new NotSupportedException(item.Name),
+                        });
+                        return Task.FromResult<IReadOnlyList<IStorageFile>>([file]);
+
+                        Task<Stream> ReadOrganism()
+                        {
+                            readRequested.TrySetResult();
+                            return pendingRead.Task;
+                        }
+                    });
+                    typeof(TopLevel).GetField("_storageProvider", WindowFields)!.SetValue(window, provider);
+                    window.Show();
+                    var commands = WindowField<LegacyCommandRouter>(window, "_legacyCommands");
+                    var pendingImport = commands.ExecuteAsync(LegacyCommandId.EditInsertOrganism);
+                    await readRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    var population = 0;
+                    if (replaceWorld)
+                    {
+                        var load = await commands.ExecuteAsync(LegacyCommandId.FileLoadSimulation);
+                        Assert.Equal("LOADED", load.Status);
+                        population = live.LatestSnapshot.Population;
+                        Assert.Equal(1, population);
+                    }
+                    pendingRead.TrySetResult(new MemoryStream(exported));
+                    var result = await pendingImport.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Equal(replaceWorld ? population : population + 1, live.LatestSnapshot.Population);
+                    Assert.Equal(replaceWorld, result.Canceled);
+                    if (replaceWorld) Assert.Equal(7ul, live.LatestSnapshot.Tick);
+                }
+                finally
+                {
+                    pendingRead.TrySetCanceled();
+                    CloseFilePickerWindow(window);
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static async Task WaitForStatusAsync(MainWindowViewModel model, string expected)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

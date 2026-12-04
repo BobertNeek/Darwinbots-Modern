@@ -1383,10 +1383,17 @@ public sealed partial class MainWindow : Window
     private async Task<LegacyCommandResult> ImportOrganismCommandAsync()
     {
         if (_session is not { } session) return LegacyCommandResult.Failure("ENGINE IS NOT READY");
+        var generation = _worldLoadGeneration;
         if (await _storage.OpenOrganismAsync(this, _globalSettings.Main.MainDirectory) is not { } organismPayload)
             return LegacyCommandResult.Cancel();
+
+        await _advanceGate.WaitAsync();
         try
         {
+            // A load can reuse this session while the selected file is still being read.
+            if (generation != _worldLoadGeneration || _loadingSimulation || !OwnsSimulationFileCommand(session))
+                return LegacyCommandResult.Cancel();
+
             var imported = await session.ImportOrganismAsync(organismPayload);
             return LegacyCommandResult.Success($"IMPORTED ORGANISM · {imported:N0} BOT(S)");
         }
@@ -1395,6 +1402,7 @@ public sealed partial class MainWindow : Window
             await HandleEngineErrorAsync(error, attemptRecovery: false);
             return LegacyCommandResult.Failure(_viewModel.Status);
         }
+        finally { _advanceGate.Release(); }
     }
 
     private async Task<LegacyCommandResult> ToggleLegacyRestrictionAsync(bool fixing)
