@@ -1271,7 +1271,8 @@ public sealed class WorldViewport : Control
                 context.DrawEllipse(pigment, pen, start, radius, radius);
                 if (RenderSkins && !OldColors && _snapshot.Organisms.Count != 0 &&
                     _frameContacts.Count < MaxContactGlints && IsOnScreen(start, 26))
-                    _frameContacts.Add(MicroscopeContact.At(start, shot.Velocity, scaleX, scaleY, radius, _zoom, pigment));
+                    _frameContacts.Add(MicroscopeContact.At(start, shot.Velocity, scaleX, scaleY, radius, _zoom,
+                        pigment, openSpark: _snapshot.NativeCycle.HasValue && shot.Kind == -2 && _zoom >= 1 && _zoom < 2));
             }
             else
             {
