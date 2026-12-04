@@ -207,7 +207,7 @@ public sealed class LiveArchiveIdentityTests
                     Assert.True(toggle.IsEffectivelyVisible);
                     var pt=toggle.TranslatePoint(new Point(toggle.Bounds.Width/2,toggle.Bounds.Height/2),window)!.Value;
                     var hit=Assert.IsAssignableFrom<Visual>(window.InputHitTest(pt));
-                    Assert.True(hit==toggle || toggle.IsVisualAncestorOf(hit));
+                    Assert.True(hit==toggle || toggle.IsVisualAncestorOf(hit), $"Lab toggle inaccessible; pt={pt}, client={window.ClientSize}, toggle={toggle.Bounds}, hit={string.Join(" / ",hit.GetSelfAndVisualAncestors().OfType<Control>().Select(c=>c.GetType().Name+":"+c.Name).Take(8))}, status={model.Status}, active={toggle.IsChecked}");
                     window.MouseDown(pt,MouseButton.Left,RawInputModifiers.None);
                     window.MouseUp(pt,MouseButton.Left,RawInputModifiers.None);
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
