@@ -55,14 +55,17 @@ internal static class VerifiedAutosaveLedger
     }
 
     internal static async Task PruneAsync(IEnumerable<string> newestFirst, int keep,
-        Func<string, Receipt, bool>? eligible = null)
+        Func<string, Receipt, bool>? eligible = null, bool distinctDigests = false)
     {
         var candidates = newestFirst.Select(path => (Path: path, Receipt: ReadReceipt(path)))
             .Where(candidate => candidate.Receipt is { } receipt && (eligible is null || eligible(candidate.Path, receipt)))
             .Take(MaxReceiptsPerPrune)
             .ToArray();
-        if (candidates.Length <= keep) return;
+        if (candidates.Length <= keep && (!distinctDigests || candidates.Length < 2)) return;
 
+        // Protected recovery slots are different usable worlds, not different
+        // timestamped names. Count a digest only after checking its actual bytes.
+        HashSet<string>? retainedDigests = distinctDigests ? new(StringComparer.Ordinal) : null;
         var budget = MaxPruneBytes;
         foreach (var (path, receipt) in candidates)
         {
@@ -81,9 +84,13 @@ internal static class VerifiedAutosaveLedger
                 if (info.LinkTarget is not null || !info.Exists || info.Length != receipt.Length
                     || modified != info.LastWriteTimeUtc)
                     continue;
-                if (keep > 0) { keep--; continue; }
+                if (keep > 0 && (retainedDigests?.Add(Convert.ToHexString(receipt.Sha256)) ?? true))
+                {
+                    keep--;
+                    continue;
+                }
 
-                // This exact verified owned file is old enough to remove. Never
+                // This exact verified owned file is old or redundant. Never
                 // move it to a player-visible name or reinterpret an unknown file.
                 File.Delete(path);
                 File.Delete(ReceiptPath(path));

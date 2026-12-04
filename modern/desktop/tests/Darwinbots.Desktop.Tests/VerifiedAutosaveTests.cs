@@ -265,6 +265,55 @@ public sealed class VerifiedAutosaveTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task TwoNativeWindowsRestoringTheSameBytesDoNotEvictADistinctVerifiedPredecessor()
+    {
+        var profile = Directory.CreateTempSubdirectory("db-verified-recovery-concurrent-reopen-");
+        try
+        {
+            var firstStorage = new AvaloniaDesktopStorageService(profile.FullName);
+            var secondStorage = new AvaloniaDesktopStorageService(profile.FullName);
+            await using var first = Start();
+            await using var second = Start();
+            await first.StepAsync(3);
+            var previous = await first.CaptureAutosaveAsync();
+            await firstStorage.SaveCapturedAutosaveAsync(previous);
+            var older = Assert.Single(Directory.GetFiles(ProtectedDirectory(profile), "*.db3s"));
+            var previousReceipt = await File.ReadAllBytesAsync(ReceiptPath(older));
+
+            await first.StepAsync(4);
+            var latest = await first.SaveAsync();
+            var loaded = await Task.WhenAll(
+                first.LoadRecoveryArtifactAsync(latest, _ => null, CancellationToken.None),
+                second.LoadRecoveryArtifactAsync(latest, _ => null, CancellationToken.None));
+            Assert.Equal(7ul, first.LatestSnapshot.Tick);
+            Assert.Equal(7ul, second.LatestSnapshot.Tick);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var publishA = PublishAsync(firstStorage, Assert.IsType<AutosaveCapture>(loaded[0]));
+            var publishB = PublishAsync(secondStorage, Assert.IsType<AutosaveCapture>(loaded[1]));
+            ready.SetResult();
+            await Task.WhenAll(publishA, publishB);
+
+            Assert.Equal(previous.Bytes.ToArray(), await File.ReadAllBytesAsync(older));
+            Assert.Equal(previousReceipt, await File.ReadAllBytesAsync(ReceiptPath(older)));
+            var recent = Assert.Single(Directory.GetFiles(ProtectedDirectory(profile), "*.db3s"), path => path != older);
+            Assert.Equal(latest, await File.ReadAllBytesAsync(recent));
+            Assert.True(File.Exists(ReceiptPath(recent)));
+            using var cold = new NativeEngineClient(Setup);
+            cold.Load(await secondStorage.ReadAutosaveRecoveryCandidateAsync(older, CancellationToken.None));
+            Assert.Equal(3ul, cold.Snapshot().Tick);
+            cold.Load(await firstStorage.ReadAutosaveRecoveryCandidateAsync(recent, CancellationToken.None));
+            Assert.Equal(7ul, cold.Snapshot().Tick);
+
+            async Task PublishAsync(AvaloniaDesktopStorageService storage, AutosaveCapture capture)
+            {
+                await ready.Task;
+                await storage.AcknowledgeReopenedAutosaveAsync(capture);
+            }
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static string ReceiptPath(string path) =>
         Path.Combine(Path.GetDirectoryName(path)!, ".verified-receipts", Path.GetFileName(path) + ".bin");
 

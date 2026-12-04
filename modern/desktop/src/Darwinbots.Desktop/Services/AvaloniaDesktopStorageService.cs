@@ -731,7 +731,8 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         // One acknowledged predecessor remains protected even after a new
         // archive is committed. Unknown files do not count towards these slots.
         await VerifiedAutosaveLedger.PruneAsync(ProtectedAutosaves().Where(CanUseRecoveryArtifact), keep: ProtectedRollbackSlots,
-            (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256));
+            (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256),
+            distinctDigests: true);
     }
 
     private async Task<string> WriteRollingAutosaveAsync(ReadOnlyMemory<byte> save)
