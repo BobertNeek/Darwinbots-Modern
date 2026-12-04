@@ -94,7 +94,19 @@ public sealed partial class SetupWindow : Window
         InitialOldColors = nativeOldColors ?? (speciesEditor?.GlobalSettings ?? _globalSettings).Main.EffectiveOldColors;
         _workflow.Reset(ReadSetupOptions(DefaultWorldSeed));
         if (!_speciesEditor && loadLastExitSettings) RestoreLastExitSettings();
-        OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun;
+        // A successfully opened world already records its setup. The tip is
+        // optional; a returning player needn't dismiss it to be recognized.
+        OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun && _storage.FindLastStart() is null;
+        if (OnboardingPanel.IsVisible)
+        {
+            StartingModeTitle.Text = "Choose a world";
+            CreateWorldButton.Content = "Make a world";
+            Avalonia.Automation.AutomationProperties.SetName(CreateWorldButton, "Make a world");
+            Opened += (_, _) =>
+            {
+                if (string.IsNullOrEmpty(SetupStatus.Text)) CreateWorldButton.Focus(NavigationMethod.Tab);
+            };
+        }
         ResumeMenuItem.IsVisible = !_speciesEditor && allowLastExitResume && _storage.FindLastExitSimulation() is not null;
         if (speciesEditor is not null)
         {
@@ -139,9 +151,6 @@ public sealed partial class SetupWindow : Window
         Grid.SetColumn(WorldSettingsPanel, compact ? 1 : 2);
         CompactSetupNavigation.IsVisible = compact;
         WideSetupNavigation.IsVisible = !compact;
-        OnboardingHint.Text = compact
-            ? "Choose starter bots or Zerobots, then review the world settings before starting."
-            : "Choose starter bots or Zerobots, then use the five offline settings tabs to review the working copy before starting.";
         ShowSetupSection(CompactWorld.IsChecked == true);
         if (!compact && (ReferenceEquals(focused, CompactWorld) || ReferenceEquals(focused, CompactCulture)))
         {
@@ -880,7 +889,8 @@ public sealed partial class SetupWindow : Window
         {
             await _storage.MarkFirstRunCompleteAsync();
             OnboardingPanel.IsVisible = false;
-            SetupStatus.Text = "ONBOARDING COMPLETE";
+            // Keep error text (if any) when the player simply hides the hint.
+            CreateWorldButton.Focus(NavigationMethod.Tab);
         }
         catch (Exception error)
         {

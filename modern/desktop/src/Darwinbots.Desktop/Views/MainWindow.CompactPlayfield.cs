@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         var play = compact && LabDetailsToggle.IsChecked != true;
         LabDetailsToggle.IsVisible = compact;
         PlayfieldPanel.Classes.Set("compactPlay", play);
+        Viewport.ShowSelectionDiagnostics = !play;
         CompactPlayGuide.IsVisible = play;
         CompactWorldFiles.IsVisible = play;
         InspectCellButton.IsVisible = play;

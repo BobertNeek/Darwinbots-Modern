@@ -77,6 +77,7 @@ public sealed class WorldViewport : Control
     private sealed record GroupDrag(IPointer Pointer, OrganismKey Anchor, OrganismKey Grabbed,
         RobotDragPlacement[] Offsets);
     private bool _renderWaste = true;
+    private bool _showSelectionDiagnostics = true;
     private bool _showSelectedVision = true;
     private bool _wrapX = true;
     private bool _wrapY = true;
@@ -126,6 +127,17 @@ public sealed class WorldViewport : Control
     private double ScaleY => FixedRatio ? Math.Min(RawScaleX, RawScaleY) : RawScaleY;
     private double RawScaleX => Bounds.Width / Math.Max(1.0, _snapshot.WorldSize[0]);
     private double RawScaleY => Bounds.Height / Math.Max(1.0, _snapshot.WorldSize[1]);
+    // Shell-level presentation gate, not an override of the user's Lab settings.
+    internal bool ShowSelectionDiagnostics
+    {
+        get => _showSelectionDiagnostics;
+        set
+        {
+            if (_showSelectionDiagnostics == value) return;
+            _showSelectionDiagnostics = value;
+            InvalidateVisual();
+        }
+    }
     public bool ShowSelectedVision { get => _showSelectedVision; set { _showSelectedVision = value; InvalidateVisual(); } }
     public bool ToroidalWorld
     {
@@ -353,9 +365,12 @@ public sealed class WorldViewport : Control
         foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
         if (_focusRim is { } focus) DrawSelectionRim(context, focus);
         foreach (var contact in _frameContacts) contact.Draw(context);
-        DrawSelectedVision(context, scaleX, scaleY);
-        DrawMovementVectors(context, scaleX, scaleY, overlay);
-        DrawResourceGauges(context, scaleX, scaleY, overlay);
+        if (ShowSelectionDiagnostics)
+        {
+            DrawSelectedVision(context, scaleX, scaleY);
+            DrawMovementVectors(context, scaleX, scaleY, overlay);
+            DrawResourceGauges(context, scaleX, scaleY, overlay);
+        }
         if (_rgbMemoryMonitor is { } monitor && monitorFrames is { Count: > 0 })
             DrawMonitorFrames(context, monitor, monitorFrames);
         DrawPhylogeny(context, scaleX * _zoom, scaleY * _zoom);
@@ -441,7 +456,13 @@ public sealed class WorldViewport : Control
         else
         {
             var edge = pale ? (selected ? DarkSelectedEdge : DarkEdge) : (selected ? LightSelectedEdge : LightEdge);
-            context.DrawEllipse(pigment, edge, center, radius, radius);
+            if (details && !spent && RenderSkins && !OldColors && _snapshot.NativeCycle.HasValue
+                && instance.Vegetable && organism is { Vegetable: true }
+                && (instance.Color >> 24) == 255
+                && projectedRadius >= SmallPlantSilhouette.MinimumRadius && projectedRadius < SmallPlantSilhouette.MaximumRadius)
+                SmallPlantSilhouette.Draw(context, center, radius, pigment, edge);
+            else
+                context.DrawEllipse(pigment, edge, center, radius, radius);
             if (spent) MicroscopePlate.MarkCollapsedDot(context, center, radius);
         }
 

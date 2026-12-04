@@ -847,7 +847,7 @@ public sealed partial class MainWindow : Window
         handlers[LegacyCommandId.ViewDisplayMovementVectors] = ViewportToggle(
             () => Viewport.ShowMovementVectors,
             value => Viewport.ShowMovementVectors = value,
-            "MOVEMENT VECTORS");
+            "MOVEMENT VECTORS", selectionDiagnostic: true);
         handlers[LegacyCommandId.ViewDisplayShotImpacts] = ViewportToggle(
             () => Viewport.ShowShotImpacts,
             value => Viewport.ShowShotImpacts = value,
@@ -855,7 +855,7 @@ public sealed partial class MainWindow : Window
         handlers[LegacyCommandId.ViewDisplayResourceGuages] = ViewportToggle(
             () => Viewport.ShowResourceGauges,
             value => Viewport.ShowResourceGauges = value,
-            "RESOURCE GAUGES");
+            "RESOURCE GAUGES", selectionDiagnostic: true);
         handlers[LegacyCommandId.ViewRgbMemoryMonitorSettings] = Handler(
             () => LegacyCommandState.Available,
             async _ => await OpenRgbMonitorSettingsAsync());
@@ -1034,14 +1034,19 @@ public sealed partial class MainWindow : Window
     private DelegateLegacyCommandHandler ViewportToggle(
         Func<bool> current,
         Action<bool> set,
-        string label) => Handler(
+        string label,
+        bool selectionDiagnostic = false) => Handler(
         () => new LegacyCommandState(true, current()),
         _ =>
         {
             var enabled = !current();
             set(enabled);
-            return Task.FromResult(LegacyCommandResult.Success($"{label} {(enabled ? "ON" : "OFF")}"));
+            return Task.FromResult(ViewportToggleResult(label, enabled, selectionDiagnostic));
         });
+
+    private LegacyCommandResult ViewportToggleResult(string label, bool enabled, bool selectionDiagnostic) =>
+        LegacyCommandResult.Success($"{label} {(enabled ? "ON" : "OFF")}" +
+            (enabled && selectionDiagnostic && !Viewport.ShowSelectionDiagnostics ? " IN LAB DETAILS" : ""));
 
     private DelegateLegacyCommandHandler EnergyGridSizeHandler(EnergyGridSize size) => Handler(
         () => new LegacyCommandState(true, Viewport.EnergyGridSize == size),
@@ -1116,7 +1121,7 @@ public sealed partial class MainWindow : Window
     {
         Viewport.ShowSelectedVision = !Viewport.ShowSelectedVision;
         ShowVisionToggle.IsChecked = Viewport.ShowSelectedVision;
-        return LegacyCommandResult.Success(Viewport.ShowSelectedVision ? "VISION GRID ON" : "VISION GRID OFF");
+        return ViewportToggleResult("VISION GRID", Viewport.ShowSelectedVision, selectionDiagnostic: true);
     }
 
     private LegacyCommandResult BeginEnvironmentPlacement(EnvironmentPlacement placement)
