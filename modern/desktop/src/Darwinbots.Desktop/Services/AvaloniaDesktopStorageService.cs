@@ -248,8 +248,13 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
     {
+        var path = file.TryGetLocalPath();
+        var expected = format == SimulationSaveFormat.Legacy ? ".sim" : ".db3s";
+        // Picker filters are a hint, not a guarantee about the selected filename.
+        if (!string.Equals(Path.GetExtension(path ?? file.Name), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Choose a {expected} filename for this save format.");
         RequireWorldBytes(save);
-        if (file.TryGetLocalPath() is { } path)
+        if (path is not null)
         {
             await ReplaceLocalSimulationAsync(path, save, format);
             return;
