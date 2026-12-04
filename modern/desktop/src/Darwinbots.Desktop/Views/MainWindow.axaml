@@ -498,7 +498,7 @@
           <Ellipse x:Name="WorldStatusLight" Width="8" Height="8" Fill="#45A23D" VerticalAlignment="Center"/>
           <ToggleButton x:Name="LabDetailsToggle" IsVisible="False" Content="Lab details" Click="LabDetails_Click"
                         AutomationProperties.Name="Lab details" AutomationProperties.HelpText="Show or hide charts, exact world seed, performance, and advanced controls."
-                        ToolTip.Tip="Show or hide charts, settings and performance."/>
+                        ToolTip.Placement="Top" ToolTip.Tip="Show or hide charts, settings and performance."/>
         </Panel>
       </Grid>
     </Border>

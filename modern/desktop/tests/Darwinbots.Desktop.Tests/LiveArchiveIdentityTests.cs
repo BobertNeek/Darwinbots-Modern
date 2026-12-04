@@ -200,7 +200,7 @@ public sealed class LiveArchiveIdentityTests
                         Assert.Equal(status.Text,AutomationProperties.GetHelpText(status));
                     }
                 }
-                void ToggleLab()
+                async Task ToggleLab(bool dwell=false)
                 {
                     var toggle=Assert.IsType<Avalonia.Controls.Primitives.ToggleButton>(window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LabDetailsToggle"));
                     window.UpdateLayout();
@@ -212,19 +212,32 @@ public sealed class LiveArchiveIdentityTests
                     using var observedFrame=window.CaptureRenderedFrame();
                     Assert.NotNull(observedFrame);
                     var pt=toggle.TranslatePoint(new Point(toggle.Bounds.Width/2,toggle.Bounds.Height/2),window)!.Value;
+                    if(dwell)
+                    {
+                        window.MouseMove(new Point(pt.X-120,pt.Y-100), RawInputModifiers.None);
+                        window.MouseMove(pt, RawInputModifiers.None);
+                        var timer=System.Diagnostics.Stopwatch.StartNew();
+                        while(!ToolTip.GetIsOpen(toggle) && timer.Elapsed < TimeSpan.FromSeconds(4))
+                            await Task.Delay(20);
+                        Assert.True(ToolTip.GetIsOpen(toggle), "The ordinary hover help must be visible before checking first-click access.");
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    }
                     var hit=Assert.IsAssignableFrom<Visual>(window.InputHitTest(pt));
                     Assert.True(hit==toggle || toggle.IsVisualAncestorOf(hit), $"Lab toggle inaccessible; pt={pt}, client={window.ClientSize}, toggle={toggle.Bounds}, hit={string.Join(" / ",hit.GetSelfAndVisualAncestors().OfType<Control>().Select(c=>c.GetType().Name+":"+c.Name).Take(8))}, status={model.Status}, active={toggle.IsChecked}");
+                    var oldChecked=toggle.IsChecked;
                     window.MouseDown(pt,MouseButton.Left,RawInputModifiers.None);
                     window.MouseUp(pt,MouseButton.Left,RawInputModifiers.None);
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    Assert.NotEqual(oldChecked,toggle.IsChecked);
                 }
                 try
                 {
                     await Observe(window.Show,1);VisibleFrame(amber);
-                    ToggleLab(); VisibleFrame(amber); ToggleLab(); VisibleFrame(amber);
+                    await ToggleLab(); VisibleFrame(amber); await ToggleLab(); VisibleFrame(amber);
                     window.Width=1280;VisibleFrame(amber);window.Width=720;VisibleFrame(amber);
                     await Observe(Open,2);VisibleFrame(cobalt);
-                    selected=bad;await Observe(Open,2,true);VisibleFrame(cobalt,true);ToggleLab();VisibleFrame(cobalt,true);ToggleLab();VisibleFrame(cobalt,true);
+                    selected=bad;await Observe(Open,2,true);VisibleFrame(cobalt,true);await ToggleLab(dwell:true);VisibleFrame(cobalt,true);await ToggleLab();VisibleFrame(cobalt,true);
                     selected=unnamed;await Observe(Open,3);
                     Assert.Equal("File name unavailable",label.Text);Assert.Equal("Darwinbots Modern",window.Title);
                     selected=bad;await Observe(Open,3,true);
