@@ -546,6 +546,103 @@ public sealed class HistoricSimulationSaveRenderedTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateToolbarDnaBatchCanOnlyJoinTheWorldThatRequestedIt(bool replaceWorld)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-dna-import-world-");
+        try
+        {
+            var setup = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 42, PopulationCapacity = 16,
+                GlobalSettings = new GlobalSettings { Main = new GlobalMainSettings { MainDirectory = profile.FullName } },
+            };
+            using var replacement = new NativeEngineClient(setup);
+            replacement.ImportSpecies(new("Replacement colony", "start stop", false, 0xff112233, 1, 1000, 0, false, 1));
+            replacement.Tick(7);
+            var newer = replacement.Save();
+            await using var live = new SimulationSession(new NativeEngineClient(setup));
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var pendingRead = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var readRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var window = new MainWindow([], setup, new AuditEngineClientFactory(), new AvaloniaDesktopStorageService(profile.FullName));
+                try
+                {
+                    DesktopTestApplication.UseSession(window, live);
+                    var provider = StorageProxy.Create<IStorageProvider>((method, args) =>
+                    {
+                        Assert.Equal(nameof(IStorageProvider.OpenFilePickerAsync), method.Name);
+                        var options = Assert.IsType<FilePickerOpenOptions>(args![0]);
+                        IReadOnlyList<IStorageFile> files = options.Title == "Import Darwinbots robot DNA"
+                            ? [MakeFile("First late bot.txt", ReadFirstDna), MakeFile("Second late bot.txt", () => MemoryRead("start stop"u8.ToArray()))]
+                            : [MakeFile("replacement.db3s", () => MemoryRead(newer))];
+                        return Task.FromResult(files);
+                    });
+                    typeof(TopLevel).GetField("_storageProvider", WindowFields)!.SetValue(window, provider);
+                    window.Show();
+                    var current = Assert.IsAssignableFrom<SynchronizationContext>(SynchronizationContext.Current);
+                    var probe = new AsyncVoidCompletion(current);
+                    try
+                    {
+                        SynchronizationContext.SetSynchronizationContext(probe);
+                        window.FindControl<Button>("ImportButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                    finally { SynchronizationContext.SetSynchronizationContext(current); }
+
+                    await readRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    var population = live.LatestSnapshot.Population;
+                    var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                    if (replaceWorld)
+                    {
+                        var menu = window.FindControl<LegacyMenuBar>("HistoricMenuBar")!;
+                        var load = menu.FindCommandItem(LegacyCommandId.FileLoadSimulation)!;
+                        load.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        await WaitForStatusAsync(model, "LOADED");
+                        population = live.LatestSnapshot.Population;
+                        Assert.Equal(1, population);
+                    }
+                    pendingRead.TrySetResult(new MemoryStream("start stop"u8.ToArray()));
+                    await probe.Completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Equal(replaceWorld ? population : population + 2, live.LatestSnapshot.Population);
+                    Assert.Equal(replaceWorld ? "LOADED" : "IMPORTED Second late bot.txt", model.Status);
+
+                    Task<Stream> ReadFirstDna()
+                    {
+                        readRequested.TrySetResult();
+                        return pendingRead.Task;
+                    }
+
+                    static Task<Stream> MemoryRead(byte[] bytes) => Task.FromResult<Stream>(new MemoryStream(bytes));
+
+                    IStorageFile MakeFile(string name, Func<Task<Stream>> read) =>
+                        StorageProxy.Create<IStorageFile>((item, _) => item.Name switch
+                        {
+                            nameof(IStorageFile.OpenReadAsync) => read(),
+                            "get_Path" => new Uri(Path.Combine(profile.FullName, name)),
+                            "get_Name" => name,
+                            _ => throw new NotSupportedException(item.Name),
+                        });
+                }
+                finally
+                {
+                    pendingRead.TrySetCanceled();
+                    CloseFilePickerWindow(window);
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    private sealed class AsyncVoidCompletion(SynchronizationContext inner) : SynchronizationContext
+    {
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override void Post(SendOrPostCallback callback, object? state) => inner.Post(callback, state);
+        public override void OperationCompleted() => Completion.TrySetResult();
+    }
+
     private static async Task WaitForStatusAsync(MainWindowViewModel model, string expected)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

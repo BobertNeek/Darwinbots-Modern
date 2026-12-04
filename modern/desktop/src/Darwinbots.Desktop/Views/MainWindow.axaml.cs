@@ -4089,29 +4089,47 @@ public sealed partial class MainWindow : Window
 
     private async void Import_Click(object? sender, RoutedEventArgs e)
     {
-        if (_session is null) return;
+        if (_session is not { } session) return;
+        var generation = _worldLoadGeneration;
+
+        bool OwnsImportWorld() => generation == _worldLoadGeneration && !_loadingSimulation
+            && OwnsSimulationFileCommand(session);
+
         try
         {
-            foreach (var file in await _storage.OpenDnaFilesAsync(this))
+            var files = await _storage.OpenDnaFilesAsync(this);
+            if (files.Count == 0) return;
+
+            await _advanceGate.WaitAsync();
+            try
             {
-                var species = new SpeciesImport(
-                    Path.GetFileNameWithoutExtension(file.Name),
-                    file.Content,
-                    false,
-                    0xffd07a2d,
-                    1,
-                    1_000,
-                    0,
-                    false,
-                    1f) { MutationProfile = file.MutationProfile, DnaPath = file.LocalPath };
-                var report = await _session.ImportSpeciesAsync(species);
-                RegisterInsertionSpecies(species);
-                _viewModel.Status = report.CompatibilityWarnings.Count == 0
-                    ? $"IMPORTED {file.Name}"
-                    : $"DNA COMPATIBILITY · {string.Join(" · ", report.CompatibilityWarnings)}";
+                // File reads can finish after a replacement world loads into the same session.
+                if (!OwnsImportWorld()) return;
+                foreach (var file in files)
+                {
+                    var species = new SpeciesImport(
+                        Path.GetFileNameWithoutExtension(file.Name),
+                        file.Content,
+                        false,
+                        0xffd07a2d,
+                        1,
+                        1_000,
+                        0,
+                        false,
+                        1f) { MutationProfile = file.MutationProfile, DnaPath = file.LocalPath };
+                    var report = await session.ImportSpeciesAsync(species);
+                    RegisterInsertionSpecies(species);
+                    _viewModel.Status = report.CompatibilityWarnings.Count == 0
+                        ? $"IMPORTED {file.Name}"
+                        : $"DNA COMPATIBILITY · {string.Join(" · ", report.CompatibilityWarnings)}";
+                }
             }
+            finally { _advanceGate.Release(); }
         }
-        catch (Exception error) { _viewModel.Status = $"IMPORT FAILED · {error.Message}"; }
+        catch (Exception error)
+        {
+            if (OwnsImportWorld()) _viewModel.Status = $"IMPORT FAILED · {error.Message}";
+        }
     }
 
     private async void Save_Click(object? sender, RoutedEventArgs e)
