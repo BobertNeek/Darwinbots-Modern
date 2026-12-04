@@ -143,7 +143,7 @@
         <Border x:Name="OnboardingPanel" IsVisible="False" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1" CornerRadius="6" Padding="11,6">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBlock Text="Plants and animals are ready to go. Use the green globe button to make a world." VerticalAlignment="Center"
+            <TextBlock Text="Make a world: green globe or Ctrl+Enter. Tab: labels. Alt+S: label settings." VerticalAlignment="Center"
                        TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
             <Button x:Name="OnboardingGotItButton" Grid.Column="1" Content="Hide tip" Click="OnboardingGotIt_Click"
                     AutomationProperties.Name="Hide first-world tip" VerticalAlignment="Center"/>

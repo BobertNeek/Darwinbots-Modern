@@ -94,6 +94,106 @@ public sealed class FirstWorldOpeningRenderedTests
     }
 
     [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public async Task ColdSetupTipMatchesItsActualKeyboardRoutes(double scale)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-cold-tip-");
+        try
+        {
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var storage = new AvaloniaDesktopStorageService(profile.FullName);
+                var theme = DesktopUiPreferences.Theme;
+                DesktopUiPreferences.ApplyTheme(scale == 1 ? DesktopUiTheme.Light : DesktopUiTheme.Dark);
+                Window? main = null;
+                var setup = Assert.IsType<SetupWindow>(Start(storage, next => main = next));
+                try
+                {
+                    ShowCompact(setup);
+                    setup.SetRenderScaling(scale);
+                    Present(setup);
+                    Assert.True(storage.IsFirstRun);
+                    Assert.Null(storage.FindLastStart());
+                    var tip = Named<Border>(setup, "OnboardingPanel");
+                    Assert.True(tip.IsEffectivelyVisible);
+                    var hint = Assert.Single(tip.GetVisualDescendants().OfType<TextBlock>(), text =>
+                        text.Text?.StartsWith("Make a world:", StringComparison.Ordinal) == true);
+                    Assert.Contains("green globe or Ctrl+Enter", hint.Text, StringComparison.Ordinal);
+                    Assert.Contains("Tab: labels.", hint.Text, StringComparison.Ordinal);
+                    Assert.Contains("Alt+S: label settings.", hint.Text, StringComparison.Ordinal);
+                    var roster = Named<ScrollViewer>(setup, "SpeciesRosterScroll");
+                    var position = hint.TranslatePoint(default, roster)!.Value;
+                    Assert.True(hint.IsEffectivelyVisible && position.X >= 0 && position.Y >= 0
+                        && position.X + hint.Bounds.Width <= roster.Bounds.Width
+                        && position.Y + hint.Bounds.Height <= roster.Bounds.Height);
+                    Assert.InRange(hint.TextLayout.TextLines.Count, 1, 2);
+                    Assert.True(hint.TextLayout.Height <= hint.Bounds.Height + 1);
+                    using (var frame = Assert.IsAssignableFrom<Bitmap>(setup.CaptureRenderedFrame()))
+                        Assert.Equal(new PixelSize((int)(720 * scale), (int)(520 * scale)), frame.PixelSize);
+                    var hide = Named<Button>(setup, "OnboardingGotItButton");
+                    Assert.Equal("Hide first-world tip", AutomationProperties.GetName(hide));
+                    AssertHit(setup, hide);
+                    var create = Named<Button>(setup, "CreateWorldButton");
+                    Assert.Equal("Make a world", AutomationProperties.GetName(create));
+                    Capture(setup, $"cold-setup-shortcuts-{(int)(100 * scale)}.png");
+
+                    // Real Tab input returns to the icon and reveals its visible caption.
+                    if (ReferenceEquals(setup.FocusManager?.GetFocusedElement(), create))
+                        Press(setup, Key.Tab, PhysicalKey.Tab);
+                    TabTo(setup, create);
+                    await Until(() => ToolTip.GetIsOpen(create)
+                        && ToolTip.GetTip(create) is ToolTip hintPopup
+                        && hintPopup.IsAttachedToVisualTree()
+                        && hintPopup.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                            text.IsEffectivelyVisible && text.Text == "Make a world"));
+
+                    Press(setup, Key.S, PhysicalKey.S, RawInputModifiers.Alt);
+                    var labels = await Until<Window>(() => setup.OwnedWindows.SingleOrDefault(window =>
+                        window.IsVisible && window.Title == "Interface settings"));
+                    labels.SetRenderScaling(scale);
+                    Present(labels);
+                    var preference = Assert.Single(labels.GetVisualDescendants().OfType<CheckBox>(), button =>
+                        button.Name == "AlwaysShowButtonLabels");
+                    Assert.True(preference.IsEffectivelyVisible);
+                    Assert.Equal("Always show button labels", AutomationProperties.GetName(preference));
+                    Assert.False(preference.IsChecked == true);
+                    Press(labels, Key.Escape, PhysicalKey.Escape);
+                    await Until(() => !labels.IsVisible && setup.IsVisible);
+                    Assert.False(File.Exists(Path.Combine(profile.FullName, "ui-button-labels.txt")));
+                    Assert.Null(main);
+                    Assert.True(tip.IsEffectivelyVisible);
+                    // From a focused text box, ordinary Enter cannot activate Create.
+                    // Exercise the proven Setup-wide route, not the focused button.
+                    var name = roster.GetVisualDescendants().OfType<TextBox>().First(input =>
+                        input.IsEffectivelyVisible && AutomationProperties.GetName(input) == "Species name");
+                    TabTo(setup, name);
+                    Press(setup, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+                    var world = await Until<MainWindow>(() => main as MainWindow);
+                    await Until(() => Ready(world, "WORLD READY", 400));
+                    Assert.NotNull(storage.FindLastStart());
+                    Assert.True(storage.IsFirstRun); // No mandatory or accidental tip dismissal.
+                }
+                finally
+                {
+                    foreach (var child in setup.OwnedWindows.ToArray()) child.Close();
+                    if (setup.IsVisible) setup.Close();
+                    CloseGame(main);
+                    DesktopUiPreferences.ApplyTheme(theme);
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    private static void TabTo(Window window, Control target)
+    {
+        for (var step = 0; step < 100 && !ReferenceEquals(target, window.FocusManager?.GetFocusedElement()); step++)
+            Press(window, Key.Tab, PhysicalKey.Tab);
+        Assert.Same(target, window.FocusManager?.GetFocusedElement());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TheFirstScreenKeepsTheRealOpenAndAutosaveRecoveryRoutes(bool recover)
