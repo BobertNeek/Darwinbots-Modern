@@ -41,7 +41,7 @@ public sealed class WindowsRecoveryLiveWorldWitnessTests
             var method=typeof(AvaloniaDesktopStorageService).Assembly.GetType(
                 "Darwinbots.Desktop.Services.WindowsSelectedSaveReplacement",true)!
                 .GetMethod("Replace",BindingFlags.Static|BindingFlags.NonPublic)!;
-            var thrown=Assert.Throws<TargetInvocationException>(()=>method.Invoke(null,[stage,destination,relocate,recover]));
+            var thrown=Assert.Throws<TargetInvocationException>(()=>method.Invoke(null,[stage,destination,legacy?SimulationSaveFormat.Legacy:SimulationSaveFormat.Modern,relocate,recover]));
             var error=Assert.IsType<IOException>(thrown.InnerException);
             Assert.NotNull(backup); Assert.Contains(backup,error.Message);
             Assert.Equal(Path.GetExtension(destination),Path.GetExtension(backup));
