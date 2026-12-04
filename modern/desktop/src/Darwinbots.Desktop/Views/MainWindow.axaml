@@ -9,6 +9,19 @@
          Width="940" Height="650" MinWidth="720" MinHeight="520"
          WindowStartupLocation="CenterScreen" WindowState="Maximized"
          KeyDown="MainWindow_KeyDown" KeyUp="MainWindow_KeyUp" SizeChanged="MainWindow_SizeChanged">
+  <Window.Resources>
+    <controls:CompactCountConverter x:Key="CompactCount" />
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="TextBlock.statLabel">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.statValue">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+  </Window.Styles>
   <Grid RowDefinitions="34,*" Background="{DynamicResource WindowBrush}">
     <controls:LegacyMenuBar x:Name="HistoricMenuBar" Grid.Row="0" />
   <Grid x:Name="MainSurfaceGrid" Grid.Row="1" RowDefinitions="Auto,0,*,170,62,40" ColumnDefinitions="250,*,280">
@@ -319,18 +332,58 @@
     </Border>
 
     <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="1*,1*,1.2*" Margin="8,4,8,6">
-      <Border Grid.Column="0" Classes="panel" Margin="0,0,4,0" Padding="14">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+      <Border x:Name="PopulationInstrument" Grid.Column="0" Classes="panel" Margin="0,0,4,0" Padding="10,7">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
           <TextBlock Classes="section" Text="POPULATION"/>
-          <controls:HistoryChart x:Name="PopulationChart" Grid.Row="1" Metric="Population" MinHeight="78"/>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12"><TextBlock Text="{Binding PopulationSummary}" FontWeight="SemiBold"/><TextBlock Text="{Binding LifecycleSummary}" Foreground="#69716D"/></StackPanel>
+          <TextBlock x:Name="PopulationHeadline" Grid.Row="1" Classes="statValue" FontSize="17"
+                     Text="{Binding Population, Converter={StaticResource CompactCount}, ConverterParameter=organisms}"
+                     ToolTip.Tip="{Binding Population, StringFormat='Living organisms: {0:N0}'}"
+                     AutomationProperties.Name="{Binding Population, StringFormat='Living organisms: {0:N0}'}"/>
+          <controls:HistoryChart x:Name="PopulationChart" Grid.Row="2" Metric="Population" MinHeight="40" Margin="0,1"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4">
+            <TextBlock Grid.Column="0" Classes="statLabel" Text="Species"/>
+            <TextBlock x:Name="SpeciesCountReadout" Grid.Row="1" Grid.Column="0" Classes="statValue"
+                       Text="{Binding SpeciesCount, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding SpeciesCount, StringFormat='Species: {0:N0}'}"
+                       AutomationProperties.Name="{Binding SpeciesCount, StringFormat='Species: {0:N0}'}"/>
+            <TextBlock Grid.Column="1" Classes="statLabel" Text="Births"/>
+            <TextBlock x:Name="BirthsReadout" Grid.Row="1" Grid.Column="1" Classes="statValue"
+                       Text="{Binding Births, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Births, StringFormat='Births: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Births, StringFormat='Births: {0:N0}'}"/>
+            <TextBlock Grid.Column="2" Classes="statLabel" Text="Deaths"/>
+            <TextBlock x:Name="DeathsReadout" Grid.Row="1" Grid.Column="2" Classes="statValue"
+                       Text="{Binding Deaths, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Deaths, StringFormat='Deaths: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Deaths, StringFormat='Deaths: {0:N0}'}"/>
+          </Grid>
         </Grid>
       </Border>
-      <Border Grid.Column="1" Classes="panel" Margin="4,0" Padding="14">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+      <Border x:Name="EnergyInstrument" Grid.Column="1" Classes="panel" Margin="4,0" Padding="10,7">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
           <TextBlock Classes="section" Text="ENERGY"/>
-          <controls:HistoryChart x:Name="EnergyChart" Grid.Row="1" Metric="Energy" MinHeight="78"/>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12"><TextBlock Text="{Binding TotalEnergy, StringFormat='{}{0:N0} total'}" FontWeight="SemiBold"/><TextBlock Text="{Binding EnergyActivitySummary}" Foreground="#69716D"/></StackPanel>
+          <TextBlock x:Name="EnergyHeadline" Grid.Row="1" Classes="statValue" FontSize="17"
+                     Text="{Binding TotalEnergy, Converter={StaticResource CompactCount}, ConverterParameter=total}"
+                     ToolTip.Tip="{Binding TotalEnergy, StringFormat='Total energy: {0:N0}'}"
+                     AutomationProperties.Name="{Binding TotalEnergy, StringFormat='Total energy: {0:N0}'}"/>
+          <controls:HistoryChart x:Name="EnergyChart" Grid.Row="2" Metric="Energy" MinHeight="40" Margin="0,1"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4">
+            <TextBlock Grid.Column="0" Classes="statLabel" Text="Shots"/>
+            <TextBlock x:Name="ShotsReadout" Grid.Row="1" Grid.Column="0" Classes="statValue"
+                       Text="{Binding Shots, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Shots, StringFormat='Shots fired: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Shots, StringFormat='Shots fired: {0:N0}'}"/>
+            <TextBlock Grid.Column="1" Classes="statLabel" Text="Impacts"/>
+            <TextBlock x:Name="ProjectileImpactsReadout" Grid.Row="1" Grid.Column="1" Classes="statValue"
+                       Text="{Binding ProjectileImpacts, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding ProjectileImpacts, StringFormat='Projectile impacts: {0:N0}'}"
+                       AutomationProperties.Name="{Binding ProjectileImpacts, StringFormat='Projectile impacts: {0:N0}'}"/>
+            <TextBlock Grid.Column="2" Classes="statLabel" Text="Plant"/>
+            <TextBlock x:Name="PlantEnergyGeneratedReadout" Grid.Row="1" Grid.Column="2" Classes="statValue"
+                       Text="{Binding PlantEnergyGenerated, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding PlantEnergyGenerated, StringFormat='Plant energy generated: {0:N0}'}"
+                       AutomationProperties.Name="{Binding PlantEnergyGenerated, StringFormat='Plant energy generated: {0:N0}'}"/>
+          </Grid>
         </Grid>
       </Border>
       <Border Grid.Column="2" Classes="panel" Margin="4,0,0,0" Padding="14">
