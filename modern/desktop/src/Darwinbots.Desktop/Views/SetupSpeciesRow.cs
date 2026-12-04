@@ -7,6 +7,7 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed class SetupSpeciesRow : INotifyPropertyChanged
 {
+    private uint _color;
     private string _name;
     private string _comment;
     private bool _vegetable;
@@ -66,7 +67,17 @@ public sealed class SetupSpeciesRow : INotifyPropertyChanged
     public string? DnaPath { get; }
     public MutationProfileUpdate? MutationProfile { get; set; }
     public bool Vegetable { get => _vegetable; set => Set(ref _vegetable, value); }
-    public uint Color { get; set; }
+    public uint Color
+    {
+        get => _color;
+        set
+        {
+            if (value == _color) return;
+            Set(ref _color, value);
+            PropertyChanged?.Invoke(this, new(nameof(ColorHex)));
+        }
+    }
+    public string ColorHex => $"#{Color & 0xFFFFFF:X6}";
     public int InitialCount { get => _initialCount; set => Set(ref _initialCount, value); }
     public int InitialEnergy { get => _initialEnergy; set => Set(ref _initialEnergy, value); }
     public int MinimumPopulation { get => _minimumPopulation; set => Set(ref _minimumPopulation, Math.Max(0, value)); }

@@ -100,7 +100,9 @@ public sealed partial class SetupWindow : Window
             SimulationSettingsTabs.IsEnabled = false;
             FileMenu.IsVisible = FileMenu.IsEnabled = false;
             ViewMenu.IsVisible = ViewMenu.IsEnabled = false;
+            NewCultureActions.IsVisible = false;
             SpeciesEditActions.IsVisible = true;
+            SetupStatus.Text = "Apply changes to the current world, or start a new one.";
         }
     }
 
