@@ -17,6 +17,8 @@ public sealed class WorldViewport : Control
     // when a crowded field exhausts the decoration budget. Cleared before each frame.
     private readonly List<MicroscopeContact> _frameContacts = [];
     private const int MaxContactGlints = 96;
+    private readonly List<SelectionRim> _selectionRims = [];
+    private SelectionRim? _focusRim;
     private double _focusBodyRadius;
     private double _objectiveDpi = 1;
     private Size _reticleSize;
@@ -296,12 +298,17 @@ public sealed class WorldViewport : Control
         var scaleX = ScaleX;
         var scaleY = ScaleY;
         _focusBodyRadius = 0;
+        _selectionRims.Clear();
+        _focusRim = null;
         List<MonitorFrame>? monitorFrames = _rgbMemoryMonitor is null ? null : [];
         if (_snapshot.RenderInstances.Count > 0)
             DrawOrganisms(context, scaleX, scaleY, monitorFrames);
         else
             DrawFallbackOrganisms(context, scaleX, scaleY, monitorFrames);
 
+        // Hold focus above overlapping bodies, but below functional inspection overlays.
+        foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
+        if (_focusRim is { } focus) DrawSelectionRim(context, focus);
         foreach (var contact in _frameContacts) contact.Draw(context);
         DrawSelectedVision(context, scaleX, scaleY);
         DrawMovementVectors(context, scaleX, scaleY, overlay);
@@ -337,7 +344,7 @@ public sealed class WorldViewport : Control
         var stride = _snapshot.RenderInstances.Count > 100_000 && _zoom < 1 ? 8
             : _snapshot.RenderInstances.Count > 50_000 && _zoom < 2 ? 4
             : _snapshot.RenderInstances.Count > 20_000 && _zoom < 1 ? 2 : 1;
-        var selectedDrawn = false;
+        var focusDrawn = false;
         for (var index = 0; index < _snapshot.RenderInstances.Count; index += stride)
         {
             var instance = _snapshot.RenderInstances[index];
@@ -345,10 +352,10 @@ public sealed class WorldViewport : Control
                 && !(_snapshot.RenderInstances.Count > 20_000 && _zoom < 1)
                 && stride == 1;
             DrawOrganism(context, instance, scaleX, scaleY, details, monitorFrames);
-            selectedDrawn |= IsSelected(KeyOf(instance));
+            focusDrawn |= _selectedKey == KeyOf(instance);
         }
 
-        if (!selectedDrawn && _selectedKey is { } selected
+        if (!focusDrawn && _selectedKey is { } selected
             && _snapshot.RenderInstances.FirstOrDefault(candidate => KeyOf(candidate) == selected) is { } selectedInstance)
         {
             DrawOrganism(context, selectedInstance, scaleX, scaleY, details: true, monitorFrames);
@@ -395,8 +402,8 @@ public sealed class WorldViewport : Control
 
         if (selected)
         {
-            if (slide) context.DrawEllipse(null, SelectionHalo, center, ring + 1.4, ring + 1.4);
-            context.DrawEllipse(null, SelectionInk, center, ring, ring);
+            if (ForegroundSelection) QueueSelectionRim(KeyOf(instance), center, ring);
+            else context.DrawEllipse(null, SelectionInk, center, ring, ring);
         }
         if (!details)
         {
@@ -405,6 +412,23 @@ public sealed class WorldViewport : Control
 
         if (RenderSkins) DrawSkin(context, instance, center, radius, color, spent || (slide && !selected));
         DrawHeading(context, instance, center, radius, color);
+    }
+
+    private bool ForegroundSelection => RenderSkins && !OldColors;
+
+    private readonly record struct SelectionRim(Point Center, double Radius);
+
+    private void QueueSelectionRim(OrganismKey owner, Point center, double radius)
+    {
+        var rim = new SelectionRim(center, radius);
+        if (owner == _selectedKey) _focusRim = rim;
+        else _selectionRims.Add(rim);
+    }
+
+    private static void DrawSelectionRim(DrawingContext context, SelectionRim rim)
+    {
+        context.DrawEllipse(null, SelectionHalo, rim.Center, rim.Radius + 1.4, rim.Radius + 1.4);
+        context.DrawEllipse(null, SelectionInk, rim.Center, rim.Radius, rim.Radius);
     }
 
     private bool UseMicroscope(RenderInstanceSnapshot instance, double projectedRadius, bool selected) =>
@@ -517,20 +541,24 @@ public sealed class WorldViewport : Control
         {
             if (organism.IsHidden) continue;
             var center = ScreenPoint(organism.Position, scaleX, scaleY);
-            if (!IsOnScreen(center, 6)) continue;
+            var key = KeyOf(organism);
+            var selected = IsSelected(key);
+            var ring = selected && ForegroundSelection;
+            if (!IsOnScreen(center, ring ? 8 : 6)) continue;
             const double radius = 3.2;
             if (monitorFrames is not null && IsOnScreen(center, radius))
                 monitorFrames.Add(new MonitorFrame(organism, center, radius));
             var color = Color.FromUInt32(organism.Phenotype.Color);
-            var selected = IsSelected(KeyOf(organism));
+            var classicSelected = selected && !ring;
             context.DrawEllipse(
                 new SolidColorBrush(color),
-                new Pen(selected ? Brushes.Black : new SolidColorBrush(ContrastColor(color, false)), selected ? 2.2 : 0.8),
+                new Pen(classicSelected ? Brushes.Black : new SolidColorBrush(ContrastColor(color, false)), classicSelected ? 2.2 : 0.8),
                 center,
                 radius,
                 radius);
             if (organism.IsCorpse && RenderSkins && !OldColors)
                 MicroscopePlate.MarkCollapsedDot(context, center, radius);
+            if (ring) QueueSelectionRim(key, center, OrganismVisualGeometry.SelectionRingRadius((float)radius));
         }
     }
 
