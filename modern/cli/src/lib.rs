@@ -284,6 +284,7 @@ where
                     "layout": "uniform-grid",
                     "elapsed_seconds": elapsed,
                     "ticks_per_second": ticks as f64 / elapsed,
+                    "snapshot_vision": engine.snapshot_vision_counts().map(|(dispatches,exact_ticks)|json!({"dispatches":dispatches,"exact_ticks":exact_ticks})),
                     "phase_ms": engine.last_phase_timings(),
                 }),
             )?;

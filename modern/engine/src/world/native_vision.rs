@@ -1,7 +1,110 @@
 //! Quads.bas vision candidate order and reference selection regressions.
 use super::*;
 
+pub(super) struct NativeEyeFrame {
+    rows: Vec<[u32; 9]>,
+    generations: Vec<u32>,
+}
+
+impl NativeEyeFrame {
+    pub(super) fn hits(
+        &self,
+        slots: &[RobotSlot],
+        observer: usize,
+    ) -> Option<[Option<(usize, i32)>; 9]> {
+        let raw = self.rows.get(observer)?;
+        if self.generations[observer] != slots[observer].generation {
+            return None;
+        }
+        let mut out = [None; 9];
+        for (eye, packed) in raw.iter().copied().enumerate() {
+            if packed != 0 {
+                let slot = (65535 - (packed & 65535)) as usize;
+                let target = slots.get(slot)?;
+                if *self.generations.get(slot)? != target.generation || target.organism.is_none() {
+                    return None; // slot invalidated during the ordered material/interaction loop
+                }
+                out[eye] = Some((slot, (packed >> 16) as i32));
+            }
+        }
+        Some(out)
+    }
+}
+
 impl Engine {
+    /// Snapshot after movement; only optic geometry is binned here. Robot reference
+    /// values, shape sensing and effects are still read in normal actor/slot order.
+    pub(super) fn snapshot_native_eyes(
+        &mut self,
+        max_radius: f32,
+    ) -> Result<Option<NativeEyeFrame>, EngineError> {
+        let RuntimePhysics::Gpu(backend) = &mut self.physics else {
+            return Ok(None);
+        };
+        let Some(optics) = &mut backend.snapshot_optics else {
+            return Ok(None);
+        };
+        let n = self.slots.len();
+        if n == 0
+            || n > 65_535
+            || self
+                .obstacles
+                .iter()
+                .any(|o| o.vision_policy != ShapeVisionPolicy::SeeThrough)
+        {
+            optics.exact_ticks += 1;
+            return Ok(None);
+        }
+        let Some(grid) = self.sensing_spatial.snapshot_eye_grid(max_radius) else {
+            optics.exact_ticks += 1;
+            return Ok(None);
+        };
+        let mut bodies = Vec::with_capacity(n);
+        let mut eyes = Vec::with_capacity(n);
+        let mut generations = Vec::with_capacity(n);
+        for slot in self.slots.iter() {
+            generations.push(slot.generation);
+            let mut body = [0.0, 0.0, 0.0, -1.0];
+            let mut cones = [[0.0; 3]; 9];
+            if let Some(robot) = &slot.organism {
+                let [x, y] = robot.kinematics.position;
+                body = [x, y, robot.materials.radius, -1.0];
+                if !robot.flags.hidden
+                    && !robot.flags.corpse
+                    && robot.flags.can_execute_dna
+                    && robot.flags.can_see
+                {
+                    let strength = crate::vision::native_eye_strength(
+                        y,
+                        self.config.world_height,
+                        self.config.vegetation.pond_mode,
+                        self.config.vegetation.gradient,
+                        self.config.vegetation.daytime,
+                    );
+                    let vision = VisionSnapshot::from_heading(
+                        &robot.program.memory,
+                        robot.heading(),
+                        strength,
+                    );
+                    body[3] = vision.native_target_range(strength);
+                    cones = vision
+                        .eyes
+                        .map(|e| [e.center_radians, e.half_width_radians, e.range]);
+                }
+            }
+            bodies.push(body);
+            eyes.push(cones);
+        }
+        match backend.snapshot_eyes(&bodies, &eyes, &grid) {
+            Ok(rows) => Ok(Some(NativeEyeFrame { rows, generations })),
+            Err(error) if self.config.allow_cpu_fallback => {
+                self.activate_cpu_fallback(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) fn vision_target_slots(
         &self,
         observer_slot: usize,
