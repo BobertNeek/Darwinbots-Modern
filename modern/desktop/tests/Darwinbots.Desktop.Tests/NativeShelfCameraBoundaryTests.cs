@@ -49,7 +49,7 @@ public sealed class NativeShelfCameraBoundaryTests
                 Wheel(viewport,new(viewport.Bounds.Width*.48,viewport.Bounds.Height*.55),new(0,1));
                 Assert.Equal(initialZoom*1.2,viewport.Zoom,precision:4);
                 Assert.Equal(offset,shelf.Offset.X,precision:3);
-                Assert.Equal(1u,model.Population);
+                Assert.Equal(1,model.Population);
             }
             finally {win.Close();}
         },CancellationToken.None);
