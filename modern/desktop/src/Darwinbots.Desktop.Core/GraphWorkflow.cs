@@ -515,6 +515,9 @@ public sealed class GraphSuiteViewModel : INotifyPropertyChanged
 
     public string ExportDatabase(EngineSnapshot snapshot) => DatabaseExport.Serialize(snapshot);
 
+    public void ReportExportResult(string label, string? failure = null) =>
+        Status = failure is null ? $"{label} EXPORTED" : $"{label} EXPORT FAILED · {failure}";
+
     public IReadOnlyList<GraphSeriesViewModel> ImportLegacyGsave(IEnumerable<string> segmentFiles)
     {
         var imported = LegacyGraphJoin.ToSeries(LegacyGraphJoin.Parse(segmentFiles));

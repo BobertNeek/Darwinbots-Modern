@@ -96,7 +96,8 @@
       <Button x:Name="JoinCompareButton" Grid.Column="3" Content="JOIN / COMPARE" Click="JoinCompare_Click" />
       <Button x:Name="ImportLegacyButton" Grid.Column="4" Content="IMPORT .GSAVE" Click="ImportLegacy_Click" />
       <Button x:Name="ExportDatabaseButton" Grid.Column="5" Content="EXPORT DATABASE" Click="ExportDatabase_Click" />
-      <TextBlock x:Name="StatusText" Grid.Column="6" Text="{Binding Status}" VerticalAlignment="Center" FontSize="11" Foreground="#69716D" />
+      <TextBlock x:Name="StatusText" Grid.Column="6" Text="{Binding Status}" TextWrapping="Wrap"
+                 ToolTip.Tip="{Binding Status}" VerticalAlignment="Center" FontSize="11" Foreground="#69716D" />
       <Button x:Name="CloseButton" Grid.Column="7" Content="CLOSE" Click="Close_Click" />
     </Grid>
   </Grid>
