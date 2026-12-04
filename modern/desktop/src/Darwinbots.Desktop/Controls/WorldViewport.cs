@@ -13,6 +13,10 @@ public sealed class WorldViewport : Control
     private static readonly Pen SelectionInk = new(Brushes.Black, 2.2);
     private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
     private Bitmap? _backgroundImage;
+    // Reused scratch for foreground optical flashes; native impacts always draw even
+    // when a crowded field exhausts the decoration budget. Cleared before each frame.
+    private readonly List<MicroscopeContact> _frameContacts = [];
+    private const int MaxContactGlints = 96;
     private double _focusBodyRadius;
     private double _objectiveDpi = 1;
     private Size _reticleSize;
@@ -273,6 +277,7 @@ public sealed class WorldViewport : Control
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
+        _frameContacts.Clear();
         _objectiveDpi = RenderScale;
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
@@ -297,6 +302,7 @@ public sealed class WorldViewport : Control
         else
             DrawFallbackOrganisms(context, scaleX, scaleY, monitorFrames);
 
+        foreach (var contact in _frameContacts) contact.Draw(context);
         DrawSelectedVision(context, scaleX, scaleY);
         DrawMovementVectors(context, scaleX, scaleY, overlay);
         DrawResourceGauges(context, scaleX, scaleY, overlay);
@@ -1042,13 +1048,17 @@ public sealed class WorldViewport : Control
                     new Rect(Math.Floor(end.X), Math.Floor(end.Y), nativeDrawWidth, nativeDrawWidth));
                 continue;
             }
-            var pen = new Pen(new SolidColorBrush(color), drawFlash ? 1.2 : 1.0);
+            var pigment = new SolidColorBrush(color);
+            var pen = new Pen(pigment, drawFlash ? 1.2 : 1.0);
             if (drawFlash)
             {
                 var start = new Point(shot.Start[0] * scaleX + _pan.X, shot.Start[1] * scaleY + _pan.Y);
                 var radius = Math.Clamp(20.0 * Math.Min(scaleX, scaleY), 2.0, 8.0);
                 // Source FillStyle0/FillColor produces a solid typed-color flash.
-                context.DrawEllipse(new SolidColorBrush(color), pen, start, radius, radius);
+                context.DrawEllipse(pigment, pen, start, radius, radius);
+                if (RenderSkins && !OldColors && _snapshot.Organisms.Count != 0 &&
+                    _frameContacts.Count < MaxContactGlints && IsOnScreen(start, 26))
+                    _frameContacts.Add(MicroscopeContact.At(start, shot.Velocity, scaleX, scaleY, radius, _zoom, pigment));
             }
             else
             {
