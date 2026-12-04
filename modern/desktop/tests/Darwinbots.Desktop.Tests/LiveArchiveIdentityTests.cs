@@ -216,10 +216,10 @@ public sealed class LiveArchiveIdentityTests
                     {
                         window.MouseMove(new Point(pt.X-120,pt.Y-100), RawInputModifiers.None);
                         window.MouseMove(pt, RawInputModifiers.None);
-                        var timer=System.Diagnostics.Stopwatch.StartNew();
-                        while(!ToolTip.GetIsOpen(toggle) && timer.Elapsed < TimeSpan.FromSeconds(4))
-                            await Task.Delay(20);
-                        Assert.True(ToolTip.GetIsOpen(toggle), "The ordinary hover help must be visible before checking first-click access.");
+                        // Wait beyond the actual tooltip delay: a screen-edge overlay used to eat the first real click.
+                        await Task.Delay(Math.Max(1600,ToolTip.GetShowDelay(toggle)+200));
+                        Assert.Contains("charts",AutomationProperties.GetHelpText(toggle));
+                        Assert.False(ToolTip.GetIsOpen(toggle));
                         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                     }
