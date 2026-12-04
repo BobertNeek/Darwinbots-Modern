@@ -43,15 +43,12 @@ public sealed partial class App : Application
         if (arguments.Length == 0 && storage.FindRestartContinuation() is { } continuation)
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
-            var simulation = OpenWorld(new WorldSetupOptions
+            return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
             {
                 LoadSavePath = continuation,
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
-            });
-            simulation.StartupRestoreFailed += error =>
-                ReturnToSetupAfterRestoreFailure(simulation, $"Restart mode could not be resumed. {error}");
-            return simulation;
+            }), "Restart mode could not be resumed.");
         }
 
         var (requestedSave, error) = ReadStartupSaveArgument(arguments);
@@ -59,25 +56,31 @@ public sealed partial class App : Application
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
             if (FindStartupSave(requestedSave, globals.Main.MainDirectory) is { } path)
-                return OpenWorld(new WorldSetupOptions
+                return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
                 {
                     LoadSavePath = path, GlobalSettings = globals,
                     Vegetation = Db2VegetationOptions.Default with
                     {
                         StartChloroplasts = globals.Main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts,
                     },
-                });
+                }), OpenFailure(path));
             error = $"Simulation file not found: {requestedSave}";
         }
 
         return OpenSetup(error);
 
-        void ReturnToSetupAfterRestoreFailure(MainWindow failed, string message)
+        static string OpenFailure(string path) => $"Could not open '{Path.GetFileName(path)}'.";
+
+        MainWindow RecoverIfLoadFails(MainWindow simulation, string failure)
         {
-            var fallback = OpenSetup(message);
-            setMainWindow(fallback);
-            fallback.Show();
-            failed.Close();
+            simulation.StartupRestoreFailed += error =>
+            {
+                var fallback = OpenSetup($"{failure} {error}");
+                setMainWindow(fallback);
+                fallback.Show();
+                simulation.Close();
+            };
+            return simulation;
         }
 
         SetupWindow OpenSetup(string? startupError)
@@ -88,9 +91,10 @@ public sealed partial class App : Application
             setup.WorldCreated += options =>
             {
                 var simulation = OpenWorld(options, setup.InitialKeepGraphsUpdatingOnClose, setup.InitialNewSeedOnLoad, setup.InitialOldColors);
-                if (options.LoadSavePath is { } path && path == storage.FindLastExitSimulation())
-                    simulation.StartupRestoreFailed += error =>
-                        ReturnToSetupAfterRestoreFailure(simulation, $"Last saved world could not be resumed. {error}");
+                if (options.LoadSavePath is { } path)
+                    RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
+                        ? "Last saved world could not be resumed."
+                        : OpenFailure(path));
                 setMainWindow(simulation);
                 simulation.Show();
                 setup.Close();

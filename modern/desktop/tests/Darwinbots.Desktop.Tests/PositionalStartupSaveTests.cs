@@ -1,5 +1,7 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 using Darwinbots.Desktop.ViewModels;
@@ -152,9 +154,91 @@ public sealed class PositionalStartupSaveTests
         finally { profile.Delete(recursive: true); }
     }
 
-    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedColdOpenReturnsToSetupWithReasonAndCanRetry(bool positional)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-cold-save-retry-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            var setup = new WorldSetupOptions { Backend = "Cpu", Seed = 44, PopulationCapacity = 16 };
+            var lastStart = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(setup);
+            await storage.SaveLastStartAsync(lastStart);
+            using var engine = new NativeEngineClient(setup);
+            engine.ImportSpecies(new("Recoverable colony", "start stop", false, 0xff123456, 1, 1200, 0, false, 0));
+            engine.Tick(3);
+            var healthy = engine.Save();
+            await storage.SaveLastExitSimulationAsync(healthy);
+            var lastExit = Assert.IsType<string>(storage.FindLastExitSimulation());
+            var broken = healthy[..^1];
+            var rejectedPath = Path.Combine(profile.FullName, "Incompatible colony.db3s");
+            var acceptedPath = Path.Combine(profile.FullName, "Healthy colony.db3s");
+            await File.WriteAllBytesAsync(rejectedPath, broken);
+            await File.WriteAllBytesAsync(acceptedPath, healthy);
+
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                var windows = new List<Window>();
+                var initial = CreateStartupWindow(positional ? [rejectedPath] : [], storage, windows.Add);
+                windows.Add(initial);
+                try
+                {
+                    if (initial is SetupWindow first) Pick(first, rejectedPath);
+                    initial.Show();
+                    if (initial is SetupWindow firstSetup) Open(firstSetup);
+                    await WaitFor(() => windows[^1] is SetupWindow { IsVisible: true } ready
+                            && ready.FindControl<TextBlock>("SetupStatus")?.Text?.StartsWith("STARTUP LOAD FAILED", StringComparison.Ordinal) == true
+                        || windows[^1] is MainWindow { DataContext: MainWindowViewModel model }
+                            && model.Status.StartsWith("ENGINE ERROR", StringComparison.Ordinal));
+                    var restored = Assert.IsType<SetupWindow>(windows[^1]);
+                    var message = restored.FindControl<TextBlock>("SetupStatus")!.Text;
+                    Assert.Contains("Incompatible colony.db3s", message);
+                    Assert.Contains("payload length does not match header", message);
+                    Assert.DoesNotContain(windows.OfType<MainWindow>(), window => window.IsVisible);
+                    Assert.Equal(broken, await File.ReadAllBytesAsync(rejectedPath));
+                    Assert.Equal(healthy, await File.ReadAllBytesAsync(lastExit));
+                    Assert.Equal(lastStart, await File.ReadAllBytesAsync(storage.FindLastStart()!));
+
+                    Pick(restored, acceptedPath);
+                    Open(restored);
+                    await WaitFor(() => windows[^1] is MainWindow { DataContext: MainWindowViewModel { Status: "LOADED" } });
+                    var reopened = Assert.IsType<MainWindowViewModel>(Assert.IsType<MainWindow>(windows[^1]).DataContext);
+                    Assert.Equal(engine.Snapshot().NativeCycle, reopened.NativeCycle);
+                    Assert.Equal(1, reopened.Population);
+                    Assert.Equal(healthy, await File.ReadAllBytesAsync(acceptedPath));
+                }
+                finally
+                {
+                    foreach (var window in windows.Where(value => value.IsVisible).ToArray())
+                    {
+                        if (window is MainWindow runtime) await LastExitResumeRenderedTests.CloseRuntimeAsync(runtime);
+                        else window.Close();
+                    }
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
+
+        static void Open(SetupWindow window) => window.FindControl<MenuItem>("OpenSaveMenuItem")!
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+        static void Pick(SetupWindow window, string path)
+        {
+            var file = StorageProxy.Create<IStorageFile>((method, _) => method.Name == "get_Path"
+                ? new Uri(path)
+                : throw new NotSupportedException(method.Name));
+            var picker = StorageProxy.Create<IStorageProvider>((method, _) => method.Name == nameof(IStorageProvider.OpenFilePickerAsync)
+                ? Task.FromResult<IReadOnlyList<IStorageFile>>([file])
+                : throw new NotSupportedException(method.Name));
+            typeof(TopLevel).GetField("_storageProvider", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, picker);
+        }
+    }
+
+    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window>? changed = null) =>
         Assert.IsAssignableFrom<Window>(typeof(App).GetMethod("CreateStartupWindow", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [arguments, storage, (Action<Window>)(_ => { })]));
+            .Invoke(null, [arguments, storage, changed ?? (_ => { })]));
 
     private static async Task WaitFor(Func<bool> condition)
     {
