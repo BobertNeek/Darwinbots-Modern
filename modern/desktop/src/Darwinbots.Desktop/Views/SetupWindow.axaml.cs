@@ -40,6 +40,9 @@ public sealed partial class SetupWindow : Window
     private int? _nativeFieldSize;
     private IReadOnlyList<string>? _legacySettingsFields;
     private bool _allowEmptyStartupRoster;
+    private enum SetupCulture { Starter, Evolution, Zerobots, MixedZerobots }
+    private readonly Dictionary<SetupCulture, SetupSpeciesRow[]> _cultureRosters = [];
+    private SetupCulture _rosterCulture;
     private long _worldIntentRevision;
     private const string ZerobotDna = "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     private const string FeederDna = "cond\r\nstart\r\n-2 .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
@@ -257,13 +260,43 @@ public sealed partial class SetupWindow : Window
     private void Mode_Checked(object? sender, RoutedEventArgs e)
     {
         if (!_controlsReady) return;
-        if (ReferenceEquals(sender, EvolutionMode) && DesktopControlRules.IsMaximumSpeed(Speed.SelectedIndex))
+        var culture = CurrentCulture();
+        if (culture == _rosterCulture) return;
+
+        // A culture card changes the recipe, not whether the current Setup
+        // draft is discarded. Each card keeps its own edited rows in this window.
+        _cultureRosters[_rosterCulture] = Species.ToArray();
+        if (culture == SetupCulture.Evolution && DesktopControlRules.IsMaximumSpeed(Speed.SelectedIndex))
             Speed.LoadTicks(1);
-        LoadMode(CurrentMode());
+
+        if (_cultureRosters.TryGetValue(culture, out var roster))
+        {
+            _rosterCulture = culture;
+            UpdateSustenanceAvailability(CurrentMode());
+            Species.Clear();
+            foreach (var row in roster) Species.Add(row);
+            SetupStatus.Text = "Restored this culture’s founder roster.";
+        }
+        else
+        {
+            LoadMode(CurrentMode());
+            if (string.IsNullOrEmpty(SetupStatus.Text))
+                SetupStatus.Text = "The previous roster is kept if you return to its culture.";
+        }
     }
+
+    private SetupCulture CurrentCulture() => EvolutionMode.IsChecked == true
+        ? SetupCulture.Evolution
+        : CurrentMode() switch
+        {
+            StartingMode.Zerobots => SetupCulture.Zerobots,
+            StartingMode.ZerobotsAndVegetables => SetupCulture.MixedZerobots,
+            _ => SetupCulture.Starter,
+        };
 
     private void LoadMode(StartingMode mode)
     {
+        _rosterCulture = CurrentCulture();
         UpdateSustenanceAvailability(mode);
         Species.Clear();
         try
@@ -702,6 +735,7 @@ public sealed partial class SetupWindow : Window
 
     private void ApplySetupOptions(WorldSetupOptions setup)
     {
+        _cultureRosters.Clear();
         _controlsReady = false;
         Backend.SelectedIndex = setup.Backend.ToUpperInvariant() switch
         {
@@ -733,6 +767,7 @@ public sealed partial class SetupWindow : Window
         StarterMode.IsChecked = setup.StartingMode == StartingMode.StarterBotsAndVegetables;
         ZerobotMode.IsChecked = setup.StartingMode == StartingMode.Zerobots;
         ZerobotVegetableMode.IsChecked = setup.StartingMode == StartingMode.ZerobotsAndVegetables;
+        _rosterCulture = CurrentCulture();
         if (setup.Species.Count == 0 && setup.LegacySettingsFields is null && !_allowEmptyStartupRoster)
             LoadMode(setup.StartingMode);
         else
@@ -753,6 +788,7 @@ public sealed partial class SetupWindow : Window
         ++_worldIntentRevision;
         _allowEmptyStartupRoster = false;
         UsesExternalSetup = false;
+        _cultureRosters.Clear();
         _environment = EnvironmentUpdate.Default with
         {
             Vegetation = Db2VegetationOptions.Default with { StartChloroplasts = _environment.Vegetation.StartChloroplasts },
@@ -775,7 +811,7 @@ public sealed partial class SetupWindow : Window
         OrdinaryRestartToggle.IsChecked = false;
         _legacySettingsFields = null;
         StarterMode.IsChecked = true;
-        Mode_Checked(StarterMode, e);
+        LoadMode(CurrentMode());
         _workflow.Reset(ReadSetupOptions(DefaultWorldSeed, new WorldSetupOptions()));
         _liveStartingChloroplastsConfigured = _startingChloroplastsConfigured;
         SetupStatus.Text = "New world defaults restored.";
