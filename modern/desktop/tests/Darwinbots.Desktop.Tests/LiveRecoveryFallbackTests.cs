@@ -12,8 +12,11 @@ public sealed class LiveRecoveryFallbackTests
 {
     private const BindingFlags WindowMembers = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    [Fact]
-    public async Task SafemodeRejectsARememberedTruncatedCheckpointInsteadOfRetryingItForever()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RecoverLastGoodNativeWorldOrLeaveTheLiveWorldUntouched(bool damageLatest, bool damagePrevious)
     {
         var profile = Directory.CreateTempSubdirectory("darwinbots-live-recovery-fallback-");
         try
@@ -46,16 +49,32 @@ public sealed class LiveRecoveryFallbackTests
                     Assert.Equal(selected, diagnostic.RecoveryArtifactPath);
 
                     var contents = await File.ReadAllBytesAsync(selected);
-                    await File.WriteAllBytesAsync(selected, contents[..^1]);
-                    Assert.Equal(intact, storage.FindLatestAutosave());
+                    if (damageLatest) await File.WriteAllBytesAsync(selected, contents[..^1]);
+                    if (damagePrevious)
+                    {
+                        var previous = await File.ReadAllBytesAsync(intact);
+                        await File.WriteAllBytesAsync(intact, previous[..^1]);
+                    }
+                    var expected = !damageLatest ? selected : damagePrevious ? null : intact;
+                    Assert.Equal(expected, storage.FindLatestAutosave());
+                    Assert.Null(storage.FindLastStart()); // no JSON recipe in this disposable native-save fixture
 
                     var commands = Field<LegacyCommandRouter>(window, "_legacyCommands");
                     var result = await commands.ExecuteAsync(LegacyCommandId.RecordingRecoverLatestAutosave);
-                    Assert.Equal($"RECOVERED · {Path.GetFileName(intact)}", result.Status);
-                    Assert.Equal(3ul, session.LatestSnapshot.Tick);
+                    if (expected is null)
+                    {
+                        Assert.False(commands.GetState(LegacyCommandId.RecordingRecoverLatestAutosave).Enabled);
+                        Assert.Equal("No autosave recovery artifact is available.", result.Status);
+                    }
+                    else
+                    {
+                        Assert.True(commands.GetState(LegacyCommandId.RecordingRecoverLatestAutosave).Enabled);
+                        Assert.Equal($"RECOVERED · {Path.GetFileName(expected)}", result.Status);
+                    }
+                    Assert.Equal(damageLatest && !damagePrevious ? 3ul : 7ul, session.LatestSnapshot.Tick);
                     Assert.Equal(1, session.LatestSnapshot.Population);
                     Assert.False(window.FindControl<Control>("RecoveryPanel")!.IsVisible);
-                    Assert.Equal(contents[..^1], await File.ReadAllBytesAsync(selected));
+                    Assert.Equal(damageLatest ? contents[..^1] : contents, await File.ReadAllBytesAsync(selected));
                 }
                 finally
                 {
