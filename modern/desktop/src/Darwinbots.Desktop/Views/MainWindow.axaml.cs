@@ -114,6 +114,7 @@ public sealed partial class MainWindow : Window
     private int _worldLoadGeneration;
     private bool _showingNativeRobotMutationRates;
     private bool _simulationFileCommandInFlight;
+    private bool _resumeAfterSimulationFileCommand;
     private readonly HashSet<RobotConsoleWindow> _nativeConsoleObservers = [];
     private bool _recordNativeConsolePlay;
     private readonly SemaphoreSlim _advanceGate = new(1, 1);
@@ -1088,6 +1089,7 @@ public sealed partial class MainWindow : Window
 
     private LegacyCommandResult PauseSimulation()
     {
+        _resumeAfterSimulationFileCommand = false;
         _recordNativeConsolePlay = false;
         _runTimer.Stop();
         return LegacyCommandResult.Success("PAUSED");
@@ -1357,7 +1359,7 @@ public sealed partial class MainWindow : Window
             return LegacyCommandResult.Failure("SIMULATION FILE COMMAND UNAVAILABLE");
 
         _simulationFileCommandInFlight = true;
-        var resume = _runTimer.IsEnabled;
+        _resumeAfterSimulationFileCommand = _runTimer.IsEnabled;
         var loadGeneration = _worldLoadGeneration;
         _runTimer.Stop();
         try
@@ -1371,6 +1373,8 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            var resume = _resumeAfterSimulationFileCommand;
+            _resumeAfterSimulationFileCommand = false;
             _simulationFileCommandInFlight = false;
             if (resume && loadGeneration == _worldLoadGeneration && OwnsSimulationFileCommand(session))
                 _runTimer.Start();
