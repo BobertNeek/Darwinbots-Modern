@@ -186,7 +186,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [SimulationFileType()],
         });
         if (file is null) return false;
-        await WriteSelectedSimulationAsync(file, save);
+        await WriteSelectedSimulationAsync(file, save, SimulationSaveFormat.Modern);
         return true;
     }
 
@@ -200,7 +200,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [LegacySimulationFileType()],
         });
         if (file is null) return false;
-        await WriteSelectedSimulationAsync(file, save);
+        await WriteSelectedSimulationAsync(file, save, SimulationSaveFormat.Legacy);
         return true;
     }
 
@@ -242,16 +242,16 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             _ => throw new InvalidDataException("Use .sim or .db3s for the simulation file."),
         };
         var save = await createSave(format);
-        await WriteSelectedSimulationAsync(file, save);
+        await WriteSelectedSimulationAsync(file, save, format);
         return format;
     }
 
-    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save)
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
     {
         RequireWorldBytes(save);
         if (file.TryGetLocalPath() is { } path)
         {
-            await ReplaceLocalSimulationAsync(path, save);
+            await ReplaceLocalSimulationAsync(path, save, format);
             return;
         }
 
@@ -261,7 +261,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         await stream.WriteAsync(save);
     }
 
-    private static async Task ReplaceLocalSimulationAsync(string path, ReadOnlyMemory<byte> save)
+    private static async Task ReplaceLocalSimulationAsync(string path, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
     {
         var existing = File.Exists(path);
         if (existing && (File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
@@ -297,7 +297,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             {
                 // The Windows replacement owns this complete stage, including error recovery.
                 staged = false;
-                WindowsSelectedSaveReplacement.Replace(temporary, path);
+                WindowsSelectedSaveReplacement.Replace(temporary, path, format);
             }
             else if (existing) File.Replace(temporary, path, null);
             else File.Move(temporary, path);

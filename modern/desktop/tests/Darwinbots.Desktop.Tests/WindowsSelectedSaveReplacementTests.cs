@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 using Xunit;
 
@@ -56,13 +57,21 @@ public sealed class WindowsSelectedSaveReplacementTests
                     File.Move(restore, target, overwrite: false);
                 }));
 
-            Assert.Contains(Assert.IsType<string>(backupPath), error.Message);
+            Assert.NotNull(backupPath);
+            if (originalUnexpectedlyMissing) Assert.DoesNotContain(backupPath, error.Message);
+            else Assert.Contains(backupPath, error.Message);
             Assert.Contains(stage, error.Message);
             Assert.Equal(replacement, File.ReadAllBytes(stage));
             if (relocateOriginal) Assert.Equal(original, File.ReadAllBytes(backupPath!));
             else Assert.False(File.Exists(backupPath));
 
-            if (originalUnexpectedlyMissing) Assert.False(File.Exists(destination));
+            if (originalUnexpectedlyMissing)
+            {
+                Assert.False(File.Exists(destination));
+                Assert.Contains("Copy the staged save to a new filename ending in .db3s", error.Message);
+                Assert.Contains("open the copy with F2", error.Message);
+                Assert.Contains("Do not overwrite the original filename", error.Message);
+            }
             else Assert.Equal(destinationOccupied || publishRace ? unrelated : original, File.ReadAllBytes(destination));
             Assert.Equal(relocateOriginal && !destinationOccupied ? 1 : 0, publishAttempts);
             if (publishRace)
@@ -75,6 +84,49 @@ public sealed class WindowsSelectedSaveReplacementTests
                 Assert.False(File.Exists(copiedPath));
                 Assert.Contains("Restored the previous save", error.Message);
             }
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(SimulationSaveFormat.Modern, ".sim", ".db3s")]
+    [InlineData(SimulationSaveFormat.Legacy, ".db3s", ".sim")]
+    public void AStageOnlySaveCanBeRecoveredUsingItsActualFormat(
+        SimulationSaveFormat format, string misleadingExtension, string recoveryExtension)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-windows-stage-recovery-");
+        try
+        {
+            var target = Path.Combine(profile.FullName, "colony" + misleadingExtension);
+            var stage = target + ".tmp";
+            var setup = new WorldSetupOptions { Backend = "Cpu", Seed = 55, PopulationCapacity = 16 };
+            using var engine = new NativeEngineClient(setup);
+            engine.ImportSpecies(new("Recoverable colony", "start stop", false, 0xff123456, 1, 1000, 0, false, 0));
+            engine.Tick(7);
+            var expected = engine.Snapshot();
+            var bytes = format == SimulationSaveFormat.Legacy ? engine.SaveLegacy() : engine.Save();
+            File.WriteAllBytes(target, [1]);
+            File.WriteAllBytes(stage, bytes);
+
+            var error = Assert.Throws<IOException>(() => Invoke(stage, target, (_, destination, _) =>
+            {
+                File.Delete(destination);
+                throw new IOException("Injected failure with no reachable previous save.");
+            }, format: format));
+
+            Assert.Contains(stage, error.Message);
+            Assert.Contains($"new filename ending in {recoveryExtension}", error.Message);
+            Assert.DoesNotContain($"new filename ending in {misleadingExtension}", error.Message);
+            Assert.Contains("Do not overwrite the original filename", error.Message);
+            Assert.Equal(stage, Assert.Single(profile.GetFiles()).FullName);
+            var copy = Path.Combine(profile.FullName, "recovered" + recoveryExtension);
+            File.Copy(stage, copy, overwrite: false);
+            using var reopened = new NativeEngineClient(setup);
+            reopened.Load(File.ReadAllBytes(copy));
+            Assert.Equal(expected.NativeCycle, reopened.Snapshot().NativeCycle);
+            Assert.Equal(expected.Population, reopened.Snapshot().Population);
+            Assert.Equal(bytes, File.ReadAllBytes(stage));
+            Assert.False(File.Exists(target));
         }
         finally { profile.Delete(recursive: true); }
     }
@@ -98,7 +150,7 @@ public sealed class WindowsSelectedSaveReplacementTests
                 backupPath = backup;
                 File.Replace(source, destination, backup);
                 Assert.Equal(original, File.ReadAllBytes(backup));
-            });
+            }, format: SimulationSaveFormat.Legacy);
 
             Assert.NotNull(backupPath);
             Assert.False(File.Exists(backupPath));
@@ -110,12 +162,13 @@ public sealed class WindowsSelectedSaveReplacementTests
     }
 
     private static void Invoke(string stage, string destination,
-        Action<string, string, string> replace, Action<string, string>? publish = null)
+        Action<string, string, string> replace, Action<string, string>? publish = null,
+        SimulationSaveFormat format = SimulationSaveFormat.Modern)
     {
         var type = typeof(AvaloniaDesktopStorageService).Assembly.GetType(
             "Darwinbots.Desktop.Services.WindowsSelectedSaveReplacement", throwOnError: true)!;
         var method = type.GetMethod("Replace", BindingFlags.Static | BindingFlags.NonPublic)!;
-        try { method.Invoke(null, [stage, destination, replace, publish]); }
+        try { method.Invoke(null, [stage, destination, format, replace, publish]); }
         catch (TargetInvocationException error) when (error.InnerException is { } inner)
         {
             ExceptionDispatchInfo.Capture(inner).Throw();
