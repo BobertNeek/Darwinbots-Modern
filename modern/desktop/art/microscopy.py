@@ -99,7 +99,7 @@ def suspended_grains(rng, zones):
     return value
 
 
-def optical_material(kind, spent=False):
+def optical_material(kind, spent=False, overview=False):
     a,b=contour(kind)
     field=Image.new('L',(N,N))
     ImageDraw.Draw(field).polygon(list(zip((a+1)*N/2,(b+1)*N/2)),fill=255)
@@ -219,6 +219,14 @@ def optical_material(kind, spent=False):
             hy=start-.74*u+.063*np.sin(u*10)+offset*np.sin(u*np.pi)
             xy=list(zip((hx+1)*N/2,(hy+1)*N/2))
             ImageDraw.Draw(outer).line(xy,fill=(190,231,221,171),width=2)
+    if overview:
+        # Below 36 device pixels, bright lines on both cells merge at crossings.
+        # Bake a pigment-neutral separator into the existing tile, beneath the
+        # untouched relief. This is not an extra world draw pass or widened stroke.
+        lip=Image.new('RGBA',(N,N),(19,34,40))
+        opacity=.63*np.clip((.081-np.abs(depth))/.045+.5,0,1)
+        lip.putalpha(Image.fromarray(np.uint8(255*opacity)))
+        outer=Image.alpha_composite(lip,outer)
     d='M'+' L'.join(f'{u:.3f},{v:.3f}' for u,v in zip(a,b))+' Z'
     return d,Image.alpha_composite(outer,body),field
 
@@ -252,7 +260,10 @@ if __name__=='__main__':
         strip=Image.new('RGBA',(pixels*count,pixels*2))
         for row in range(2):
             for i in range(count):
-                source=atlas.crop((i*N,row*N,(i+1)*N,(row+1)*N))
+                if name=='overview' and row==0 and i!=4:
+                    source=optical_material(i,overview=True)[1]
+                else:
+                    source=atlas.crop((i*N,row*N,(i+1)*N,(row+1)*N))
                 tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
                 if name=='overview':
                     tile.putalpha(tile.getchannel('A').point(lambda a: round(a*.84)))

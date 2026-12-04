@@ -16,6 +16,9 @@ internal static class MicroscopePlate
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
     private static readonly Rect SurfaceTile = new(-1.08, -1.08, 2.16, 2.16);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
+    // The soft overlap lip is baked into the overview material. Keep the thin
+    // geometry stroke for uncached colours as well as the hot sprite path.
+    private static readonly Pen OverviewLip = new(new SolidColorBrush(Color.FromArgb(139, 19, 34, 40)), 0.035);
     private static readonly IBrush CollapsedCenter = new SolidColorBrush(Color.FromArgb(200,29,42,48));
     private static readonly Geometry[] Outlines = ReadOutlines();
     private static readonly Bitmap Overview = ReadRelief("relief-overview.png");
@@ -54,7 +57,8 @@ internal static class MicroscopePlate
 
     private static void DrawLayers(DrawingContext context, int form, IBrush pigment, Bitmap atlas, bool spent)
     {
-        context.DrawGeometry(pigment, Membrane, Outlines[form]);
+        var rim = !spent && form != Virus && atlas == Overview ? OverviewLip : Membrane;
+        context.DrawGeometry(pigment, rim, Outlines[form]);
         var tile = atlas.Size.Width / TileCount;
         context.DrawImage(atlas, new Rect(form * tile, spent ? tile : 0, tile, tile), UnitTile);
     }
