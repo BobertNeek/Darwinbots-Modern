@@ -131,8 +131,8 @@ public sealed class LiveArchiveIdentityTests
                 File.WriteAllBytes(path, native.Save());
                 return path;
             }
-            var amber = Save("First-amber-control.db3s", 1);
-            var cobalt = Save("Second-cobalt-challenger.db3s", 2);
+            var amber = Save("Archive-provenance-matched-native-world-compact-and-expanded-clipped-with-AMBER-CONTROL.db3s", 1);
+            var cobalt = Save("Archive-provenance-matched-native-world-compact-and-expanded-clipped-with-COBALT-CHALLENGER.db3s", 2);
             var unnamed = Save("Opaque-provider.db3s", 3);
             var bad = Path.Combine(profile.FullName, "neither-a-world-nor-a-title.db3s");
             File.WriteAllBytes(bad, File.ReadAllBytes(cobalt)[..15]);
@@ -182,11 +182,43 @@ public sealed class LiveArchiveIdentityTests
                     Assert.DoesNotContain(profile.FullName,window.Title);
                     Assert.DoesNotContain(profile.FullName,label.Text);
                 }
+                void VisibleFrame(string value,bool failure=false)
+                {
+                    window.UpdateLayout();
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Named(value);
+                    var status=Assert.IsType<TextBlock>(window.FindControl<TextBlock>("WorldStatusMessage"));
+                    Assert.True(status.IsEffectivelyVisible && label.IsEffectivelyVisible);
+                    Assert.InRange(label.Bounds.Width,100,window.Width);
+                    Assert.InRange(label.TranslatePoint(new Point(0,0),window)!.Value.Y,0,window.Height-label.Bounds.Height);
+                    Assert.Equal(Avalonia.Media.TextTrimming.LeadingCharacterEllipsis,label.TextTrimming);
+                    Assert.Equal(AutomationLiveSetting.Polite,AutomationProperties.GetLiveSetting(status));
+                    if(failure)
+                    {
+                        Assert.Contains("failed",status.Text!,StringComparison.OrdinalIgnoreCase);
+                        Assert.Equal(status.Text,AutomationProperties.GetHelpText(status));
+                    }
+                }
+                void ToggleLab()
+                {
+                    var toggle=Assert.IsType<Avalonia.Controls.Primitives.ToggleButton>(window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LabDetailsToggle"));
+                    window.UpdateLayout();
+                    Assert.True(toggle.IsEffectivelyVisible);
+                    var pt=toggle.TranslatePoint(new Point(toggle.Bounds.Width/2,toggle.Bounds.Height/2),window)!.Value;
+                    var hit=Assert.IsAssignableFrom<Visual>(window.InputHitTest(pt));
+                    Assert.True(hit==toggle || toggle.IsVisualAncestorOf(hit));
+                    window.MouseDown(pt,MouseButton.Left,RawInputModifiers.None);
+                    window.MouseUp(pt,MouseButton.Left,RawInputModifiers.None);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
                 try
                 {
-                    await Observe(window.Show,1);Named(amber);
-                    await Observe(Open,2);Named(cobalt);
-                    selected=bad;await Observe(Open,2,true);Named(cobalt);
+                    await Observe(window.Show,1);VisibleFrame(amber);
+                    ToggleLab(); VisibleFrame(amber); ToggleLab(); VisibleFrame(amber);
+                    window.Width=1280;VisibleFrame(amber);window.Width=720;VisibleFrame(amber);
+                    await Observe(Open,2);VisibleFrame(cobalt);
+                    selected=bad;await Observe(Open,2,true);VisibleFrame(cobalt,true);ToggleLab();VisibleFrame(cobalt,true);ToggleLab();VisibleFrame(cobalt,true);
                     selected=unnamed;await Observe(Open,3);
                     Assert.Equal("File name unavailable",label.Text);Assert.Equal("Darwinbots Modern",window.Title);
                     selected=bad;await Observe(Open,3,true);
