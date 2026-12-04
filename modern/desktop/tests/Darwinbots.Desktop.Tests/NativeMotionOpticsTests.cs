@@ -120,6 +120,7 @@ public sealed class NativeMotionOpticsTests
                 var correct=scored.Count(p=>p.Truth==p.Guessed);
                 Assert.True(correct>=scored.Length*0.90,$"Only {correct}/{scored.Length} real moving silhouettes match their tint-independent family.");
                 Assert.Equal(1d,view.Zoom);
+                CaptureMeasuredVelocityCue(view, bitmap, samples[2], output);
                 if(output is not null) File.WriteAllText(Path.Combine(output,"native-motion.json"),JsonSerializer.Serialize(new
                 {
                     seed=723,view.Zoom,nativeChanged,correct,total=scored.Length,distances,motionFrames,
@@ -129,4 +130,67 @@ public sealed class NativeMotionOpticsTests
             finally {window.Close();}
         },CancellationToken.None);
     }
+    private static void CaptureMeasuredVelocityCue(WorldViewport view, RenderTargetBitmap image,
+        EngineSnapshot snapshot, string? output)
+    {
+        // At a real turn, continued motion and cell heading diverge. The marker
+        // must follow measured velocity rather than falsely copy cell facing.
+        var candidates = snapshot.RenderInstances.Select(body =>
+        {
+            var actual=snapshot.Organisms.Single(bot=>bot.Slot==body.Slot&&bot.Generation==body.Generation);
+            var v=new Vector(actual.Velocity[0]*Width/snapshot.WorldSize[0],actual.Velocity[1]*Height/snapshot.WorldSize[1]);
+            var theta=Math.Atan2(v.Y,v.X)+body.Aim/200.0;
+            return (body,actual,v,yawGap:Math.Abs(Math.Atan2(Math.Sin(theta),Math.Cos(theta))));
+        });
+        var focus=candidates.Where(actor=>actor.v.Length>=2).MaxBy(actor=>actor.yawGap);
+        Assert.True(focus.yawGap>.3);
+        view.SetSnapshot(snapshot);
+        view.SelectKey(new OrganismKey(focus.body.Slot,focus.body.Generation));
+        var radius=focus.body.Radius*Width/snapshot.WorldSize[0];
+        var center=new Point(focus.body.Position[0]*Width/snapshot.WorldSize[0],focus.body.Position[1]*Height/snapshot.WorldSize[1]);
+        var distance=Math.Min(12*focus.v.Length,Math.Max(16,radius+8)+10);
+        var tip=center+focus.v*(distance/focus.v.Length);
+
+        byte[] Capture(bool show,string name)
+        {
+            view.ShowMovementVectors=show;
+            image.Render(view);
+            if(output is not null)
+            {
+                using var file=File.Create(Path.Combine(output,name+".png"));
+                image.Save(file,new PngBitmapEncoderOptions());
+            }
+            using var rgba=new WriteableBitmap(image.PixelSize,image.Dpi,PixelFormat.Rgba8888,AlphaFormat.Unpremul);
+            using var pixels=rgba.Lock();
+            image.CopyPixels(pixels);
+            var bytes=new byte[pixels.RowBytes*image.PixelSize.Height];
+            Assert.Equal(Width*4,pixels.RowBytes);
+            Marshal.Copy(pixels.Address,bytes,0,bytes.Length);
+            return bytes;
+        }
+
+        var moving=Capture(true,"native-velocity-on");
+        var quiet=Capture(false,"native-velocity-off");
+        var idle=Assert.Single(snapshot.Organisms,bot=>bot.Vegetable);
+        Assert.Equal(0f,idle.Velocity[0]); Assert.Equal(0f,idle.Velocity[1]);
+        view.SelectKey(new OrganismKey(idle.Slot,idle.Generation));
+        var idleOn=Capture(true,"native-idle-on");
+        var idleOff=Capture(false,"native-idle-off");
+        Assert.True(idleOn.AsSpan().SequenceEqual(idleOff));
+
+        int illuminated=0;
+        for(int y=(int)tip.Y-7;y<=(int)tip.Y+7;y++)
+        for(int x=(int)tip.X-7;x<=(int)tip.X+7;x++)
+        {
+            int index=(y*Width+x)*4;
+            if(moving[index] >= 126 && moving[index+1] >= 155
+                && !moving.AsSpan(index,3).SequenceEqual(quiet.AsSpan(index,3))) illuminated++;
+        }
+        if(output is not null) File.WriteAllText(Path.Combine(output,"native-velocity.json"),JsonSerializer.Serialize(new
+        {
+            snapshot.NativeCycle,focus.body.Slot,center,tip,vx=focus.v.X,vy=focus.v.Y,focus.yawGap,illuminated,
+        },new JsonSerializerOptions{WriteIndented=true}));
+        Assert.True(illuminated>=5,"The real moving cell has no legible velocity tip where the measured drift predicts one.");
+    }
+
 }

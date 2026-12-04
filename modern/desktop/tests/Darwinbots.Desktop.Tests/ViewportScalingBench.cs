@@ -21,9 +21,15 @@ public sealed class ViewportScalingBench
     {
         if (Environment.GetEnvironmentVariable("DARWINBOTS_VIEWPORT_BENCH_DIR") is not { } output) return;
         Directory.CreateDirectory(output);
+        float[]? focusVelocity = null;
+        if (Environment.GetEnvironmentVariable("DARWINBOTS_SCALE_FOCUS_VELOCITY") is { } velocity)
+        {
+            focusVelocity = velocity.Split(',').Select(term => float.Parse(term,System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            Assert.Equal(2,focusVelocity.Length);
+        }
         await DesktopTestApplication.Session.Dispatch(() =>
         {
-            var viewport = new WorldViewport { ToroidalWorld=false, ShowSelectedVision=false, ShowMovementVectors=false };
+            var viewport = new WorldViewport { ToroidalWorld=false, ShowSelectedVision=false, ShowMovementVectors=focusVelocity is not null };
             var window = new Window { Content=viewport, Width=Width, Height=Height };
             window.Show();
             try
@@ -34,7 +40,7 @@ public sealed class ViewportScalingBench
                     from count in new[] {300,1000,2000} from dense in new[] {false,true} select (count,dense))
                 {
                     // Stable imported-like render payloads, not an evolving performance workload.
-                    var snapshot = Culture(count,dense);
+                    var snapshot = Culture(count,dense,focusVelocity);
                     viewport.SetSnapshot(snapshot);
                     viewport.SelectKey(new(0,1));
                     var layout = dense ? "dense" : "normal";
@@ -67,6 +73,7 @@ public sealed class ViewportScalingBench
                 File.WriteAllText(Path.Combine(output,"viewport-scaling.json"),JsonSerializer.Serialize(new
                 {
                     width=Width,height=Height,samples=Samples,warmup=Warmup,
+                    focusVelocity,
                     stage="Avalonia RenderTargetBitmap synchronous software Skia; not native GPU frame time or engine tick",
                     report,
                 },new JsonSerializerOptions {WriteIndented=true}));
@@ -76,7 +83,7 @@ public sealed class ViewportScalingBench
         },CancellationToken.None);
     }
 
-    private static EngineSnapshot Culture(int count, bool dense)
+    private static EngineSnapshot Culture(int count, bool dense,float[]? focusVelocity)
     {
         var random = new Random(842);
         var bots = new OrganismSnapshot[count];
@@ -102,7 +109,7 @@ public sealed class ViewportScalingBench
             if (index==0) {x=Width/2; y=Height/2;}
             float[] position = [x,y];
             var radius = random.Next(3,14);
-            bots[index] = new((uint)index,1,position,[0,0],600 + index % 460,554,Species:species,Vegetable:vegetable)
+            bots[index] = new((uint)index,1,position,index==0&&focusVelocity is not null?focusVelocity:[0,0],600 + index % 460,554,Species:species,Vegetable:vegetable)
                 { Radius=radius,UniqueId=(ulong)index+1 };
             instances[index] = new((uint)index,position,radius,Pigments[family])
                 { Generation=1,Aim=random.Next(0,1256),LineageId=species,Vegetable=vegetable,Skin=Skin };

@@ -43,6 +43,8 @@ public sealed class WorldViewport : Control
     private IReadOnlyList<OrganismSnapshot> _visibleOrganisms = [];
     private Dictionary<OrganismKey, OrganismSnapshot> _organismsByKey = [];
     private static readonly Pen DarkReticle = new(new SolidColorBrush(Color.FromArgb(68, 154, 199, 202)), 0.8);
+    private static readonly Pen VelocityTipShadow = new(new ImmutableSolidColorBrush(0xad10252f), 2.4);
+    private static readonly Pen VelocityTipInk = new(new ImmutableSolidColorBrush(0xe4bcebe8), 0.95);
     private static readonly Pen LightReticle = new(new SolidColorBrush(Color.FromArgb(58, 67, 103, 100)), 0.8);
     private static readonly Pen ColonySleeve = new(new SolidColorBrush(Color.FromArgb(95, 28, 65, 71)), 2.6);
     private static readonly Pen ColonyCore = new(new SolidColorBrush(Color.FromArgb(165, 160, 200, 169)), 0.85);
@@ -1228,6 +1230,25 @@ public sealed class WorldViewport : Control
             start.X + organism.Velocity[0] * scaleX * _zoom * 12,
             start.Y + organism.Velocity[1] * scaleY * _zoom * 12);
         context.DrawLine(pen, start, end);
+        if (!ForegroundSelection) return;
+
+        // An arrowhead marks the existing measured velocity in the direction of
+        // travel, not the cell's own heading. A short or stationary vector stays
+        // quiet. When the line extends far, keep the tip near the selected cell.
+        var flow = end - start;
+        var length = flow.Length;
+        var clearance = Math.Max(16, _focusBodyRadius + 8);
+        if (!double.IsFinite(length) || length < clearance) return;
+        var forward = flow / length;
+        var lateral = new Vector(-forward.Y, forward.X);
+        var tip = start + forward * Math.Min(length, clearance + 10);
+        var root = tip - forward * 4.9;
+        var left = root + lateral * 2.8;
+        var right = root - lateral * 2.8;
+        context.DrawLine(VelocityTipShadow, left, tip);
+        context.DrawLine(VelocityTipShadow, right, tip);
+        context.DrawLine(VelocityTipInk, left, tip);
+        context.DrawLine(VelocityTipInk, right, tip);
     }
 
     private void DrawResourceGauges(
