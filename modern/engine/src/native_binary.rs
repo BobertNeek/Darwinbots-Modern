@@ -3,6 +3,7 @@
 
 use crate::EngineError;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 const RECORD_END: [u8; 3] = [254; 3];
 const MIN_RECORD_BYTES: usize = 9_321;
@@ -398,6 +399,34 @@ pub struct NativeSimulationTail {
     fields: Vec<NativeField>,
 }
 
+/// Borrow only shot names and values for a single export. The canonical vector
+/// still owns the fields and determines output order, including duplicates.
+pub(crate) enum NativeShotTailEdits<'a> {
+    Indexed(HashMap<&'a str, &'a mut NativeValue>),
+    Linear(&'a mut [NativeField]),
+}
+
+impl NativeShotTailEdits<'_> {
+    fn target(&mut self, name: &str) -> Option<&mut NativeValue> {
+        match self {
+            Self::Indexed(fields) => fields.get_mut(name).map(|value| &mut **value),
+            Self::Linear(fields) => find_field_mut(fields, name),
+        }
+    }
+
+    pub(crate) fn value_mut(&mut self, name: &str) -> Result<&mut NativeValue, EngineError> {
+        self.target(name)
+            .ok_or_else(|| invalid(&format!("missing simulation field {name}")))
+    }
+
+    pub(crate) fn set_value(&mut self, name: &str, value: NativeValue) -> Result<(), EngineError> {
+        let target = self
+            .target(name)
+            .ok_or_else(|| invalid(&format!("missing editable field {name}")))?;
+        assign_field(target, name, value)
+    }
+}
+
 impl NativeSimulationTail {
     /// Build framing without borrowing options, paths or DNA from a user's save.
     /// Counts determine the species, shot, teleporter and obstacle groups.
@@ -470,6 +499,36 @@ impl NativeSimulationTail {
             .map(|field| &field.value)
             .ok_or_else(|| invalid(&format!("missing simulation field {name}")))
     }
+
+    pub(crate) fn value_mut(&mut self, name: &str) -> Result<&mut NativeValue, EngineError> {
+        find_field_mut(&mut self.fields, name)
+            .ok_or_else(|| invalid(&format!("missing simulation field {name}")))
+    }
+
+    pub(crate) fn shot_edits(&mut self) -> NativeShotTailEdits<'_> {
+        const MAX_INDEXED_FIELDS: usize = 1 << 20;
+        let count = self
+            .fields
+            .iter()
+            .filter(|field| field.name.starts_with("shot["))
+            .count();
+        let mut fields = HashMap::new();
+        // Keep temporary memory bounded and allow an exceptionally large tail
+        // to export even if a second data structure cannot be allocated.
+        if count > MAX_INDEXED_FIELDS || fields.try_reserve(count).is_err() {
+            return NativeShotTailEdits::Linear(&mut self.fields);
+        }
+        for field in &mut self.fields {
+            if field.name.starts_with("shot[") {
+                // Original lookup uses the first occurrence of a name.
+                fields
+                    .entry(field.name.as_str())
+                    .or_insert(&mut field.value);
+            }
+        }
+        NativeShotTailEdits::Indexed(fields)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, EngineError> {
         Self::read(bytes, None)
     }
@@ -696,16 +755,29 @@ fn replace_field(
     name: &str,
     value: NativeValue,
 ) -> Result<(), EngineError> {
-    let field = fields
+    let target = find_field_mut(fields, name)
+        .ok_or_else(|| invalid(&format!("missing editable field {name}")))?;
+    assign_field(target, name, value)
+}
+
+fn find_field_mut<'a>(fields: &'a mut [NativeField], name: &str) -> Option<&'a mut NativeValue> {
+    fields
         .iter_mut()
         .find(|field| field.name == name)
-        .ok_or_else(|| invalid(&format!("missing editable field {name}")))?;
-    if std::mem::discriminant(&field.value) != std::mem::discriminant(&value) {
+        .map(|field| &mut field.value)
+}
+
+fn assign_field(
+    target: &mut NativeValue,
+    name: &str,
+    value: NativeValue,
+) -> Result<(), EngineError> {
+    if std::mem::discriminant(target) != std::mem::discriminant(&value) {
         return Err(invalid(&format!(
             "edited field {name} has the wrong native type"
         )));
     }
-    field.value = value;
+    *target = value;
     Ok(())
 }
 
@@ -824,6 +896,59 @@ mod tests {
         let restored: NativeSimulationTail = serde_json::from_slice(&json).unwrap();
         assert_eq!(restored.encode().unwrap(), file.tail);
         assert!(NativeSimulationTail::decode(&file.tail[..file.tail.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn shot_edits_use_the_first_named_field_without_changing_order_or_errors() {
+        let mut tail = NativeSimulationTail::empty(0, 1, 0, 0).unwrap();
+        tail.fields.insert(
+            0,
+            NativeField {
+                name: "shot[0].x".to_owned(),
+                value: NativeValue::Single(123),
+            },
+        );
+        let mut legacy = tail.clone();
+        legacy
+            .set_value("shot[0].x", NativeValue::Single(456))
+            .unwrap();
+        let key = "shot[0].no_such_field";
+        let absent_read = legacy.value(key).unwrap_err().to_string();
+        let absent_edit = legacy
+            .set_value(key, NativeValue::Word(1))
+            .unwrap_err()
+            .to_string();
+        let wrong_type = legacy
+            .set_value("shot[0].x", NativeValue::Word(1))
+            .unwrap_err()
+            .to_string();
+
+        for (use_index, mut target) in [(true, tail.clone()), (false, tail)] {
+            let mut edits = if use_index {
+                target.shot_edits()
+            } else {
+                NativeShotTailEdits::Linear(&mut target.fields)
+            };
+            *edits.value_mut("shot[0].x").unwrap() = NativeValue::Single(456);
+            assert_eq!(edits.value_mut(key).unwrap_err().to_string(), absent_read);
+            assert_eq!(
+                edits
+                    .set_value(key, NativeValue::Word(1))
+                    .unwrap_err()
+                    .to_string(),
+                absent_edit
+            );
+            assert_eq!(
+                edits
+                    .set_value("shot[0].x", NativeValue::Word(1))
+                    .unwrap_err()
+                    .to_string(),
+                wrong_type
+            );
+            drop(edits);
+            assert_eq!(target, legacy);
+            assert!(target.encode().is_err()); // malformed ordering is not normalized
+        }
     }
 
     #[test]
