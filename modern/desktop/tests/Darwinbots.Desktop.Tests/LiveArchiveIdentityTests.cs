@@ -155,7 +155,11 @@ public sealed class LiveArchiveIdentityTests
                 {
                     action();
                     var deadline = DateTime.UtcNow.AddSeconds(10);
-                    while (model.Population != count || !(rejected ? model.Status.Contains("failed", StringComparison.OrdinalIgnoreCase) : model.Status=="LOADED"))
+                    // The previous successful command can also have said LOADED.
+                    // The native population is published earlier than graph/selection
+                    // rehydration; don't mistake that intermediate frame for command completion.
+                    var loadInFlight = typeof(MainWindow).GetField("_loadingSimulation", flags)!;
+                    while ((bool)loadInFlight.GetValue(window)! || model.Population != count || !(rejected ? model.Status.Contains("failed", StringComparison.OrdinalIgnoreCase) : model.Status=="LOADED"))
                     {
                         Assert.True(DateTime.UtcNow < deadline, $"Timed out: {model.Status} ({model.Population} organisms).");
                         await Task.Delay(10);
