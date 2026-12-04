@@ -258,6 +258,75 @@ public sealed class CompactSetupRenderedTests
     }
 
     [Theory]
+    [InlineData("0")]
+    [InlineData("18446744073709551615")]
+    public async Task RosterOnlyApplyKeepsTheExactHiddenWorldSeed(string digits)
+    {
+        var inherited = ulong.Parse(digits, System.Globalization.CultureInfo.InvariantCulture);
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var original = new WorldSetupOptions { Seed = inherited, Species = [
+                new("Reference", "start\nstop", false, 0xff116677, 12, 1000, 0, false, 0)] };
+            var window = new SetupWindow(new AuditStorageService(), speciesEditor: original)
+                { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+            try
+            {
+                window.Show();
+                Assert.False(Named<Border>(window, "WorldSettingsPanel").IsVisible);
+                var count = Assert.Single(window.GetVisualDescendants().OfType<SettingSlider>(),
+                    c => AutomationProperties.GetName(c) == "Initial count");
+                FocusWithTabs(window, count);
+                Press(window, Key.Right, PhysicalKey.ArrowRight);
+                Click(window, Named<Button>(window, "SpeciesApplyButton"));
+                Assert.False(window.IsVisible);
+                Assert.False(window.StartNewRequested);
+                Assert.NotNull(window.EditedOptions);
+                Assert.Equal(inherited, window.EditedOptions!.Seed);
+                Assert.Equal(13, Assert.Single(window.EditedOptions.Species).InitialCount);
+                Assert.Equal(12, Assert.Single(original.Species).InitialCount);
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HiddenInvalidWorldSeedReturnsToItsFieldThenTheCorrectedZeroLaunches()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var window = OpenSetup(new SettingsWorkflowStorage(), 720, 520);
+            try
+            {
+                var world = Named<RadioButton>(window, "CompactWorld");
+                var culture = Named<RadioButton>(window, "CompactCulture");
+                FocusWithTabs(window, world);
+                Press(window, Key.Space, PhysicalKey.Space);
+                var seed = Named<TextBox>(window, "Seed");
+                FocusWithTabs(window, seed);
+                Press(window, Key.A, PhysicalKey.A, RawInputModifiers.Control);
+                window.KeyTextInput("-7");
+                // Real compact navigation: world draft becomes invisible.
+                FocusWithTabs(window, culture);
+                Press(window, Key.Space, PhysicalKey.Space);
+                Assert.False(Named<Border>(window, "WorldSettingsPanel").IsVisible);
+                WorldSetupOptions? request=null;
+                window.WorldCreated += options=>request=options;
+                Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+                Assert.True(window.IsVisible);
+                Assert.Null(request);
+                Assert.True(world.IsChecked);
+                Assert.Same(seed,window.FocusManager.GetFocusedElement());
+                Assert.Equal("-7",seed.Text);
+                Press(window, Key.A, PhysicalKey.A, RawInputModifiers.Control);
+                window.KeyTextInput("0");
+                Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+                Assert.Equal(0UL, Assert.IsType<WorldSetupOptions>(request).Seed);
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("SpeciesApplyButton", false)]
     [InlineData("SpeciesStartNewButton", true)]
     [InlineData("SpeciesCancelButton", null)]
