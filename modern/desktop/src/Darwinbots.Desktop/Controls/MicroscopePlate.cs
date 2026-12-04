@@ -65,18 +65,51 @@ internal static class MicroscopePlate
     {
         internal const int MaxEntries = 128;
         private const int MaxPixelBytes = 2 * 1024 * 1024;
-        private readonly Dictionary<(int Form, uint Tint, int Pixels), RenderTargetBitmap> _surfaces = [];
+        private const int MaxProbes = 256, BuildBudget = 8, RetireBudget = 8, DormantFrames = 8;
+        private sealed class Surface(RenderTargetBitmap bitmap, long lastFrame)
+        {
+            public RenderTargetBitmap Bitmap { get; } = bitmap;
+            public long LastFrame { get; set; } = lastFrame;
+        }
+
+        private readonly Dictionary<(int Form, uint Tint, int Pixels), Surface> _surfaces = [];
+        private readonly HashSet<(int Form, uint Tint, int Pixels)> _misses = [];
         private int _bytes;
+        private int _builds, _retired;
+        private bool _noDormantSurfaces;
+        private long _frame;
+
+        internal void BeginFrame()
+        {
+            _frame++;
+            _builds = _retired = 0;
+            _noDormantSurfaces = false;
+            _misses.Clear();
+        }
 
         internal Bitmap? Get(int form, Color tint, double diameter)
         {
             if (diameter > 56) return null;
             var resolution = diameter <= 18 ? 40 : diameter <= 27 ? 58 : diameter <= 36 ? 78 : 120;
             var key = (form, tint.ToUInt32(), resolution);
-            if (_surfaces.TryGetValue(key, out var sprite)) return sprite;
+            if (_surfaces.TryGetValue(key, out var existing))
+            {
+                existing.LastFrame = _frame;
+                return existing.Bitmap;
+            }
+            if (_builds >= BuildBudget) return null;
+            // A one-off mutation colour doesn't justify an offscreen render. Only
+            // material variants shared by multiple visible bodies can take a slot.
+            if (!_misses.Contains(key))
+            {
+                if (_misses.Count < MaxProbes) _misses.Add(key);
+                return null;
+            }
+
             var pixelBytes = resolution * resolution * 4;
-            if (_surfaces.Count >= MaxEntries || _bytes + pixelBytes > MaxPixelBytes) return null;
-            sprite = new RenderTargetBitmap(new PixelSize(resolution, resolution), new Vector(96, 96));
+            while (_surfaces.Count >= MaxEntries || _bytes + pixelBytes > MaxPixelBytes)
+                if (!RetireDormant()) return null;
+            var sprite = new RenderTargetBitmap(new PixelSize(resolution, resolution), new Vector(96, 96));
             try
             {
                 using var graphics = sprite.CreateDrawingContext();
@@ -89,15 +122,42 @@ internal static class MicroscopePlate
                 sprite.Dispose();
                 throw;
             }
-            _surfaces.Add(key, sprite);
+            _surfaces.Add(key, new Surface(sprite, _frame));
             _bytes += pixelBytes;
+            _builds++;
             return sprite;
+        }
+
+        private bool RetireDormant()
+        {
+            if (_noDormantSurfaces || _retired >= RetireBudget) return false;
+            (int Form, uint Tint, int Pixels) evicted = default;
+            Surface? oldest = null;
+            foreach (var candidate in _surfaces)
+            {
+                if (_frame - candidate.Value.LastFrame < DormantFrames ||
+                    (oldest is not null && oldest.LastFrame <= candidate.Value.LastFrame)) continue;
+                evicted = candidate.Key;
+                oldest = candidate.Value;
+            }
+            if (oldest is null)
+            {
+                _noDormantSurfaces = true;
+                return false;
+            }
+
+            _surfaces.Remove(evicted);
+            _bytes -= evicted.Pixels * evicted.Pixels * 4;
+            _retired++;
+            oldest.Bitmap.Dispose();
+            return true;
         }
 
         internal void Clear()
         {
-            foreach (var surface in _surfaces.Values) surface.Dispose();
+            foreach (var surface in _surfaces.Values) surface.Bitmap.Dispose();
             _surfaces.Clear();
+            _misses.Clear();
             _bytes = 0;
         }
     }

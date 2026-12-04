@@ -303,6 +303,7 @@ public sealed class WorldViewport : Control
         DrawToroidalEdges(context);
         _frameContacts.Clear();
         _objectiveDpi = RenderScale;
+        _precomposedSurfaces.BeginFrame();
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
