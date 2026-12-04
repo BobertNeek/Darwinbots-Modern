@@ -49,13 +49,8 @@ public sealed partial class App : Application
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
             });
-            simulation.RestartContinuationFailed += message =>
-            {
-                var fallback = OpenSetup(message);
-                setMainWindow(fallback);
-                fallback.Show();
-                simulation.Close();
-            };
+            simulation.StartupRestoreFailed += error =>
+                ReturnToSetupAfterRestoreFailure(simulation, $"Restart mode could not be resumed. {error}");
             return simulation;
         }
 
@@ -77,6 +72,14 @@ public sealed partial class App : Application
 
         return OpenSetup(error);
 
+        void ReturnToSetupAfterRestoreFailure(MainWindow failed, string message)
+        {
+            var fallback = OpenSetup(message);
+            setMainWindow(fallback);
+            fallback.Show();
+            failed.Close();
+        }
+
         SetupWindow OpenSetup(string? startupError)
         {
             var setup = new SetupWindow(storage, allowLastExitResume: arguments.Length == 0,
@@ -85,6 +88,9 @@ public sealed partial class App : Application
             setup.WorldCreated += options =>
             {
                 var simulation = OpenWorld(options, setup.InitialKeepGraphsUpdatingOnClose, setup.InitialNewSeedOnLoad, setup.InitialOldColors);
+                if (options.LoadSavePath is { } path && path == storage.FindLastExitSimulation())
+                    simulation.StartupRestoreFailed += error =>
+                        ReturnToSetupAfterRestoreFailure(simulation, $"Last saved world could not be resumed. {error}");
                 setMainWindow(simulation);
                 simulation.Show();
                 setup.Close();
