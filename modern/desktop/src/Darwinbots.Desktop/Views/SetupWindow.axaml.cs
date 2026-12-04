@@ -40,6 +40,7 @@ public sealed partial class SetupWindow : Window
     private int? _nativeFieldSize;
     private IReadOnlyList<string>? _legacySettingsFields;
     private bool _allowEmptyStartupRoster;
+    private long _worldIntentRevision;
     private const string ZerobotDna = "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     private const string FeederDna = "cond\r\nstart\r\n-2 .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
     private const string FeederReproducerDna = "cond\r\nstart\r\n-2 302 1 rnd rnd rnd rnd rnd rnd mult add .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
@@ -380,7 +381,9 @@ public sealed partial class SetupWindow : Window
         SetupStatus.Text = "WORKING COPY CANCELLED";
     }
 
-    private void PublishWorld(WorldSetupOptions options) =>
+    private void PublishWorld(WorldSetupOptions options)
+    {
+        ++_worldIntentRevision;
         WorldCreated?.Invoke(options with
         {
             GlobalSettings = WithGraphClosePreference(options.GlobalSettings),
@@ -388,6 +391,7 @@ public sealed partial class SetupWindow : Window
             NativeSunChange = _nativeSunChange,
             NativeProcessCaches = _nativeProcessCaches,
         });
+    }
 
     private GlobalSettings WithGraphClosePreference(GlobalSettings settings) => settings with
     {
@@ -701,6 +705,7 @@ public sealed partial class SetupWindow : Window
 
     private void NewWorld_Click(object? sender, RoutedEventArgs e)
     {
+        ++_worldIntentRevision;
         _allowEmptyStartupRoster = false;
         _environment = EnvironmentUpdate.Default with
         {
@@ -738,8 +743,17 @@ public sealed partial class SetupWindow : Window
 
     private async void OpenSave_Click(object? sender, RoutedEventArgs e)
     {
-        if (await _storage.PickSimulationPathAsync(this) is { } path)
+        // A newer chooser, New World, or a completed launch supersedes this answer.
+        var revision = ++_worldIntentRevision;
+        var path = await _storage.PickSimulationPathAsync(this);
+        if (path is not null && revision == _worldIntentRevision)
             OpenSavedWorld(path);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ++_worldIntentRevision;
+        base.OnClosed(e);
     }
 
     private void Resume_Click(object? sender, RoutedEventArgs e)
