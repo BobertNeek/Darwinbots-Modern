@@ -49,7 +49,7 @@ public sealed class CultureWorkbenchRenderedTests
                 Assert.Equal(Color.Parse(theme == DesktopUiTheme.Dark ? "#233D32" : "#E2EEDE"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(plate.Background).Color);
                 var firstRun = window.FindControl<Border>("OnboardingPanel")!;
-                if (firstRun.IsVisible) ClickAt(window, CenterIn(window.FindControl<Button>("OnboardingGotItButton")!, window));
+                if (firstRun.IsVisible) ClickVisible(window, window.FindControl<Button>("OnboardingGotItButton")!);
                 window.UpdateLayout();
 
                 if (Environment.GetEnvironmentVariable("DARWINBOTS_MENU_EVIDENCE") is { Length: > 0 } dir)
@@ -67,20 +67,42 @@ public sealed class CultureWorkbenchRenderedTests
                 Assert.True(settings.Offset.Y > 0);
                 Assert.True(roster.Offset.Y > 0);
                 Assert.Equal(action, CenterIn(create, window));
-                ClickAt(window, action);
+                ClickVisible(window, create);
                 var request = Assert.Single(launches);
                 Assert.Equal(first.Name, request.Species[0].Name);
 
-                // A launch with invalid edits explains itself in that same pinned bar.
-                window.Species.Clear();
+            }
+            finally { if (window.IsVisible) window.Close(); DesktopUiPreferences.ApplyTheme(previous); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InvalidLaunchExplainsItselfAndLetsTheUserCorrectTheRoster()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var window = new SetupWindow(new AuditStorageService()) { WindowState = WindowState.Normal, Width = 1080, Height = 720 };
+            var launches = new List<WorldSetupOptions>();
+            window.WorldCreated += launches.Add;
+            try
+            {
+                window.Show();
                 window.UpdateLayout();
-                ClickAt(window, action);
-                Assert.Single(launches);
+                if (window.FindControl<Border>("OnboardingPanel")!.IsVisible)
+                    ClickVisible(window, window.FindControl<Button>("OnboardingGotItButton")!);
+                window.Species.Clear();
+                var create = window.FindControl<Button>("CreateWorldButton")!;
+                ClickVisible(window, create);
+                Assert.Empty(launches);
                 var feedback = window.FindControl<TextBlock>("SetupStatus")!;
                 Assert.Equal("Add at least one species.", feedback.Text);
                 AssertOnScreen(feedback, window);
+
+                ClickVisible(window, window.FindControl<RadioButton>("ZerobotMode")!);
+                ClickVisible(window, create);
+                Assert.Equal(StartingMode.Zerobots, Assert.Single(launches).StartingMode);
             }
-            finally { if (window.IsVisible) window.Close(); DesktopUiPreferences.ApplyTheme(previous); }
+            finally { if (window.IsVisible) window.Close(); }
         }, CancellationToken.None);
     }
 
@@ -129,8 +151,19 @@ public sealed class CultureWorkbenchRenderedTests
         Assert.InRange(edge.Y, 0, window.Bounds.Height - control.Bounds.Height + 1);
     }
 
-    private static void ClickAt(Window window, Point point)
+    private static void ClickVisible(Window window, Control target)
     {
+        // A headless layout pass alone doesn't refresh the compositor's hit tree.
+        // Don't BringIntoView: the point of this journey is that the action already is visible.
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        var point = CenterIn(target, window);
+        var hit = window.InputHitTest(point) as Visual;
+        Assert.True(hit == target || hit?.GetVisualAncestors().Contains(target) == true,
+            $"Input at {point} did not hit {target.Name}; it hit {hit?.GetType().Name}.");
+
         window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
         window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
