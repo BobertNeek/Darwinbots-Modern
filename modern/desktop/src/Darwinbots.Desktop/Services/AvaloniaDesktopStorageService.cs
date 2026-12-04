@@ -1068,6 +1068,17 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         await File.WriteAllTextAsync(FirstRunMarkerPath(), "completed");
     }
 
+    internal bool LoadAlwaysShowButtonLabels()
+    {
+        try { return bool.TryParse(File.ReadAllText(ButtonLabelsPreferencePath()), out var enabled) && enabled; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal Task SaveAlwaysShowButtonLabelsAsync(bool enabled) =>
+        WriteProfileFileAsync(ButtonLabelsPreferencePath(), enabled ? "true"u8.ToArray() : "false"u8.ToArray());
+
+    private string ButtonLabelsPreferencePath() => Path.Combine(ProfileDirectory(), "ui-button-labels.txt");
+
     public bool? LoadGraphClosePreference() => LoadGlobalBooleanPreference(GraphClosePreferenceKey, 50);
 
     public bool? LoadOldColorsPreference() => LoadGlobalBooleanPreference(OldColorsPreferenceKey, 7);

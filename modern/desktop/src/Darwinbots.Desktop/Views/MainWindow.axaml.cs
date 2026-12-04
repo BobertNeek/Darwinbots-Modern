@@ -257,6 +257,8 @@ public sealed partial class MainWindow : Window
             UpdateLocalModeLimitMinimums(kind);
         }
         UiPreferencesController.Register(this);
+        ButtonLabelSettings.Bind(this, _storage);
+        HistoricMenuBar.AddInterfaceSettings(() => ButtonLabelSettings.OpenAsync(this, _storage));
         var numericCultureAppliedAfterExpansion = false;
         EnergyExpander.LayoutUpdated += (_, _) =>
         {

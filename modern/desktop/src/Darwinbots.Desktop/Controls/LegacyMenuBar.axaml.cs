@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Darwinbots.Desktop.Core.LegacyMenus;
+using Darwinbots.Desktop.Views;
 
 namespace Darwinbots.Desktop.Controls;
 
@@ -30,6 +31,16 @@ public partial class LegacyMenuBar : UserControl
             _topLevelItems.Add(control);
             RootMenu.Items.Add(control);
         }
+    }
+
+    // A modern display preference, deliberately outside the legacy command
+    // registry so its menu, key bindings and command search stay exact.
+    internal void AddInterfaceSettings(Func<Task> open)
+    {
+        var settings = new MenuItem { Name = "InterfaceSettingsMenu", Header = "_Settings" };
+        AutomationProperties.SetName(settings, "Settings");
+        settings.Items.Add(ButtonLabelSettings.CreateMenuItem(open));
+        RootMenu.Items.Add(settings);
     }
 
     public event EventHandler<LegacyCommandInvokedEventArgs>? CommandInvoked;

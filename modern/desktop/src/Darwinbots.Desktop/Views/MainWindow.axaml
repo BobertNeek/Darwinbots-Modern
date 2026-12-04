@@ -50,9 +50,9 @@
         </StackPanel>
         <StackPanel x:Name="ClockControls" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="3"
                     AutomationProperties.Name="Simulation playback">
-          <Button x:Name="RunButton" Classes="transport" Content="RUN" Background="#285941" Foreground="White" ToolTip.Tip="Run the simulation (F12 toggles run/pause)" AutomationProperties.Name="PLAY SIMULATION" AutomationProperties.HelpText="Run the Rust-backed simulation." KeyboardNavigation.TabIndex="0" Click="Run_Click" />
-          <Button x:Name="StepButton" Classes="transport" Content="STEP" ToolTip.Tip="Advance one cycle (F7)" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="1" Click="Step_Click" />
-          <Button x:Name="PauseButton" Classes="transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
+          <Button controls:ActionIcon.Glyph="Play" controls:ActionIcon.Label="Play" x:Name="RunButton" Classes="actionIcon transport" Content="RUN" Background="#285941" Foreground="White" ToolTip.Tip="Run the simulation (F12 toggles run/pause)" AutomationProperties.Name="PLAY SIMULATION" AutomationProperties.HelpText="Run the Rust-backed simulation." KeyboardNavigation.TabIndex="0" Click="Run_Click" />
+          <Button controls:ActionIcon.Glyph="Step" controls:ActionIcon.Label="Step" x:Name="StepButton" Classes="actionIcon transport" Content="STEP" ToolTip.Tip="Advance one cycle (F7)" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="1" Click="Step_Click" />
+          <Button controls:ActionIcon.Glyph="Pause" controls:ActionIcon.Label="Pause" x:Name="PauseButton" Classes="actionIcon transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
           <Button x:Name="TurboButton" Content="TURBO" ToolTip.Tip="Toggle turbo simulation and viewport rendering" AutomationProperties.Name="Toggle turbo mode" KeyboardNavigation.TabIndex="3" Click="Turbo_Click" />
           <Grid x:Name="PlaybackPacing" Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
             <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Pacing (F9): ticks per simulation update. MAX adjusts batches automatically. Not measured speed or display FPS."
@@ -60,7 +60,7 @@
                                      AutomationProperties.HelpText="Ticks per simulation update. MAX adjusts batches automatically. Not display FPS." KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
             <TextBlock Grid.Column="1" Text="{Binding #RuntimeSpeed.Caption}" FontSize="10" VerticalAlignment="Center" IsHitTestVisible="False"/>
           </Grid>
-          <Button x:Name="InspectCellButton" Content="Cell info" IsVisible="False" KeyboardNavigation.TabIndex="4"
+          <Button controls:ActionIcon.Glyph="Info" controls:ActionIcon.Label="Cell info" Classes="actionIcon" x:Name="InspectCellButton" Content="Cell info" IsVisible="False" KeyboardNavigation.TabIndex="4"
                   AutomationProperties.Name="Inspect the selected cell" AutomationProperties.HelpText="Click a cell in the world first."
                   ToolTip.Tip="Click a cell in the world, then open its details." Click="InspectCell_Click"/>
         </StackPanel>
@@ -81,17 +81,17 @@
         </StackPanel>
         <StackPanel x:Name="CompactWorldFiles" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="False"
                     AutomationProperties.Name="World files">
-          <Button Content="New" ToolTip.Tip="Start a new world" AutomationProperties.Name="New world" KeyboardNavigation.TabIndex="6" Click="ToolbarNew_Click"/>
-          <Button Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
-          <Button Content="Save" ToolTip.Tip="Save this world" AutomationProperties.Name="Save this world" KeyboardNavigation.TabIndex="8" Click="Save_Click"/>
+          <Button controls:ActionIcon.Glyph="NewWorld" controls:ActionIcon.Label="New" Classes="actionIcon" Content="New" ToolTip.Tip="Start a new world" AutomationProperties.Name="New world" KeyboardNavigation.TabIndex="6" Click="ToolbarNew_Click"/>
+          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" Classes="actionIcon" Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
+          <Button controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save" Classes="actionIcon" Content="Save" ToolTip.Tip="Save this world" AutomationProperties.Name="Save this world" KeyboardNavigation.TabIndex="8" Click="Save_Click"/>
         </StackPanel>
         <ScrollViewer x:Name="LegacyToolbarScroller" Grid.Row="1" Grid.Column="1" Height="44" VerticalAlignment="Center"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden"
                       AutomationProperties.Name="Scrollable lab tools" AutomationProperties.HelpText="Use Tab to reach more tools. In a narrow window, scroll over the tools to see more.">
         <StackPanel x:Name="LegacyToolbar" Orientation="Horizontal" Spacing="4" Height="34" HorizontalAlignment="Left">
-          <Button x:Name="ToolbarSlot01" Content="NEW" ToolTip.Tip="Create a new simulation" AutomationProperties.Name="NEW SIMULATION" AutomationProperties.HelpText="Open the new simulation setup." KeyboardNavigation.TabIndex="10" Click="ToolbarNew_Click" />
-          <Button x:Name="LoadButton" Content="LOAD" ToolTip.Tip="Load a simulation" AutomationProperties.Name="LOAD SIMULATION" AutomationProperties.HelpText="Load an offline simulation file." KeyboardNavigation.TabIndex="11" Click="Load_Click" />
-          <Button x:Name="SaveButton" Content="SAVE" ToolTip.Tip="Save the simulation" AutomationProperties.Name="SAVE SIMULATION" AutomationProperties.HelpText="Save the current offline simulation." KeyboardNavigation.TabIndex="12" Click="Save_Click" />
+          <Button controls:ActionIcon.Glyph="NewWorld" controls:ActionIcon.Label="New" Classes="actionIcon" x:Name="ToolbarSlot01" Content="NEW" ToolTip.Tip="Create a new simulation" AutomationProperties.Name="NEW SIMULATION" AutomationProperties.HelpText="Open the new simulation setup." KeyboardNavigation.TabIndex="10" Click="ToolbarNew_Click" />
+          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" Classes="actionIcon" x:Name="LoadButton" Content="LOAD" ToolTip.Tip="Load a simulation" AutomationProperties.Name="LOAD SIMULATION" AutomationProperties.HelpText="Load an offline simulation file." KeyboardNavigation.TabIndex="11" Click="Load_Click" />
+          <Button controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save" Classes="actionIcon" x:Name="SaveButton" Content="SAVE" ToolTip.Tip="Save the simulation" AutomationProperties.Name="SAVE SIMULATION" AutomationProperties.HelpText="Save the current offline simulation." KeyboardNavigation.TabIndex="12" Click="Save_Click" />
           <Border x:Name="ToolbarSlot04" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 1" AutomationProperties.HelpText="Toolbar separator" />
           <Button x:Name="BackendButton" Content="{Binding Backend}" KeyboardNavigation.TabIndex="13" Click="SwitchBackend_Click"
                   AutomationProperties.Name="Switch simulation backend" AutomationProperties.HelpText="{Binding BackendHelp}"
@@ -101,7 +101,7 @@
           <Button x:Name="TrayButton" Content="TRAY" ToolTip.Tip="Hide the window to the tray" AutomationProperties.Name="STEALTH TRAY MODE" AutomationProperties.HelpText="Hide the shell while the local simulation continues." KeyboardNavigation.TabIndex="16" Click="HideToTray_Click" />
           <CheckBox x:Name="IgnoreErrorsToggle" Content="IGNORE ERRORS" VerticalContentAlignment="Center" AutomationProperties.Name="IGNORE ERRORS OFF" AutomationProperties.HelpText="Toggle the offline engine error recovery mode." KeyboardNavigation.TabIndex="17" IsCheckedChanged="IgnoreErrors_Changed" />
           <Border x:Name="ToolbarSlot08" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 2" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="GraphsButton" Content="GRAPHS" ToolTip.Tip="Open graph suite" AutomationProperties.Name="OPEN GRAPHS" AutomationProperties.HelpText="Open the nonmodal local graph suite." KeyboardNavigation.TabIndex="18" Click="Graphs_Click" />
+          <Button controls:ActionIcon.Glyph="Graph" controls:ActionIcon.Label="Graphs" Classes="actionIcon" x:Name="GraphsButton" Content="GRAPHS" ToolTip.Tip="Open graph suite" AutomationProperties.Name="OPEN GRAPHS" AutomationProperties.HelpText="Open the nonmodal local graph suite." KeyboardNavigation.TabIndex="18" Click="Graphs_Click" />
           <Button x:Name="ContestResultsButton" Content="CONTEST RESULTS" ToolTip.Tip="Open local contest results" AutomationProperties.Name="CONTEST RESULTS" AutomationProperties.HelpText="Open local contest results." KeyboardNavigation.TabIndex="19" Click="ContestResults_Click" />
           <Button x:Name="ToolbarSlot09" Content="15 CPS OFF" ToolTip.Tip="Limit speed to 15 cycles per second" AutomationProperties.Name="15 CPS LIMIT OFF" AutomationProperties.HelpText="Toggle the legacy 15 cycles per second limit." KeyboardNavigation.TabIndex="20" Click="ToolbarLimit_Click" />
           <Button x:Name="ToolbarSlot10" Content="FAST OFF" ToolTip.Tip="Redraw every tenth cycle" AutomationProperties.Name="FAST MODE OFF" AutomationProperties.HelpText="Switch between redrawing every cycle and every tenth cycle." KeyboardNavigation.TabIndex="21" Click="ToolbarFast_Click" />
@@ -303,8 +303,8 @@
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
-          <Button x:Name="ZoomInButton" Classes="cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
-          <Button x:Name="ZoomOutButton" Classes="cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
+          <Button controls:ActionIcon.Glyph="ZoomIn" controls:ActionIcon.Label="Zoom in" x:Name="ZoomInButton" Classes="actionIcon cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
+          <Button controls:ActionIcon.Glyph="ZoomOut" controls:ActionIcon.Label="Zoom out" x:Name="ZoomOutButton" Classes="actionIcon cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
           <Button x:Name="ZoomLockButton" Classes="cameraTool" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
           <Border x:Name="FreshLookPlate" IsVisible="False" MinWidth="116" CornerRadius="4"
                   Background="{DynamicResource PanelBrush}">

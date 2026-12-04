@@ -59,6 +59,10 @@
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
+    <Style Selector="Button.actionIcon">
+      <Setter Property="MinWidth" Value="44" />
+      <Setter Property="MinHeight" Value="34" />
+    </Style>
     <Style Selector="Button.transport">
       <Setter Property="MinWidth" Value="84" />
       <Setter Property="Height" Value="34" />

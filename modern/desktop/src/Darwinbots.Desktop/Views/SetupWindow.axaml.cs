@@ -70,6 +70,8 @@ public sealed partial class SetupWindow : Window
         _nativeProcessCaches = nativeProcessCaches;
         _workflow = new(new WorldSetupOptions());
         InitializeComponent();
+        ButtonLabelSettings.Bind(this, _storage);
+        ViewMenu.Items.Add(ButtonLabelSettings.CreateMenuItem(() => ButtonLabelSettings.OpenAsync(this, _storage)));
         Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         WorldWidth.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
         WorldHeight.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
