@@ -611,10 +611,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     public async Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var protectedHash = string.Equals(Path.GetDirectoryName(path), ProtectedAutosaveDirectory(),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            ? ProtectedAutosaveHash(path)
-            : null;
+        var protectedHash = ProtectedHashInProfile(path);
         // Protected files carry their checksum independently of the pruning
         // receipt, which can be missing or damaged after an interrupted update.
         var receipt = protectedHash is null ? VerifiedAutosaveLedger.ReadReceipt(path) : null;
@@ -645,13 +642,45 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         return save;
     }
 
-    public Task AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture) =>
-        capture.IsNative ? ProtectAutosaveAsync(capture, CaptureReceipt(capture)) : Task.CompletedTask;
+    public async Task<string?> AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture, string? reopenedPath = null)
+    {
+        if (!capture.IsNative) return reopenedPath;
+        var receipt = CaptureReceipt(capture);
+        if (reopenedPath is null) return await ProtectAutosaveAsync(capture, receipt);
+
+        var protection = await TryProtectAsync(reopenedPath);
+        if (await VerifiedAutosaveLedger.HasVerifiedBytesAsync(reopenedPath, receipt))
+            return reopenedPath;
+        // The exact older file may disappear while we finish its acknowledgement.
+        // Retain the already admitted bytes rather than returning that stale name.
+        if (string.Equals(protection, reopenedPath, StringComparison.Ordinal))
+            protection = await TryProtectAsync(source: null);
+        return protection is not null && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(protection, receipt)
+            ? protection : null;
+
+        async Task<string?> TryProtectAsync(string? source)
+        {
+            try { return await ProtectAutosaveAsync(capture, receipt, source); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // The native world is already committed. A storage error cannot
+                // cause another native load or pass off a changed source as valid.
+                System.Diagnostics.Trace.TraceWarning($"Verified rollback was not updated: {error.Message}");
+                return null;
+            }
+        }
+    }
 
     private static VerifiedAutosaveLedger.Receipt CaptureReceipt(AutosaveCapture capture) =>
         new(capture.Bytes.Length, SHA256.HashData(capture.Bytes.Span));
 
     private string ProtectedAutosaveDirectory() => Path.Combine(AutosaveDirectory(), "Backups", "Verified Rollback");
+
+    private byte[]? ProtectedHashInProfile(string path) =>
+        string.Equals(Path.GetDirectoryName(path), ProtectedAutosaveDirectory(),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? ProtectedAutosaveHash(path)
+            : null;
 
     private IEnumerable<string> ProtectedAutosaves()
     {
@@ -698,24 +727,35 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         return false;
     }
 
-    private async Task ProtectAutosaveAsync(AutosaveCapture capture, VerifiedAutosaveLedger.Receipt receipt)
+    private async Task<string?> ProtectAutosaveAsync(AutosaveCapture capture, VerifiedAutosaveLedger.Receipt receipt,
+        string? reopenedPath = null)
     {
         // Only a real native capture or checked reopen can arrive here.
         if (InspectCheckpointFrame(capture.Bytes.Span, capture.Bytes.Length) != CheckpointFrame.Compatible)
-            return;
+            return null;
+        if (reopenedPath is not null && ProtectedHashInProfile(reopenedPath) is { } digestAtPath
+            && digestAtPath.AsSpan().SequenceEqual(receipt.Sha256)
+            && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(reopenedPath, receipt))
+        {
+            // The caller is about to present this exact archive. Copying it to
+            // a new timestamp and deduplicating could delete the selected path.
+            if (!File.Exists(VerifiedAutosaveLedger.ReceiptPath(reopenedPath)))
+                await PublishProtectedReceiptAsync(reopenedPath, receipt, prune: false);
+            return reopenedPath;
+        }
         var prior = ProtectedAutosaves().FirstOrDefault();
         if (prior is not null
             && ProtectedAutosaveHash(prior)!.AsSpan().SequenceEqual(receipt.Sha256)
             && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(prior, receipt))
         {
-            if (IsAcknowledgedRollback(prior)) return;
+            if (IsAcknowledgedRollback(prior)) return prior;
             // An interrupted receipt write may have left these same bytes.
             // After fresh native evidence, finish publication in place; never
             // replace an occupied or unreadable receipt to claim ownership.
             if (!File.Exists(VerifiedAutosaveLedger.ReceiptPath(prior)))
             {
                 await PublishProtectedReceiptAsync(prior, receipt);
-                return;
+                return prior;
             }
         }
 
@@ -737,9 +777,10 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             }
         }
         await PublishProtectedReceiptAsync(path, receipt);
+        return path;
     }
 
-    private async Task PublishProtectedReceiptAsync(string path, VerifiedAutosaveLedger.Receipt receipt)
+    private async Task PublishProtectedReceiptAsync(string path, VerifiedAutosaveLedger.Receipt receipt, bool prune = true)
     {
         // A failure before the receipt leaves a complete but unmanaged file.
         // It cannot evict the older, committed rollback.
@@ -747,9 +788,10 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         catch (IOException) when (IsAcknowledgedRollback(path)) { } // Another window completed this exact publication.
         // One acknowledged predecessor remains protected even after a new
         // archive is committed. Unknown files do not count towards these slots.
-        await VerifiedAutosaveLedger.PruneAsync(ProtectedAutosaves().Where(CanUseRecoveryArtifact), keep: ProtectedRollbackSlots,
-            (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256),
-            distinctDigests: true);
+        if (prune)
+            await VerifiedAutosaveLedger.PruneAsync(ProtectedAutosaves().Where(CanUseRecoveryArtifact), keep: ProtectedRollbackSlots,
+                (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256),
+                distinctDigests: true);
     }
 
     private async Task<string> WriteRollingAutosaveAsync(ReadOnlyMemory<byte> save)

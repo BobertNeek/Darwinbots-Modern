@@ -344,6 +344,100 @@ public sealed class VerifiedAutosaveTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Theory]
+    [InlineData("intact")]
+    [InlineData("missing")]
+    [InlineData("unknown")]
+    public async Task AcknowledgingAnEarlierProtectedSourceKeepsTheOriginalPath(string receiptState)
+    {
+        var profile = Directory.CreateTempSubdirectory("db-verified-recovery-source-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            await using var world = Start();
+            await world.StepAsync(3);
+            var rolling = Assert.IsType<string>(
+                await storage.SaveCapturedAutosaveAsync(await world.CaptureAutosaveAsync()));
+            var earlier = Assert.Single(Directory.GetFiles(ProtectedDirectory(profile), "*.db3s"));
+            var exact = await File.ReadAllBytesAsync(earlier);
+            var earlierReceipt = ReceiptPath(earlier);
+            var exactReceipt = await File.ReadAllBytesAsync(earlierReceipt);
+            await world.StepAsync(2);
+            var recent = await world.SaveAsync();
+            var newerAcknowledgment = Assert.IsType<AutosaveCapture>(
+                await world.LoadRecoveryArtifactAsync(recent, _ => null, CancellationToken.None));
+            await storage.AcknowledgeReopenedAutosaveAsync(newerAcknowledgment);
+            var newer = Assert.Single(Directory.GetFiles(ProtectedDirectory(profile), "*.db3s"), path => path != earlier);
+            var broken = CorruptBody(recent);
+            await File.WriteAllBytesAsync(newer, broken);
+            File.Delete(rolling);
+
+            if (receiptState == "missing") File.Delete(earlierReceipt);
+            var unknownReceipt = new byte[] { 0x11, 0x42, 0x42 };
+            if (receiptState == "unknown") await File.WriteAllBytesAsync(earlierReceipt, unknownReceipt);
+            var cold = new AvaloniaDesktopStorageService(profile.FullName);
+            Assert.Equal((earlier, 3ul), await ReopenFirstAsync(cold));
+            var opened = await cold.ReadAutosaveRecoveryCandidateAsync(earlier, CancellationToken.None);
+            var acknowledgment = Assert.IsType<AutosaveCapture>(
+                await world.LoadRecoveryArtifactAsync(opened, _ => null, CancellationToken.None));
+            await cold.AcknowledgeReopenedAutosaveAsync(acknowledgment, earlier);
+
+            Assert.Equal(exact, await File.ReadAllBytesAsync(earlier));
+            Assert.Equal(receiptState == "unknown" ? unknownReceipt : exactReceipt, await File.ReadAllBytesAsync(earlierReceipt));
+            Assert.Equal(broken, await File.ReadAllBytesAsync(newer));
+            Assert.Equal(2, Directory.GetFiles(ProtectedDirectory(profile), "*.db3s").Length);
+            Assert.Equal((earlier, 3ul), await ReopenFirstAsync(new(profile.FullName)));
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("replaced")]
+    [InlineData("blocked")]
+    public async Task AcknowledgementReportsOnlyASurvivingCopyOfTheLoadedNativeBytes(string changed)
+    {
+        var profile = Directory.CreateTempSubdirectory("db-verified-recovery-source-race-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            await using var world = Start();
+            await world.StepAsync(5);
+            await storage.SaveAutosaveAsync(await world.SaveAsync());
+            var original = Assert.IsType<string>(storage.FindLatestAutosave());
+            var admitted = await storage.ReadAutosaveRecoveryCandidateAsync(original, CancellationToken.None);
+
+            await world.StepAsync(4);
+            var unrelated = await world.SaveAsync();
+            if (changed == "removed") File.Delete(original);
+            else await File.WriteAllBytesAsync(original, unrelated);
+            if (changed == "blocked")
+            {
+                var directory = ProtectedDirectory(profile);
+                Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
+                await File.WriteAllTextAsync(directory, "not an archive directory");
+            }
+
+            var capture = Assert.IsType<AutosaveCapture>(
+                await world.LoadRecoveryArtifactAsync(admitted, _ => null, CancellationToken.None));
+            var durable = await storage.AcknowledgeReopenedAutosaveAsync(capture, original);
+            Assert.Equal(5ul, world.LatestSnapshot.Tick);
+            if (changed == "blocked") Assert.Null(durable);
+            else
+            {
+                Assert.NotNull(durable);
+                Assert.NotEqual(original, durable);
+                Assert.Equal(admitted, await storage.ReadAutosaveRecoveryCandidateAsync(durable, CancellationToken.None));
+                using var fresh = new NativeEngineClient(Setup);
+                fresh.Load(await File.ReadAllBytesAsync(durable));
+                Assert.Equal(5ul, fresh.Snapshot().Tick);
+            }
+            if (changed == "removed") Assert.False(File.Exists(original));
+            else Assert.Equal(unrelated, await File.ReadAllBytesAsync(original));
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static string ReceiptPath(string path) =>
         Path.Combine(Path.GetDirectoryName(path)!, ".verified-receipts", Path.GetFileName(path) + ".bin");
 

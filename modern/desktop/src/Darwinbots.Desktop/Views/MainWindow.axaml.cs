@@ -2939,8 +2939,10 @@ public sealed partial class MainWindow : Window
             }
             cancellationToken.ThrowIfCancellationRequested();
             var recovered = await LoadRecoverableAutosaveAsync(path, cancellationToken);
+            if (recovered is null) _diagnostics.ClearRecoveryArtifact();
             _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovered);
-            _viewModel.Status = $"RECOVERED · {Path.GetFileName(recovered)}";
+            _viewModel.Status = recovered is not null
+                ? $"RECOVERED · {Path.GetFileName(recovered)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
             ClearRecoveryPanel();
             return LegacyCommandResult.Success(_viewModel.Status);
         }
@@ -3219,7 +3221,8 @@ public sealed partial class MainWindow : Window
                 if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
                 else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
                 else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
-                else if (fallbackAutosave) _viewModel.Status = $"AUTOSAVE RECOVERED · {Path.GetFileName(recoveredAutosave)}";
+                else if (fallbackAutosave) _viewModel.Status = recoveredAutosave is not null
+                    ? $"AUTOSAVE RECOVERED · {Path.GetFileName(recoveredAutosave)}" : "AUTOSAVE RECOVERED · NO VERIFIED BACKUP FILE";
                 else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
             }
             SetIgnoreErrors(!_safemodeBackup);
@@ -4364,7 +4367,7 @@ public sealed partial class MainWindow : Window
             return sourcePath;
         }, resumeRestartMode);
 
-    private async Task<string> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default)
+    private async Task<string?> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default)
     {
         if (_windowClosed || _savingLastExit || _navigationInFlight || _session is not { } owner)
             throw new OperationCanceledException();
@@ -4411,26 +4414,22 @@ public sealed partial class MainWindow : Window
                     firstFailure ??= FormatFailure(path, error);
                     continue;
                 }
-                if (acknowledgement is not null)
-                {
-                    try { await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                        // Native recovery already succeeded. Never retry or
-                        // erase the previous protected archive if backup fails.
-                        System.Diagnostics.Trace.TraceWarning($"Verified rollback was not updated: {error.Message}");
-                    }
-                }
-                return path;
+                // Native has now accepted exactly these bytes. A vanished source
+                // or failed protection must not turn that success into another load.
+                return acknowledgement is null ? path
+                    : await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement, path);
             }
             throw new InvalidDataException($"No usable autosave. {firstFailure}");
         }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);
-        return opened ?? throw new OperationCanceledException();
+        return opened is { } committed ? committed.SourcePath : throw new OperationCanceledException();
 
         static string FormatFailure(string path, Exception error) => $"'{Path.GetFileName(path)}': {error.Message}";
     }
 
-    private async Task<string?> LoadSimulationCoreAsync(Func<SimulationSession, Task<string?>> load, bool resumeRestartMode = false,
+    // A committed world may have no verified backing file. A missing result means no load completed.
+    private readonly record struct OpenedSimulation(string? SourcePath);
+
+    private async Task<OpenedSimulation?> LoadSimulationCoreAsync(Func<SimulationSession, Task<string?>> load, bool resumeRestartMode = false,
         bool isSafeModeRecovery = false, Action<SimulationSession>? beforeLoad = null,
         CancellationToken cancellationToken = default)
     {
@@ -4500,9 +4499,9 @@ public sealed partial class MainWindow : Window
                 _nativeRobotInfoWindow?.SetFollowedSnapshot(loaded, refreshDna: true);
                 _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
                 RefreshLegacyMenuStates();
-                PresentOpenedWorldArchive(openedPath);
+                PresentOpenedWorldArchive(openedPath, isSafeModeRecovery);
             }
-            return openedPath;
+            return new OpenedSimulation(openedPath);
         }
         finally
         {
@@ -4513,14 +4512,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void PresentOpenedWorldArchive(string? sourcePath)
+    private void PresentOpenedWorldArchive(string? sourcePath, bool recovered = false)
     {
         var fileName = Path.GetFileName(sourcePath);
         var hasName = !string.IsNullOrWhiteSpace(fileName);
-        OpenedWorldArchive.Text = hasName ? fileName : "File name unavailable";
+        OpenedWorldArchive.Text = hasName ? fileName : recovered ? "Recovered world · No verified backup file" : "File name unavailable";
         AutomationProperties.SetName(OpenedWorldArchive, $"Opened simulation: {OpenedWorldArchive.Text}");
         OpenedArchiveDetails.IsVisible = true;
-        Title = hasName ? $"{fileName} | Darwinbots Modern" : "Darwinbots Modern";
+        Title = hasName ? $"{fileName} | Darwinbots Modern" : recovered ? "Recovered world | Darwinbots Modern" : "Darwinbots Modern";
     }
 
     private Task AdvanceSimulationAsync(uint count) => AdvanceSimulationCoreAsync(count, continuous: true);

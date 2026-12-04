@@ -49,6 +49,8 @@ public sealed class OfflineDiagnosticRecovery
         if (!string.IsNullOrWhiteSpace(artifactPath)) RecoveryArtifactPath = artifactPath;
     }
 
+    public void ClearRecoveryArtifact() => RecoveryArtifactPath = null;
+
     public DiagnosticRecoveryDecision HandleError(
         Exception error,
         ulong tick,

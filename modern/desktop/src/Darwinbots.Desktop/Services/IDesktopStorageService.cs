@@ -74,7 +74,7 @@ public interface IDesktopStorageService
     }
     Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken) =>
         File.ReadAllBytesAsync(path, cancellationToken);
-    Task AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture) => Task.CompletedTask;
+    Task<string?> AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture, string? reopenedPath = null) => Task.FromResult(reopenedPath);
     Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     bool SupportsLastExitSimulation => false;
     string? FindLastExitSimulation() => null;
