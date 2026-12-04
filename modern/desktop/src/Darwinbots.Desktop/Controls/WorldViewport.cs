@@ -43,8 +43,8 @@ public sealed class WorldViewport : Control
     private IReadOnlyList<OrganismSnapshot> _visibleOrganisms = [];
     private Dictionary<OrganismKey, OrganismSnapshot> _organismsByKey = [];
     private static readonly Pen DarkReticle = new(new SolidColorBrush(Color.FromArgb(68, 154, 199, 202)), 0.8);
-    private static readonly Pen VelocityTipShadow = new(new ImmutableSolidColorBrush(0xad10252f), 2.4);
-    private static readonly Pen VelocityTipInk = new(new ImmutableSolidColorBrush(0xe4bcebe8), 0.95);
+    private static readonly Pen VelocityTipShadow = new(new ImmutableSolidColorBrush(0xad10252f), 2.5);
+    private static readonly Pen VelocityTipInk = new(new ImmutableSolidColorBrush(0xebc7edeb), 1.35);
     private static readonly Pen LightReticle = new(new SolidColorBrush(Color.FromArgb(58, 67, 103, 100)), 0.8);
     private static readonly Pen ColonySleeve = new(new SolidColorBrush(Color.FromArgb(95, 28, 65, 71)), 2.6);
     private static readonly Pen ColonyCore = new(new SolidColorBrush(Color.FromArgb(165, 160, 200, 169)), 0.85);
@@ -1242,9 +1242,9 @@ public sealed class WorldViewport : Control
         var forward = flow / length;
         var lateral = new Vector(-forward.Y, forward.X);
         var tip = start + forward * Math.Min(length, clearance + 10);
-        var root = tip - forward * 4.9;
-        var left = root + lateral * 2.8;
-        var right = root - lateral * 2.8;
+        var root = tip - forward * 5.4;
+        var left = root + lateral * 3.0;
+        var right = root - lateral * 3.0;
         context.DrawLine(VelocityTipShadow, left, tip);
         context.DrawLine(VelocityTipShadow, right, tip);
         context.DrawLine(VelocityTipInk, left, tip);
