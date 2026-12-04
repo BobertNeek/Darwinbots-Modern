@@ -269,6 +269,17 @@ public sealed class SimulationSession : IAsyncDisposable
         return report ?? DnaImportReport.Compatible;
     }
 
+    public async Task<IReadOnlyList<DnaImportReport>> ImportSpeciesBatchAsync(
+        IReadOnlyList<SpeciesImport> species, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(species);
+        var requested = species.ToArray();
+        if (requested.Length == 0) return [];
+        IReadOnlyList<DnaImportReport> reports = [];
+        await Enqueue(engine => reports = engine.ImportSpeciesBatch(requested), cancellationToken).ConfigureAwait(false);
+        return reports;
+    }
+
     public async Task<DnaImportReport> InsertSpeciesAtAsync(
         SpeciesImport species,
         float[] position,

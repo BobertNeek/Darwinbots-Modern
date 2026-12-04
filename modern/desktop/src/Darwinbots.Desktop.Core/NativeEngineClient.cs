@@ -10,7 +10,7 @@ public sealed partial class NativeEngineClient : IEngineClient
     private IntPtr _engine;
     private float _worldWidth;
     private float _worldHeight;
-    private readonly SeededSpawnPlacement _spawnPlacement;
+    private SeededSpawnPlacement _spawnPlacement;
     private readonly TimeProvider _clock;
     private bool _sampleRestartClockPerCycle;
     private bool _sampleClassicSkinClock;
@@ -294,45 +294,52 @@ public sealed partial class NativeEngineClient : IEngineClient
         return result.GetProperty("results")[0].GetProperty("count").GetInt32();
     }
 
-    public DnaImportReport ImportSpecies(SpeciesImport species)
+    public DnaImportReport ImportSpecies(SpeciesImport species) => ImportSpeciesBatch([species])[0];
+
+    public IReadOnlyList<DnaImportReport> ImportSpeciesBatch(IReadOnlyList<SpeciesImport> species)
     {
         EnsureAlive();
         ArgumentNullException.ThrowIfNull(species);
-        species.Validate();
+        if (species.Count == 0) return [];
+        foreach (var entry in species)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            entry.Validate();
+        }
+        // A rejected engine batch must not affect where the next import spawns.
+        var spawnPlacement = _spawnPlacement.Fork();
         var result = ExecuteBatchForResult(new
         {
             version = 1,
-            commands = new[]
+            commands = species.Select(entry => new
             {
-                new
+                type = "import_species",
+                comment = entry.Comment,
+                dna = entry.Dna,
+                name = entry.Name,
+                vegetable = entry.Vegetable,
+                color = entry.Color,
+                initial_count = entry.InitialCount,
+                minimum_population = entry.MinimumPopulation,
+                reseed = entry.Reseed,
+                mutation_rate = entry.MutationRate,
+                mutation_profile = entry.MutationProfile is null ? null : NativeCommandSerializer.MutationProfile(entry.MutationProfile),
+                initial_energy = entry.InitialEnergy,
+                placement = new
                 {
-                    type = "import_species",
-                    comment = species.Comment,
-                    dna = species.Dna,
-                    name = species.Name,
-                    vegetable = species.Vegetable,
-                    color = species.Color,
-                    initial_count = species.InitialCount,
-                    minimum_population = species.MinimumPopulation,
-                    reseed = species.Reseed,
-                    mutation_rate = species.MutationRate,
-                    mutation_profile = species.MutationProfile is null ? null : NativeCommandSerializer.MutationProfile(species.MutationProfile),
-                    initial_energy = species.InitialEnergy,
-                    placement = new
-                    {
-                        mode = species.Placement.Mode.ToString().ToLowerInvariant(),
-                        left = species.Placement.Left, right = species.Placement.Right,
-                        top = species.Placement.Top, bottom = species.Placement.Bottom,
-                        x = species.Placement.X,
-                        y = species.Placement.Y,
-                    },
-                    skin = species.Skin.Select(point => new { radius = point.Radius, angle = point.Angle }).ToArray(),
-                    restrictions = SpeciesRestrictions(species.Restrictions),
-                    positions = _spawnPlacement.Next(species, _worldWidth, _worldHeight),
+                    mode = entry.Placement.Mode.ToString().ToLowerInvariant(),
+                    left = entry.Placement.Left, right = entry.Placement.Right,
+                    top = entry.Placement.Top, bottom = entry.Placement.Bottom,
+                    x = entry.Placement.X,
+                    y = entry.Placement.Y,
                 },
-            },
+                skin = entry.Skin.Select(point => new { radius = point.Radius, angle = point.Angle }).ToArray(),
+                restrictions = SpeciesRestrictions(entry.Restrictions),
+                positions = spawnPlacement.Next(entry, _worldWidth, _worldHeight),
+            }).ToArray(),
         }, "import species");
-        return ReadImportReport(result.GetProperty("results")[0]);
+        _spawnPlacement = spawnPlacement;
+        return result.GetProperty("results").EnumerateArray().Select(ReadImportReport).ToArray();
     }
 
     public void UpdateSpeciesSettings(IReadOnlyList<SpeciesImport> species)

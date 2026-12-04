@@ -4109,24 +4109,19 @@ public sealed partial class MainWindow : Window
             {
                 // File reads can finish after a replacement world loads into the same session.
                 if (!OwnsImportWorld()) return;
-                foreach (var file in files)
+                var requested = files.Select(file => new SpeciesImport(
+                    Path.GetFileNameWithoutExtension(file.Name), file.Content, false, 0xffd07a2d,
+                    1, 1_000, 0, false, 1f)
                 {
-                    var species = new SpeciesImport(
-                        Path.GetFileNameWithoutExtension(file.Name),
-                        file.Content,
-                        false,
-                        0xffd07a2d,
-                        1,
-                        1_000,
-                        0,
-                        false,
-                        1f) { MutationProfile = file.MutationProfile, DnaPath = file.LocalPath };
-                    var report = await session.ImportSpeciesAsync(species);
-                    RegisterInsertionSpecies(species);
-                    _viewModel.Status = report.CompatibilityWarnings.Count == 0
-                        ? $"IMPORTED {file.Name}"
-                        : $"DNA COMPATIBILITY · {string.Join(" · ", report.CompatibilityWarnings)}";
-                }
+                    MutationProfile = file.MutationProfile,
+                    DnaPath = file.LocalPath,
+                }).ToArray();
+                var reports = await session.ImportSpeciesBatchAsync(requested);
+                foreach (var species in requested) RegisterInsertionSpecies(species);
+                var warnings = reports.SelectMany(report => report.CompatibilityWarnings).Distinct().ToArray();
+                _viewModel.Status = warnings.Length == 0
+                    ? $"IMPORTED {files[^1].Name}"
+                    : $"DNA COMPATIBILITY · {string.Join(" · ", warnings)}";
             }
             finally { _advanceGate.Release(); }
         }

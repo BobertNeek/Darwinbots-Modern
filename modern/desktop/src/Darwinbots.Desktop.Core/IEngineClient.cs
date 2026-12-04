@@ -72,6 +72,12 @@ public interface IEngineClient : IDisposable
     DnaImportReport ImportDna(string dna, float[]? position = null);
     int ImportOrganism(ReadOnlyMemory<byte> payload) => throw new NotSupportedException("This engine client does not support organism interchange.");
     DnaImportReport ImportSpecies(SpeciesImport species);
+    IReadOnlyList<DnaImportReport> ImportSpeciesBatch(IReadOnlyList<SpeciesImport> species) => species.Count switch
+    {
+        0 => [],
+        1 => [ImportSpecies(species[0])],
+        _ => throw new NotSupportedException("This engine client does not support atomic species imports."),
+    };
     DnaImportReport InsertSpeciesAt(SpeciesImport species, float[] position);
     void Remove(uint slot, uint generation);
     void RemoveMany(IReadOnlyList<OrganismKey> organisms);
