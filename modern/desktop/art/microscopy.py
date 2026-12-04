@@ -76,19 +76,27 @@ def curved_band(path, width):
     return np.exp(-(distance_transform_edt(np.asarray(canvas)==0)/(width*N/2))**2)
 
 
-def waterdrop(cx,cy,rx,ry,tilt):
+def pocket(cx,cy,rx,ry,tilt,phase=0):
+    """An off-center diffuse inclusion behind the membrane, not a plastic specular bead."""
     d=profile(cx,cy,rx,ry,tilt)
-    catch=profile(cx-.24*rx,cy-.29*ry,rx*.21,ry*.18,tilt)
-    return -.22*np.exp(-d*d*1.75)-.23*ring(d,.84,.14)+.22*ring(d,1.03,.1)+.28*np.exp(-catch**2)
+    a=np.arctan2(y-cy,x-cx)
+    wav=d+.069*np.sin(a*3+phase)+.043*np.cos(a*5-phase)
+    lip=np.clip(np.cos(a+2.1),0,1)
+    volume=-.24*np.exp(-wav*wav*1.34)-.21*ring(wav,.93,.15)
+    volume+=.22*lip*ring(wav,.86,.106)+.10*np.exp(-profile(cx-.29*rx,cy-.25*ry,rx*.62,ry*.47,tilt)**2)
+    return volume
 
 
-def plush(cx,cy,rx,ry,tilt):
-    """Broad diffused light and a translucent pocket read at every objective."""
-    d=profile(cx,cy,rx,ry,tilt)
-    cap=profile(cx-.19*rx,cy-.30*ry,.67*rx,.28*ry,tilt)
-    belly=profile(cx+.03*rx,cy+.41*ry,.83*rx,.31*ry,tilt)
-    return (.18*np.exp(-d*d)-.28*ring(d,.94,.14)
-            +.35*np.exp(-cap*cap)-.37*np.exp(-belly*belly))
+def suspended_grains(rng, zones):
+    # Group a few matte inclusions in material space. Neighbouring grains
+    # have nearly the same value; no white sparkles in motion.
+    value=np.zeros_like(x)
+    for cx,cy,rx,ry,count in zones:
+        for _ in range(count):
+            gx,gy=rng.normal(cx,rx*.42),rng.normal(cy,ry*.42)
+            scale=rng.uniform(.018,.042)
+            value-=rng.uniform(.13,.30)*np.exp(-profile(gx,gy,scale,scale*.72,rng.uniform(-np.pi,np.pi))**2)
+    return value
 
 
 def optical_material(kind, spent=False):
@@ -117,6 +125,17 @@ def optical_material(kind, spent=False):
         grey+=.24*face*np.exp(-profile(-.36,-.27,.57,.31,-.23)**2)
         grey-=.24*face*np.exp(-profile(.25,.34,.70,.25,-.2)**2)
         grey+=gaussian_filter(grain,2.3)*.065
+    if kind!=4 and not spent:
+        # Quiet diffuse core, irregular two-layer membrane and only a hint of
+        # grazing reflection. Color still comes from the native pigment under it.
+        inside=np.clip(depth/.13,0,1)
+        warp=gaussian_filter(grain,8)*.11+.009*np.sin(9*x-11*y+kind)
+        cuticle=np.maximum(depth,0)+warp
+        grey=-.018+.29*rimlight*np.exp(-np.maximum(depth,0)/.115)
+        grey+=.29*ring(cuticle,.053,.017)-.26*ring(cuticle,.111,.020)
+        grey+=.25*np.exp(-profile(-.35,-.30,.88,.52,-.21)**2)*inside
+        grey-=.28*np.exp(-profile(.45,.34,.77,.32,-.32)**2)*inside
+        grey+=inside*(gaussian_filter(grain,4)*.32+gaussian_filter(grain,1.2)*.065)
     inner=np.zeros_like(x)
     if spent:
         # Same material and silhouette, with the inner contents collapsed.
@@ -131,34 +150,46 @@ def optical_material(kind, spent=False):
             hy=pleat+shift+shift*.29*np.sin(4*u)
             inner+=strength*(-.69*curved_band((hx,hy),width)+.25*curved_band((hx,hy-.027),.015))
     elif kind==0:
-        inner+=plush(-.24,-.03,.32,.26,.26)
-        inner+=plush(.28,.05,.25,.25,-.28)
-        for q in [(.48,-.12,.11,.086,.37),(-.49,.17,.09,.066,-.72),(.04,-.19,.078,.061,0)]:
-            inner+=waterdrop(*q)*.72
+        # Capsule: one soft bent core, one small vacuole, dispersed flecks.
+        inner+=pocket(-.25,-.03,.39,.211,.39,1.2)
+        inner+=pocket(.38,.095,.235,.208,-.46,2.1)*.85
+        inner+=.091*curved_band((.20+.41*np.linspace(-1,1,100),
+            -.17+.04*np.sin(np.linspace(0,6.2,100))),.023)
+        inner+=suspended_grains(rng,[(-.36,.14,.28,.12,10),(.40,-.16,.20,.16,8)])
     elif kind==1:
         u=np.linspace(-.80,.84,180)
         hx=.65*u
         hy=.38*u*u-.18+.10*u
-        inner-=.24*curved_band((hx,hy+.05),.075)
-        inner+=.35*curved_band((hx,hy-.067),.042)
-        for q in [(-.4,-.05,.15,.13,.41),(-.04,-.09,.13,.09,-.27),(.32,-.02,.14,.09,.73)]:
-            inner+=plush(*q)
+        inner-=.19*curved_band((hx,hy+.053),.072)
+        inner+=.20*curved_band((hx,hy-.058),.026)
+        for q in [(-.40,-.022,.17,.112,.36,.8),(-.045,-.124,.12,.077,-.27,1.9),(.34,-.016,.17,.09,.54,2.4)]:
+            inner+=pocket(*q)
+        inner+=suspended_grains(rng,[(-.37,-.11,.13,.11,8),(.21,-.17,.18,.11,8)])
     elif kind in (2,6):
-        for cx,cy,r in COCCI if kind==2 else BEADS:
-            inner+=plush(cx,cy,r*.94,r*.93,-.12)
-            inner+=.34*np.exp(-profile(cx-r*.30,cy-r*.36,r*.25,r*.11,-.33)**2)
+        for i,(cx,cy,r) in enumerate(COCCI if kind==2 else BEADS):
+            inner+=.19*np.exp(-profile(cx-r*.31,cy-r*.47,r*.84,r*.64,-.3)**2)
+            inner+=pocket(cx+r*.07,cy+r*.20,r*.61,r*.51,-.12,i*1.1)*.84
+        zones=[(cx,cy,r*.52,r*.48,6) for cx,cy,r in COCCI] if kind==2 else [(0,.02,.63,.19,15)]
+        inner+=suspended_grains(rng,zones)
     elif kind==3:
-        for q in [(-.37,-.02,.25,.30,.49),(-.01,-.09,.24,.36,.46),(.31,.01,.24,.33,.41)]:
-            inner+=plush(*q)
-        inner+=waterdrop(-.13,.27,.18,.09,-.14)*.64
+        # Plant's distinct diffuse laminated bands remain legible without specular blobs.
+        for i in range(-2,3):
+            u=np.linspace(-1,1,120)
+            hx=.226*i-.065*u+.047*u*u*np.sign(i)
+            hy=.29*u-.02+.021*i
+            inner-=.29*curved_band((hx,hy),.043)
+            inner+=.25*curved_band((hx-.042,hy),.026)
+        inner+=pocket(-.26,.105,.23,.105,-.23,1.1)*.52
+        inner+=suspended_grains(rng,[(-.38,-.11,.14,.17,8),(.36,.05,.14,.28,15)])
     elif kind==5:
         u=np.linspace(-.87,.87,180)
         hx=.68*u
         hy=.33*np.sin(u*np.pi*.98)
-        inner-=.31*curved_band((hx,hy+.07),.071)
-        inner+=.35*curved_band((hx,hy-.07),.043)
-        for q in [(-.46,-.26,.132,.10,-.17),(.03,.02,.105,.093,.45),(.43,.31,.11,.075,-.4)]:
-            inner+=waterdrop(*q)*.76
+        inner-=.21*curved_band((hx,hy+.055),.072)
+        inner+=.21*curved_band((hx,hy-.067),.028)
+        for q in [(-.43,-.27,.16,.094,-.29,1.3),(.05,.018,.11,.102,.45,2),(.45,.28,.13,.094,-.4,2.4)]:
+            inner+=pocket(*q)
+        inner+=suspended_grains(rng,[(-.46,-.24,.15,.13,8),(.45,.26,.12,.13,8)])
     else:
         angle=np.arctan2(y,x)
         rad=np.hypot(x,y)
@@ -176,6 +207,8 @@ def optical_material(kind, spent=False):
     body=Image.fromarray(rgba)
     # One pre-baked soft diffraction halo: no multi-pass blur or per-individual allocations.
     opacity=np.clip(.21*ring(depth,-.020,.015)+.055*ring(depth,-.044,.025),0,1)*(1-mask)
+    if kind!=4 and not spent:
+        opacity=np.clip(.19*ring(depth,-.020,.019)+.075*ring(depth,-.050,.035),0,1)*(1-mask)
     outer=Image.new('RGBA',(N,N),(153,221,222,0))
     outer.putalpha(Image.fromarray(np.uint8(255*opacity)))
     if not spent and kind in (0,1,5):

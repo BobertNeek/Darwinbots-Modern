@@ -5,8 +5,8 @@
 | View | Silhouette and material |
 | --- | --- |
 | Overview | Below six logical pixels of radius, preserve the native dot. A softened, prefiltered overview tile introduces lineage-stable silhouettes without subpixel sparkle. |
-| Colony | Soft rod with a condensed ribbon; crescent swimmer with layered bands; trifold with a rosette; plant with bilateral ribs. Native colours and headings identify individuals. An actual tie reads as a fine sleeved strand. |
-| Inspection | Zoom scales the specimen beyond the former 28-pixel cap (up to 120 px radius). Paired membranes, grains, fluid pockets and refractive depth resolve. The six-spoked crystalline virus has a different material, but its saved endpoint stays intact. |
+| Colony | Rounded rods, bent vibrios, clustered cocci, photosynthetic pods, occasional spirals and chains. Soft relief and native pigment keep those silhouettes distinct. Native colours and headings identify individuals. An actual tie reads as a fine sleeved strand. |
+| Inspection | Zoom scales the specimen beyond the former 28-pixel cap (up to 120 px radius). A translucent grazing edge, layered cuticle and opaque diffuse core reveal matte inclusions and real differences in interior pattern. The plant has shallow lamellae distinct from the mobile forms. The six-spoked crystalline virus has a different material, but its saved endpoint stays intact. |
 
 The presenter composites a neutral, pre-baked five-tile atlas over each eligible native body, with no per-cell procedural shading or pass over neighbouring organisms. The same single draw uses independently prefiltered 24/72/256-pixel tiles selected by physical screen diameter. Classic/old-colour and transparent instances keep the old body, sizing and centre pick. Reticle geometry is cached per viewport size. The macro picker resolves the rotated contour, not its rectangular tile.
 

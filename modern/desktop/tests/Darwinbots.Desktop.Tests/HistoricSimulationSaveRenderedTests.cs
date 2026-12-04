@@ -97,9 +97,11 @@ public sealed class HistoricSimulationSaveRenderedTests
     }
 
     [Theory]
-    [InlineData(LegacyCommandId.FileSaveSimulation)]
-    [InlineData(LegacyCommandId.FileSaveWithoutMutations)]
-    public async Task OriginalSaveCommandsSuspendTheOwnerDuringThePickerAndWrite(LegacyCommandId command)
+    [InlineData(LegacyCommandId.FileSaveSimulation, false)]
+    [InlineData(LegacyCommandId.FileSaveWithoutMutations, false)]
+    [InlineData(LegacyCommandId.FileSaveSimulation, true)]
+    [InlineData(LegacyCommandId.FileSaveWithoutMutations, true)]
+    public async Task OriginalSaveCommandsSuspendTheOwnerDuringThePickerAndWrite(LegacyCommandId command, bool userPausesDuringWrite)
     {
         var engine = new RecordingEngineClient();
         await using var session = new SimulationSession(engine);
@@ -142,9 +144,14 @@ public sealed class HistoricSimulationSaveRenderedTests
 
                 await writeRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 await AssertOwnerIsPausedAsync(window, session);
+                if (userPausesDuringWrite)
+                {
+                    window.FindControl<Button>("PauseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("PAUSED", Assert.IsType<MainWindowViewModel>(window.DataContext).Status);
+                }
                 writeStream.SetResult(output);
                 Assert.True((await saving.WaitAsync(TimeSpan.FromSeconds(5))).Succeeded);
-                Assert.True(WindowField<DispatcherTimer>(window, "_runTimer").IsEnabled);
+                Assert.Equal(!userPausesDuringWrite, WindowField<DispatcherTimer>(window, "_runTimer").IsEnabled);
                 if (command == LegacyCommandId.FileSaveWithoutMutations)
                 {
                     Assert.Contains("SaveWithoutMutations", engine.Calls);
@@ -154,8 +161,13 @@ public sealed class HistoricSimulationSaveRenderedTests
                 {
                     Assert.Equal(12ul, BitConverter.ToUInt64(output.ToArray()));
                 }
-                await AdvanceOwnerAsync(window);
-                Assert.Equal(13ul, session.LatestSnapshot.Tick);
+                if (userPausesDuringWrite)
+                    Assert.Equal(12ul, session.LatestSnapshot.Tick);
+                else
+                {
+                    await AdvanceOwnerAsync(window);
+                    Assert.Equal(13ul, session.LatestSnapshot.Tick);
+                }
             }
             finally
             {
