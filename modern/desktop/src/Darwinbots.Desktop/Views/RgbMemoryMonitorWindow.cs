@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Darwinbots.Desktop.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -77,7 +78,7 @@ public sealed class RgbMemoryMonitorWindow : Window, IPersistentSnapshotToolWind
         {
             var row = index + 1;
             grid.Children.Add(new TextBlock { Text = labels[index], FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse(index == 0 ? "#A13D35" : index == 1 ? "#3E7C3B" : "#356D9C") }.With(Grid.RowProperty, row));
-            _addresses[index] = Number(1, 999, channels[index].Address, $"{labels[index]} address");
+            _addresses[index] = Number(1, 999, channels[index].Address, $"{labels[index]} address", identifier: true);
             _floors[index] = Number(-32_000, 32_000, channels[index].Floor, $"{labels[index]} floor");
             _ceilings[index] = Number(-32_000, 32_000, channels[index].Ceiling, $"{labels[index]} ceiling");
             grid.Children.Add(_addresses[index].With(Grid.RowProperty, row).With(Grid.ColumnProperty, 1));
@@ -205,9 +206,17 @@ public sealed class RgbMemoryMonitorWindow : Window, IPersistentSnapshotToolWind
         }
     }
 
-    private static NumericUpDown Number(decimal minimum, decimal maximum, decimal value, string name) =>
-        new NumericUpDown { Minimum = minimum, Maximum = maximum, Value = value, Width = 140 }
-            .With(AutomationProperties.NameProperty, name);
+    private static NumericUpDown Number(decimal minimum, decimal maximum, decimal value, string name, bool identifier = false)
+    {
+        NumericUpDown input = identifier
+            ? new NumericUpDown() : new SettingSlider();
+        input.Minimum = minimum;
+        input.Maximum = maximum;
+        input.Value = value;
+        input.Width = 140;
+        AutomationProperties.SetName(input, name);
+        return input;
+    }
     private static void AddHeader(Grid grid, string text, int column, int row) { var item = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#69716D") }.With(Grid.ColumnProperty, column).With(Grid.RowProperty, row); grid.Children.Add(item); }
     private static Button Button(string text, EventHandler<RoutedEventArgs> handler) { var button = new Button { Content = text, Background = Brush.Parse("#416E35"), Foreground = Brushes.White, FontWeight = FontWeight.Bold, Padding = new Thickness(12, 7) }; button.Click += handler; return button; }
 }

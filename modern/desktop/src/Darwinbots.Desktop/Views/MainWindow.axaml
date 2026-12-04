@@ -26,7 +26,11 @@
           <Button x:Name="StepButton" Classes="transport" Content="STEP" ToolTip.Tip="Advance one cycle (F7)" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="1" Click="Step_Click" />
           <Button x:Name="PauseButton" Classes="transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
           <Button x:Name="TurboButton" Content="TURBO" ToolTip.Tip="Toggle turbo simulation and viewport rendering" AutomationProperties.Name="Toggle turbo mode" KeyboardNavigation.TabIndex="3" Click="Turbo_Click" />
-          <ComboBox x:Name="RuntimeSpeed" Width="70" ToolTip.Tip="Simulation speed (F9)" AutomationProperties.Name="Simulation speed" KeyboardNavigation.TabIndex="4" SelectionChanged="Speed_Changed"><ComboBoxItem Content="1x"/><ComboBoxItem Content="5x"/><ComboBoxItem Content="20x"/><ComboBoxItem Content="MAX"/></ComboBox>
+          <Grid Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
+            <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Simulation speed (F9)"
+                                     AutomationProperties.Name="Simulation speed" KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
+            <TextBlock Grid.Column="1" Text="{Binding #RuntimeSpeed.Caption}" FontSize="10" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          </Grid>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
           <TextBlock Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
@@ -132,11 +136,11 @@
                 <Expander x:Name="EnergyExpander" Header="Energy" HorizontalContentAlignment="Stretch">
                   <StackPanel Spacing="6" Margin="4,5,0,4">
                     <TextBlock Text="Metabolism / tick" FontSize="11"/>
-                    <NumericUpDown x:Name="LiveMetabolism" Minimum="0" Maximum="100"/>
+                    <controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Live Metabolism" x:Name="LiveMetabolism" Minimum="0" Maximum="100"/>
                     <TextBlock Text="Plant energy ceiling" FontSize="11"/>
-                    <NumericUpDown x:Name="LivePlantEnergy" Minimum="0" Maximum="32000" Increment="10"/>
+                    <controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Live Plant Energy" x:Name="LivePlantEnergy" Minimum="0" Maximum="32000" Increment="10"/>
                     <TextBlock Text="Plant feeding to body" FontSize="11"/>
-                    <NumericUpDown x:Name="LiveFeedingToBody" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00"/>
+                    <controls:SettingSlider AutomationProperties.Name="Live Feeding To Body" x:Name="LiveFeedingToBody" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00"/>
                     <Button x:Name="ApplyEnergyButton" Content="APPLY ENERGY" Click="ApplyEnergy_Click"/>
                   </StackPanel>
                 </Expander>
@@ -182,14 +186,14 @@
                   <NumericUpDown x:Name="ModeSeedingOpponent" Minimum="0" Maximum="1000000" Value="0" />
                 </StackPanel>
                 <StackPanel Spacing="5" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}">
-                  <StackPanel Spacing="2"><TextBlock Text="Rounds" FontSize="10"/><NumericUpDown x:Name="ModeMinimumRounds" Minimum="1" Maximum="100" Value="5" /></StackPanel>
-                  <StackPanel Spacing="2"><TextBlock Text="Round cap / contest win target" FontSize="10"/><NumericUpDown x:Name="ModeMaximumRounds" Minimum="0" Maximum="100" Value="1" ToolTip.Tip="Use 0 for adaptive rounds in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Rounds" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Minimum Rounds" x:Name="ModeMinimumRounds" Minimum="1" Maximum="100" Value="5" /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Round cap / contest win target" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Maximum Rounds" x:Name="ModeMaximumRounds" Minimum="0" Maximum="100" Value="1" ToolTip.Tip="Use 0 for adaptive rounds in League or Contest." /></StackPanel>
                 </StackPanel>
                 <StackPanel Spacing="5" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}">
-                  <StackPanel Spacing="2"><TextBlock Text="Cycles" FontSize="10"/><NumericUpDown x:Name="ModeMaximumCycles" Minimum="0" Maximum="1000000000" Value="15000" ToolTip.Tip="Use 0 to disable the cycle limit in League or Contest." /></StackPanel>
-                  <StackPanel Spacing="2"><TextBlock Text="Population cap" FontSize="10"/><NumericUpDown x:Name="ModePopulationCap" Minimum="0" Maximum="1000000" Value="700" ToolTip.Tip="Use 0 to disable this population cap in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Cycles" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Maximum Cycles" x:Name="ModeMaximumCycles" Minimum="0" Maximum="1000000000" Value="15000" ToolTip.Tip="Use 0 to disable the cycle limit in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Population cap" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Population Cap" x:Name="ModePopulationCap" Minimum="0" Maximum="1000000" Value="700" ToolTip.Tip="Use 0 to disable this population cap in League or Contest." /></StackPanel>
                 </StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Energy handicap" FontSize="10"/><NumericUpDown x:Name="ModeEnergyHandicap" Minimum="-100000" Maximum="100000" Value="0" /></StackPanel>
+                <StackPanel Spacing="2"><TextBlock Text="Energy handicap" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Energy Handicap" x:Name="ModeEnergyHandicap" Minimum="-100000" Maximum="100000" Value="0" /></StackPanel>
                 <CheckBox x:Name="ModeRestartOnExtinction" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}" Content="RESTART AFTER EXTINCTION" IsChecked="True" FontSize="10" />
                 <CheckBox x:Name="ModeProhibitInformation" Content="PROHIBIT INFORMATION SHOTS" FontSize="10" />
                 <CheckBox x:Name="ModeProhibitViruses" Content="PROHIBIT VIRUSES" FontSize="10" />

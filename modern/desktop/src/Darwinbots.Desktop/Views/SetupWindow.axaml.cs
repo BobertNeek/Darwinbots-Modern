@@ -352,7 +352,7 @@ public sealed partial class SetupWindow : Window
                 species.Add(new SpeciesImport("Zerobot Feeder", sustenance == ZerobotSustenance.FeederReproducerVegetables ? FeederReproducerDna : FeederDna, true, 0xff4c963b, 60, 2_000, 20, true, 0.5f));
             }
         }
-        var speed = Speed.SelectedIndex switch { 0 => 1u, 1 => 5u, 2 => 20u, _ => 100u };
+        var speed = Speed.Ticks;
         float fieldWidth = (float)(WorldWidth.Value ?? 16_000);
         float fieldHeight = (float)(WorldHeight.Value ?? 12_000);
         return new WorldSetupOptions
@@ -579,19 +579,13 @@ public sealed partial class SetupWindow : Window
             "GPU" => 2,
             _ => 0,
         };
-        WorldWidth.Value = (decimal)setup.WorldWidth;
-        WorldHeight.Value = (decimal)setup.WorldHeight;
+        WorldWidth.LoadTrusted((decimal)setup.WorldWidth);
+        WorldHeight.LoadTrusted((decimal)setup.WorldHeight);
         _nativeFieldSize = setup.NativeFieldSize;
-        PopulationCap.Value = setup.PopulationCapacity;
-        VegetablePopulationCap.Value = setup.VegetablePopulationCap;
+        PopulationCap.LoadTrusted(setup.PopulationCapacity);
+        VegetablePopulationCap.LoadTrusted(setup.VegetablePopulationCap);
         Seed.Value = (decimal)setup.Seed;
-        Speed.SelectedIndex = setup.TicksPerUpdate switch
-        {
-            <= 1 => 0,
-            <= 5 => 1,
-            <= 20 => 2,
-            _ => 3,
-        };
+        Speed.LoadTicks(setup.TicksPerUpdate);
         Sustenance.SelectedIndex = (int)setup.ZerobotSustenance;
         AutomaticProgression.IsChecked = setup.AutomaticZerobotProgression;
         OrdinaryRestartToggle.IsChecked = setup.OrdinaryRestartOnExtinction;
@@ -643,7 +637,7 @@ public sealed partial class SetupWindow : Window
         Seed.Value = 1;
         PopulationCap.Value = 25_000;
         VegetablePopulationCap.Value = 500;
-        Speed.SelectedIndex = 3;
+        Speed.LoadTicks(100);
         Sustenance.SelectedIndex = 3;
         AutomaticProgression.IsChecked = true;
         OrdinaryRestartToggle.IsChecked = false;

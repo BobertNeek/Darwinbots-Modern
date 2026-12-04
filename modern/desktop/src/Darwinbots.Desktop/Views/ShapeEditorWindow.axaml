@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Darwinbots.Desktop.Views.ShapeEditorWindow"
         Title="Shape properties" Width="430" Height="650" MinWidth="390" MinHeight="600"
         WindowStartupLocation="CenterOwner" Background="#F4F0E6">
@@ -15,9 +15,9 @@
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Maximum X" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="MaximumX" Minimum="-1000000" Maximum="1000000" Increment="1" FormatString="0.0" /></Grid>
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Maximum Y" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="MaximumY" Minimum="-1000000" Maximum="1000000" Increment="1" FormatString="0.0" /></Grid>
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Color (ARGB hex)" VerticalAlignment="Center"/><TextBox Grid.Column="1" x:Name="ColorText" /></Grid>
-        <Grid ColumnDefinitions="*,150"><TextBlock Text="Opacity" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="OpacityValue" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00" /></Grid>
-        <Grid ColumnDefinitions="*,150"><TextBlock Text="Horizontal drift" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="DriftX" Minimum="-100000" Maximum="100000" Increment="0.1" FormatString="0.0" /></Grid>
-        <Grid ColumnDefinitions="*,150"><TextBlock Text="Vertical drift" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="DriftY" Minimum="-100000" Maximum="100000" Increment="0.1" FormatString="0.0" /></Grid>
+        <Grid ColumnDefinitions="*,150"><TextBlock Text="Opacity" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Opacity Value" Grid.Column="1" x:Name="OpacityValue" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00" /></Grid>
+        <Grid ColumnDefinitions="*,150"><TextBlock Text="Horizontal drift" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Drift X" Grid.Column="1" x:Name="DriftX" Minimum="-100000" Maximum="100000" Increment="0.1" FormatString="0.0" /></Grid>
+        <Grid ColumnDefinitions="*,150"><TextBlock Text="Vertical drift" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Drift Y" Grid.Column="1" x:Name="DriftY" Minimum="-100000" Maximum="100000" Increment="0.1" FormatString="0.0" /></Grid>
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Vision policy" VerticalAlignment="Center"/><ComboBox Grid.Column="1" x:Name="VisionPolicy"><ComboBoxItem Content="Opaque"/><ComboBoxItem Content="See through"/></ComboBox></Grid>
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Shot policy" VerticalAlignment="Center"/><ComboBox Grid.Column="1" x:Name="ShotPolicy"><ComboBoxItem Content="Absorb"/><ComboBoxItem Content="Pass through"/><ComboBoxItem Content="Reflect"/></ComboBox></Grid>
       </StackPanel>

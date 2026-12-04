@@ -11,7 +11,7 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class ControlSurfaceBindingTests
 {
     private static readonly Regex EventBinding = new(
-        "\\b(?:Click|KeyDown|SelectionChanged|IsCheckedChanged|Opened|Closed|PointerPressed|PointerMoved|PointerReleased|DoubleTapped)=\"(?<handler>[A-Za-z_][A-Za-z0-9_]*)\"",
+        "\\b(?:Click|KeyDown|ValueChanged|SelectionChanged|IsCheckedChanged|Opened|Closed|PointerPressed|PointerMoved|PointerReleased|DoubleTapped)=\"(?<handler>[A-Za-z_][A-Za-z0-9_]*)\"",
         RegexOptions.CultureInvariant);
 
     [Fact]

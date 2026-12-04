@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Darwinbots.Desktop.Views.FileTeleporterEditorWindow"
         Title="Offline file teleporter" Width="520" Height="690" MinWidth="480" MinHeight="620"
         WindowStartupLocation="CenterOwner" Background="#F4F0E6">
@@ -11,13 +11,13 @@
       <StackPanel Spacing="9">
         <Grid ColumnDefinitions="*,180"><TextBlock Text="Center X" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="CenterX" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
         <Grid ColumnDefinitions="*,180"><TextBlock Text="Center Y" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="CenterY" Minimum="0" Maximum="1000000" Increment="1" /></Grid>
-        <Grid ColumnDefinitions="*,180"><TextBlock Text="Radius" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="Radius" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,180"><TextBlock Text="Radius" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Radius" Grid.Column="1" x:Name="Radius" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
         <TextBlock Text="INBOUND PATH" FontWeight="Bold" Margin="0,8,0,0" />
         <TextBox x:Name="InboundPath" PlaceholderText="Optional existing local directory" />
         <TextBlock Text="OUTBOUND PATH" FontWeight="Bold" />
         <TextBox x:Name="OutboundPath" PlaceholderText="Optional existing local directory" />
-        <Grid ColumnDefinitions="*,180"><TextBlock Text="Poll interval" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="PollInterval" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
-        <Grid ColumnDefinitions="*,180"><TextBlock Text="Capacity per poll" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="Capacity" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,180"><TextBlock Text="Poll interval" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Poll Interval" Grid.Column="1" x:Name="PollInterval" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
+        <Grid ColumnDefinitions="*,180"><TextBlock Text="Capacity per poll" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Capacity" Grid.Column="1" x:Name="Capacity" Minimum="1" Maximum="1000000" Increment="1" /></Grid>
         <CheckBox x:Name="TeleportVegetables" Content="Transfer vegetables" />
         <CheckBox x:Name="TeleportCorpses" Content="Transfer corpses" />
         <CheckBox x:Name="TeleportHeterotrophs" Content="Transfer heterotrophs" />
