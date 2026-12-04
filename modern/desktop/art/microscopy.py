@@ -17,20 +17,49 @@ t = np.linspace(0, 2 * np.pi, 160, endpoint=False)
 cs, sn = np.cos(t), np.sin(t)
 
 
+def bead_union(beads):
+    """The radially connected union of round pods. Tiny smoothing at each weld."""
+    edge=np.zeros_like(t)
+    for cx,cy,r in beads:
+        a=cx*cs+cy*sn
+        d=r*r-cx*cx-cy*cy+a*a
+        edge=np.maximum(edge,np.where(d>=0,a+np.sqrt(np.maximum(0,d)),0))
+    edge=gaussian_filter(edge,.78,mode='wrap')
+    return edge*cs,edge*sn
+
+
+def tube(a,b,r):
+    """Sweep a round-capped, sometimes tapered capsule over a centerline."""
+    turn=np.arctan2(np.gradient(b),np.gradient(a))
+    nx,ny=-np.sin(turn),np.cos(turn)
+    forward=np.linspace(turn[-1]+np.pi/2,turn[-1]-np.pi/2,45)[1:-1]
+    rear=np.linspace(turn[0]-np.pi/2,turn[0]-3*np.pi/2,45)[1:-1]
+    return (np.r_[a+r*nx,a[-1]+r[-1]*np.cos(forward),(a-r*nx)[::-1],a[0]+r[0]*np.cos(rear)],
+            np.r_[b+r*ny,b[-1]+r[-1]*np.sin(forward),(b-r*ny)[::-1],b[0]+r[0]*np.sin(rear)])
+
+
+COCCI=[(-.34,-.04,.48),(.31,-.27,.43),(.33,.39,.45),(-.29,.43,.36)]
+BEADS=[(-.56,-.03,.36),(-.10,.03,.43),(.33,-.05,.37),(.60,.11,.31)]
+
+
 def contour(kind):
-    if kind == 0:             # A soft rod with overlapping lobes at each pole.
-        return .93*np.sign(cs)*abs(cs)**.72, .62*sn*(.95-.09*np.cos(2*t))+.045*cs*cs
-    if kind == 1:             # An asymmetric, tapered crescent.
-        return .93*cs, .51*sn*(1-.14*cs)-.18+.44*cs*cs+.09*cs
-    if kind == 2:             # A soft trifold disk.
-        k=.81+.095*np.cos(3*t-.52)+.032*np.sin(2*t)
-        return k*cs,k*sn
-    if kind == 3:             # A glass lance, broad in the middle, pinched at the tips.
-        return .96*cs,.58*sn*(.52+.48*sn**2)+.095*cs
-    # An icosahedral courier in the game's packet layer, not a living animal.
+    u=np.linspace(-1,1,100)
+    if kind==0:   # Bacillus: plump capsule with subtly swollen poles.
+        return tube(.55*u,.055*np.sin(u*2),.40+.04*u*u+.018*u)
+    if kind==1:   # Vibrio: a bent, tapered tube rather than a flat triangular wedge.
+        return tube(.65*u,.38*u*u-.18+.10*u,.245-.038*u+.025*np.sin(u*np.pi))
+    if kind==2:   # Cocci: a compact clover of four plump pods.
+        return bead_union(COCCI)
+    if kind==3:   # The game's photosynthetic cells: swollen, gourd-like glass pod.
+        k=1+.057*np.cos(5*t-.4)
+        return .91*k*cs,.66*k*sn*(.82+.18*np.abs(sn))+.08*cs
+    if kind==5:   # An occasional alternating wave, rounded all the way around.
+        return tube(.68*u,.33*np.sin(u*np.pi*.98),.25-.037*u*u)
+    if kind==6:   # A soft chain, continuous but visually segmented.
+        return bead_union(BEADS)
+    # Preserve the crystalline courier's prior silhouette: it isn't a cell.
     k=.48+.11*(np.cos(6*t)+1)/2+.29*np.maximum(0,np.cos(6*t))**8
     return k*cs,k*sn
-
 
 def profile(cx,cy,rx,ry,tilt=0):
     dx,dy=x-cx,y-cy
@@ -53,15 +82,13 @@ def waterdrop(cx,cy,rx,ry,tilt):
     return -.22*np.exp(-d*d*1.75)-.23*ring(d,.84,.14)+.22*ring(d,1.03,.1)+.28*np.exp(-catch**2)
 
 
-def condensed_ribbon(cx,cy,span,drift,phase):
-    u = np.linspace(0,1,240)
-    arc = np.sin(np.pi*u)**.52
-    hx = cx + span*(u-.5) + .048*arc*np.sin(14*u+phase)
-    hy = cy + drift*(u-.5) + .15*arc*np.sin(10*u+phase)
-    wide=curved_band((hx,hy),.048)
-    lip=curved_band((hx,hy-.015),.013)
-    core=curved_band((hx,hy+.01),.011)
-    return -.26*wide+.31*lip-.24*core
+def plush(cx,cy,rx,ry,tilt):
+    """Broad diffused light and a translucent pocket read at every objective."""
+    d=profile(cx,cy,rx,ry,tilt)
+    cap=profile(cx-.19*rx,cy-.30*ry,.67*rx,.28*ry,tilt)
+    belly=profile(cx+.03*rx,cy+.41*ry,.83*rx,.31*ry,tilt)
+    return (.18*np.exp(-d*d)-.28*ring(d,.94,.14)
+            +.35*np.exp(-cap*cap)-.37*np.exp(-belly*belly))
 
 
 def optical_material(kind):
@@ -81,57 +108,45 @@ def optical_material(kind):
     rng=np.random.default_rng(415+kind)
     grain=rng.normal(size=x.shape)
     grey+=gaussian_filter(grain,1.1)*.055+gaussian_filter(grain,4)*.23
-    if kind != 4:
-        lens=np.exp(-profile(-.28,-.20,.63,.29,-.38)**2)
-        shadow=np.exp(-profile(.17,.21,.73,.29,-.23)**2)
-        grey+=np.clip(depth/.14,0,1)*(.25*lens-.33*shadow)
-        # Defocused contents at another optical plane; no added render layer.
-        haze=gaussian_filter(grain,12)
-        grey+=np.clip(depth/.16,0,1)*np.clip(haze*2.1,-.10,.10)
+    if kind!=4:
+        # An opalescent slab with a soft top light. Large accents instead of
+        # grain hidden at motion scale: body first, then a couple of readable sacs.
+        face=np.clip(depth/.16,0,1)
+        grey=.04+.35*rimlight*np.exp(-np.maximum(depth,0)/.27)
+        grey+=.31*ring(depth,.067,.034)-.30*ring(depth,.025,.018)
+        grey+=.24*face*np.exp(-profile(-.36,-.27,.57,.31,-.23)**2)
+        grey-=.24*face*np.exp(-profile(.25,.34,.70,.25,-.2)**2)
+        grey+=gaussian_filter(grain,2.3)*.065
     inner=np.zeros_like(x)
-    if kind in (0,1,2):
-        if kind==0:
-            inner+=condensed_ribbon(-.045,-.035,.92,.13,.18)
-            inner+=condensed_ribbon(-.08,.09,.61,-.12,1.35)*.58
-            droplets=[(-.57,-.15,.14,.11,-.2),(.43,.16,.19,.13,.2),(-.29,.27,.11,.09,-.4),
-                      (.48,-.23,.135,.10,-.6),(-.47,.11,.07,.055,0),(.13,-.29,.077,.06,0)]
-        elif kind==1:
-            u=np.linspace(0,1,200)
-            for lane in range(3):
-                hx=-.62+u*1.22
-                hy=-.21+.43*hx**2+(.078*(lane-1))+.032*np.sin(u*12+lane)
-                inner+=-.23*curved_band((hx,hy),.033)+.23*curved_band((hx,hy-.022),.011)
-            droplets=[(-.45,.065,.17,.105,-.25),(.40,.035,.17,.13,.43),(-.08,.09,.10,.06,0),
-                      (.13,-.40,.085,.065,0)]
-        else:
-            # Reticulated central rosette: merged arcs, with light caught at each junction.
-            d=profile(-.06,-.04,.40,.31,-.3)
-            ridge=d+.13*np.sin(np.arctan2(y+.04,x+.06)*5)
-            inner+=-.28*ring(ridge,.80,.17)+.28*ring(ridge,.93,.083)-.14*np.exp(-d*d)
-            for j in range(5):
-                phi=j*np.pi*2/5-.42
-                inner+=waterdrop(-.06+.16*np.cos(phi),-.04+.135*np.sin(phi),.072,.056,phi)
-            droplets=[(-.42,.20,.14,.10,-.8),(.32,-.21,.15,.12,-.45),(.27,.27,.16,.10,.6)]
-        for drop in droplets: inner+=waterdrop(*drop)
-        # Faint grain condensed into small inclusions, not screen-space visual noise.
-        for _ in range(33):
-            cx,cy=rng.uniform(-.72,.72),rng.uniform(-.42,.42)
-            r=rng.uniform(.016,.040)
-            inner+=waterdrop(cx,cy,r,r*.79,0)*.68
+    if kind==0:
+        inner+=plush(-.24,-.03,.32,.26,.26)
+        inner+=plush(.28,.05,.25,.25,-.28)
+        for q in [(.48,-.12,.11,.086,.37),(-.49,.17,.09,.066,-.72),(.04,-.19,.078,.061,0)]:
+            inner+=waterdrop(*q)*.72
+    elif kind==1:
+        u=np.linspace(-.80,.84,180)
+        hx=.65*u
+        hy=.38*u*u-.18+.10*u
+        inner-=.24*curved_band((hx,hy+.05),.075)
+        inner+=.35*curved_band((hx,hy-.067),.042)
+        for q in [(-.4,-.05,.15,.13,.41),(-.04,-.09,.13,.09,-.27),(.32,-.02,.14,.09,.73)]:
+            inner+=plush(*q)
+    elif kind in (2,6):
+        for cx,cy,r in COCCI if kind==2 else BEADS:
+            inner+=plush(cx,cy,r*.94,r*.93,-.12)
+            inner+=.34*np.exp(-profile(cx-r*.30,cy-r*.36,r*.25,r*.11,-.33)**2)
     elif kind==3:
-        # Two opposite rib fans and a pale central raphe, from pole to pole.
-        for sign in [-1,1]:
-            for i in range(-6,7):
-                hx=i*.11
-                u=np.linspace(.03,1,95)
-                length=.38*(1-abs(hx)**1.5)
-                xx=hx+sign*.055*u-.23*hx*u**1.6
-                yy=.095*xx+sign*(.032+length*u)
-                inner+=-.33*curved_band((xx,yy),.022)+.24*curved_band((xx-.014,yy),.010)
-                for f in [.35,.68]:
-                    inner+=-.30*np.exp(-((x-np.interp(f,u,xx))/.017)**2-((y-np.interp(f,u,yy))/.019)**2)
-        inner+=.38*ring(y-.095*x,0,.017)-.23*ring(y-.095*x,.030,.010)
-        for cx in [-.38,.31]: inner+=waterdrop(cx,.095*cx,.14,.057,.09)
+        for q in [(-.37,-.02,.25,.30,.49),(-.01,-.09,.24,.36,.46),(.31,.01,.24,.33,.41)]:
+            inner+=plush(*q)
+        inner+=waterdrop(-.13,.27,.18,.09,-.14)*.64
+    elif kind==5:
+        u=np.linspace(-.87,.87,180)
+        hx=.68*u
+        hy=.33*np.sin(u*np.pi*.98)
+        inner-=.31*curved_band((hx,hy+.07),.071)
+        inner+=.35*curved_band((hx,hy-.07),.043)
+        for q in [(-.46,-.26,.132,.10,-.17),(.03,.02,.105,.093,.45),(.43,.31,.11,.075,-.4)]:
+            inner+=waterdrop(*q)*.76
     else:
         angle=np.arctan2(y,x)
         rad=np.hypot(x,y)
@@ -151,14 +166,14 @@ def optical_material(kind):
     opacity=np.clip(.21*ring(depth,-.020,.015)+.055*ring(depth,-.044,.025),0,1)*(1-mask)
     outer=Image.new('RGBA',(N,N),(153,221,222,0))
     outer.putalpha(Image.fromarray(np.uint8(255*opacity)))
-    if kind in (0,1):
+    if kind in (0,1,5):
         u=np.linspace(0,1,100)
-        # A couple of fine grazing filaments stay inside the specimen tile.
-        for offset in [-.027,.023]:
-            hx=-.82-.13*np.sin(u*2.8)+.36*u*u
-            hy=(.08 if kind==0 else .27)-.82*u+.046*np.sin(u*11)+offset*np.sin(u*np.pi)
+        start=.09 if kind==0 else .16 if kind==1 else -.15
+        for offset in [-.06,.06]:
+            hx=-.80-.16*np.sin(u*2.6)+.37*u*u
+            hy=start-.74*u+.063*np.sin(u*10)+offset*np.sin(u*np.pi)
             xy=list(zip((hx+1)*N/2,(hy+1)*N/2))
-            ImageDraw.Draw(outer).line(xy,fill=(183,228,224,146),width=1)
+            ImageDraw.Draw(outer).line(xy,fill=(190,231,221,171),width=2)
     d='M'+' L'.join(f'{u:.3f},{v:.3f}' for u,v in zip(a,b))+' Z'
     return d,Image.alpha_composite(outer,body),field
 
@@ -167,10 +182,12 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--proof',type=Path)
     opts=parser.parse_args()
-    atlas=Image.new('RGBA',(N*5,N))
+    pigments=['#54cbbd','#efad6e','#cd9ae6','#b1db75','#ec9c89','#7bb9f3','#e8a0bc']
+    count=len(pigments)
+    atlas=Image.new('RGBA',(N*count,N))
     proof=Image.new('RGB',atlas.size,(22,41,51))
     paths=[]
-    for i,pigment in enumerate(['#54cbbd','#efad6e','#c991c0','#abd177','#ec9c89']):
+    for i,pigment in enumerate(pigments):
         d,tile,mask=optical_material(i)
         paths.append(d)
         atlas.paste(tile,(i*N,0))
@@ -183,8 +200,8 @@ if __name__=='__main__':
     # sparkle and dark inclusions vanish. Filter each tile in isolation so the
     # neighbouring lineage never bleeds across the edge of a mip.
     for name, pixels in [('overview',24),('colony',72)]:
-        strip=Image.new('RGBA',(pixels*5,pixels))
-        for i in range(5):
+        strip=Image.new('RGBA',(pixels*count,pixels))
+        for i in range(count):
             source=atlas.crop((i*N,0,(i+1)*N,N))
             tile=source.resize((pixels,pixels),Image.Resampling.LANCZOS)
             if name=='overview':
