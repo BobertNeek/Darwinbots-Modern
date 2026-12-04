@@ -27,7 +27,7 @@ public sealed class RecoveryIntegrityTests
                 "last-exit" => storage.FindLastExitSimulation,
                 _ => storage.FindRestartContinuation,
             };
-            byte[] original = [68, 66, 51, 83, 11];
+            var original = CheckpointFrameTests.FramedPayload(11);
             await save(original);
             var previous = Assert.IsType<string>(find());
             await Assert.ThrowsAsync<InvalidDataException>(() => save(ReadOnlyMemory<byte>.Empty));
@@ -48,7 +48,7 @@ public sealed class RecoveryIntegrityTests
             var directory = profile.CreateSubdirectory("Autosaves");
             var good = Path.Combine(directory.FullName, "autosave-20261201-121500-0000000.db3s");
             var empty = Path.Combine(directory.FullName, "autosave-20261201-121501-0000000.db3s");
-            byte[] original = [68, 66, 51, 83, 11];
+            var original = CheckpointFrameTests.FramedPayload(11);
             await File.WriteAllBytesAsync(good, original);
             await File.WriteAllBytesAsync(empty, []);
             Assert.Equal(good, storage.FindLatestAutosave());
@@ -68,7 +68,7 @@ public sealed class RecoveryIntegrityTests
         try
         {
             var storage = new AvaloniaDesktopStorageService(profile.FullName);
-            byte[] original = [68, 66, 51, 83, 13];
+            var original = CheckpointFrameTests.FramedPayload(13);
             await storage.SaveAutosaveAsync(original);
             var boundary = new DateTime(2026, 12, 1, 18, 0, 0);
             var truncated = Path.Combine(profile.CreateSubdirectory("Autosaves/Backups").FullName, "autosave-20261201-180000.db3s");
@@ -77,7 +77,7 @@ public sealed class RecoveryIntegrityTests
                 .Select(_ => storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None)));
             var restored = Assert.IsType<string>(Assert.Single(recovered.Distinct()));
             Assert.Equal(original, await File.ReadAllBytesAsync(restored));
-            await storage.SaveAutosaveAsync(new byte[] { 11 });
+            await storage.SaveAutosaveAsync(CheckpointFrameTests.FramedPayload(11));
             Assert.Equal(restored, await storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None));
             Assert.Equal(original, await File.ReadAllBytesAsync(restored));
         }
