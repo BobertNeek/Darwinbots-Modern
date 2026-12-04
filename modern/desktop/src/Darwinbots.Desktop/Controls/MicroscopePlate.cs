@@ -35,6 +35,29 @@ internal static class MicroscopePlate
             context.DrawImage(Relief, new Rect(form * Tile, 0, Tile, Tile), UnitTile);
     }
 
+    internal static StreamGeometry EtchReticle(Size size, double spacing)
+    {
+        var marks = new StreamGeometry();
+        using var path = marks.Open();
+        for (var x = spacing; x < size.Width; x += spacing)
+        for (var y = spacing; y < size.Height; y += spacing)
+        {
+            path.BeginFigure(new Point(x - 2.5, y), false);
+            path.LineTo(new Point(x + 2.5, y));
+            path.EndFigure(false);
+            path.BeginFigure(new Point(x, y - 2.5), false);
+            path.LineTo(new Point(x, y + 2.5));
+            path.EndFigure(false);
+        }
+        return marks;
+    }
+
+    internal static bool Contains(Vector offset, double radius, double angle, int form)
+    {
+        var (sin, cos) = Math.SinCos(angle);
+        return Outlines[form].FillContains(new Point((cos * offset.X + sin * offset.Y) / radius, (-sin * offset.X + cos * offset.Y) / radius));
+    }
+
     private static Stream Open(string name) => AssetLoader.Open(
         new Uri($"avares://Darwinbots.Desktop/Assets/Microscopy/{name}"));
 
