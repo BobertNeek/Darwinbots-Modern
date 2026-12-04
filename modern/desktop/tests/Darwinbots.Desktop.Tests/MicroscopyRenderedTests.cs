@@ -13,6 +13,73 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class MicroscopyRenderedTests
 {
     [Fact]
+    public async Task OrdinaryObjectiveGivesOnlyAnAirborneCourierACompactFacet()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            const int width = 480, height = 300;
+            const int x = 240, y = 135;
+            const uint cyan = 0xff00ffff;
+            var key = new OrganismKey(0, 1);
+            var ordinary = new ShotSnapshot(key, [6005, 7005], [6005, 7005], [0, 0], -2, 1, 4, 20, 10, false, cyan);
+            var courier = ordinary with { Kind = -7, End = [8005, 4505], Start = [7945, 4505] };
+            var actor = new OrganismSnapshot(key.Slot, key.Generation, [8005, 6905], [0, 0], 900, 60);
+            var snapshot = new EngineSnapshot(8, 1, "CPU", [actor])
+            {
+                WorldSize = [16000, 10000], NativeCycle = 8, NativeScenePalette = new(0xffcadcda, 0xff3d2c08),
+                RenderInstances = [new(key.Slot, actor.Position, 60, cyan) { Generation = key.Generation }],
+            };
+            var view = new WorldViewport
+            {
+                ToroidalWorld = false, FixedRatio = true, ShowResourceGauges = false,
+                ShowMovementVectors = false, ShowSelectedVision = false,
+            };
+            var window = new Window { Content = view, Width = width, Height = height };
+            using var image = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                Assert.Equal(1d, view.Zoom);
+                byte[] Capture(params ShotSnapshot[] shots)
+                {
+                    view.SetSnapshot(snapshot with { Shots = shots });
+                    image.Render(view);
+                    using var rgba = new WriteableBitmap(image.PixelSize, image.Dpi, PixelFormat.Rgba8888, AlphaFormat.Unpremul);
+                    using var pixels = rgba.Lock();
+                    image.CopyPixels(pixels);
+                    var bytes = new byte[pixels.RowBytes * height];
+                    Marshal.Copy(pixels.Address, bytes, 0, bytes.Length);
+                    Assert.Equal(4 * width, pixels.RowBytes);
+                    return bytes;
+                }
+                var quiet = Capture(ordinary);
+                var shown = Capture(ordinary, courier);
+                var changed = 0;
+                for (var py = 0; py < height; py++)
+                for (var px = 0; px < width; px++)
+                {
+                    var at = (py * width + px) * 4;
+                    if (quiet.AsSpan(at, 3).SequenceEqual(shown.AsSpan(at, 3))) continue;
+                    changed++;
+                    Assert.InRange(px, x - 3, x + 3);
+                    Assert.InRange(py, y - 3, y + 3);
+                }
+                Assert.InRange(changed, 10, 32);
+                Assert.Equal(new byte[] { 0, 255, 255 }, shown.AsSpan((y * width + x) * 4, 3).ToArray());
+                Assert.Equal(quiet, Capture(ordinary, courier with { Stored = true }));
+                Assert.Equal(quiet, Capture(ordinary, courier with { Alive = false }));
+                view.OldColors = true;
+                var classicQuiet = Capture(ordinary);
+                var classicShot = Capture(ordinary, courier);
+                Assert.Equal(1, Enumerable.Range(0, width * height).Count(i =>
+                    !classicQuiet.AsSpan(i * 4, 3).SequenceEqual(classicShot.AsSpan(i * 4, 3))));
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RealViewportAddsCellReliefAndVirusShellWithoutRecoloringDistantBotsOrSavedPacket()
     {
         await DesktopTestApplication.Session.Dispatch(() =>

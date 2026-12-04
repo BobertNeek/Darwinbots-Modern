@@ -1099,14 +1099,25 @@ public sealed class WorldViewport : Control
                 _ => ShotOwnerColor(shot.Owner),
             };
             var end = new Point(shot.End[0] * scaleX + _pan.X, shot.End[1] * scaleY + _pan.Y);
-            // Magnify a fictional faceted virus shell only on close inspection. The
-            // saved-color endpoint, trails and one-cycle typed impacts remain authoritative.
-            if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 2
-                && IsOnScreen(end, 19))
+            // Distinguish an airborne courier from an ordinary point shot at play
+            // scale. The saved-color endpoint and typed impacts remain authoritative.
+            if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 1
+                && IsOnScreen(end, _zoom >= 2 ? 19 : 4))
             {
-                var shellRadius = Math.Clamp(2.5 * _zoom, 5, 18);
-                MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
-                    new SolidColorBrush(color), _objectiveDpi);
+                if (_zoom >= 2)
+                {
+                    var shellRadius = Math.Clamp(2.5 * _zoom, 5, 18);
+                    MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
+                        new SolidColorBrush(color), _objectiveDpi);
+                }
+                else if (!shot.ImpactFlash)
+                {
+                    var halfWidth = nativeDrawWidth / 2;
+                    var center = shot.Color.HasValue
+                        ? new Point(Math.Floor(end.X) + halfWidth, Math.Floor(end.Y) + halfWidth)
+                        : end;
+                    MicroscopePlate.DrawCompactCourier(context, center);
+                }
             }
             if (!drawFlash && shot.Color is not null)
             {

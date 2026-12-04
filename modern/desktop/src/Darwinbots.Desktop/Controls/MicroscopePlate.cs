@@ -19,6 +19,9 @@ internal static class MicroscopePlate
     // The soft overlap lip is baked into the overview material. Keep the thin
     // geometry stroke for uncached colours as well as the hot sprite path.
     private static readonly Pen OverviewLip = new(new SolidColorBrush(Color.FromArgb(139, 19, 34, 40)), 0.035);
+    private static readonly Geometry CourierFacet = Geometry.Parse("M0,-2.5 L2.5,0 L0,2.5 L-2.5,0 Z");
+    private static readonly IBrush CourierGlaze = new ImmutableSolidColorBrush(Color.FromArgb(130, 180, 247, 237));
+    private static readonly Pen CourierOutline = new(new ImmutableSolidColorBrush(Color.FromArgb(188, 25, 47, 53)), 0.75);
     private static readonly IBrush CollapsedCenter = new SolidColorBrush(Color.FromArgb(200,29,42,48));
     private static readonly Geometry[] Outlines = ReadOutlines();
     private static readonly Bitmap Overview = ReadRelief("relief-overview.png");
@@ -181,6 +184,14 @@ internal static class MicroscopePlate
             _misses.Clear();
             _bytes = 0;
         }
+    }
+
+    internal static void DrawCompactCourier(DrawingContext context, Point center)
+    {
+        // A sub-cell crystal silhouette. The caller paints the exact native
+        // endpoint afterward, so this adds shape without replacing shot pigment.
+        using var translate = context.PushTransform(new Matrix(1, 0, 0, 1, center.X, center.Y));
+        context.DrawGeometry(CourierGlaze, CourierOutline, CourierFacet);
     }
 
     internal static void MarkCollapsedDot(DrawingContext context, Point center, double radius)
