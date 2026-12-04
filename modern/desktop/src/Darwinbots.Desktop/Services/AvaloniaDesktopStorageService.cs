@@ -459,17 +459,26 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             .OrderByDescending(path => path, StringComparer.Ordinal);
 
+    // An interrupted older save may have a valid name but no world for the engine to reopen.
+    private static bool ContainsWorldBytes(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
+
+    private static void RequireWorldBytes(ReadOnlyMemory<byte> save)
+    {
+        if (save.IsEmpty) throw new InvalidDataException("Cannot save an empty simulation.");
+    }
+
     public string? FindLatestAutosave()
     {
         var directory = AutosaveDirectory();
         return Directory.Exists(directory)
-            ? RollingCheckpoints(directory).FirstOrDefault()
+            ? RollingCheckpoints(directory).FirstOrDefault(ContainsWorldBytes)
             : null;
     }
 
     public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save)
     {
         var directory = AutosaveDirectory();
+        RequireWorldBytes(save);
         var stamp = DateTime.UtcNow;
         while (true)
         {
@@ -486,8 +495,12 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             }
         }
 
-        foreach (var stale in RollingCheckpoints(directory).Skip(5))
-            File.Delete(stale);
+        var remaining = 5;
+        foreach (var checkpoint in RollingCheckpoints(directory))
+        {
+            if (remaining == 0) File.Delete(checkpoint);
+            else if (ContainsWorldBytes(checkpoint)) remaining--;
+        }
     }
 
     public async Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken)
@@ -495,8 +508,17 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Path.Combine(AutosaveDirectory(), "Backups");
         var stamp = localBoundary.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var path = Path.Combine(directory, $"autosave-{stamp}.db3s");
-        if (File.Exists(path)) return path;
+        // Do not overwrite an older archive (or one being published by another helper).
+        // If the expected file was truncated, publish a replacement beside it and reuse it on retry.
+        string path;
+        for (var attempt = 0; ; attempt++)
+        {
+            var suffix = attempt == 0 ? "" : $"-recovered-{attempt}";
+            path = Path.Combine(directory, $"autosave-{stamp}{suffix}.db3s");
+            var archived = new FileInfo(path);
+            if (!archived.Exists) break;
+            if (archived.Length > 0) return path;
+        }
         if (FindLatestAutosave() is not { } sourcePath) return null;
 
         await using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
@@ -511,7 +533,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
             cancellationToken.ThrowIfCancellationRequested();
             try { File.Move(temporary, path); }
-            catch (IOException) when (File.Exists(path)) { /* Another window already archived this boundary. */ }
+            catch (IOException) when (ContainsWorldBytes(path)) { /* Another window already archived this boundary. */ }
             return path;
         }
         finally { File.Delete(temporary); }
@@ -521,21 +543,27 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     public string? FindLastExitSimulation()
     {
-        var file = new FileInfo(LastExitSimulationPath());
-        return file.Exists && file.Length > 0 ? file.FullName : null;
+        var path = LastExitSimulationPath();
+        return ContainsWorldBytes(path) ? path : null;
     }
 
     public Task SaveLastExitSimulationAsync(ReadOnlyMemory<byte> save) =>
-        WriteProfileFileAsync(LastExitSimulationPath(), save);
+        WriteRecoveryWorldAsync(LastExitSimulationPath(), save);
 
     public string? FindRestartContinuation()
     {
-        var file = new FileInfo(RestartContinuationPath());
-        return file.Exists ? file.FullName : null;
+        var path = RestartContinuationPath();
+        return ContainsWorldBytes(path) ? path : null;
     }
 
     public Task SaveRestartContinuationAsync(ReadOnlyMemory<byte> save) =>
-        WriteProfileFileAsync(RestartContinuationPath(), save);
+        WriteRecoveryWorldAsync(RestartContinuationPath(), save);
+
+    private static Task WriteRecoveryWorldAsync(string path, ReadOnlyMemory<byte> save)
+    {
+        RequireWorldBytes(save);
+        return WriteProfileFileAsync(path, save);
+    }
 
     public void ClearRestartContinuation()
     {
