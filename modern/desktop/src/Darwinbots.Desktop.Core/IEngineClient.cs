@@ -101,6 +101,7 @@ public interface IEngineClient : IDisposable
         throw new NotSupportedException("Robot descriptions are unavailable in this engine client.");
     string ExportDna(uint slot, uint generation);
     string ReadRobotDna(uint slot, uint generation, uint? markerPosition = null) => ExportDna(slot, generation);
+    DnaParentComparison CompareLiveParentDna(DnaCellIdentity cell) => new(DnaParentComparisonStatus.Unavailable);
     string ExportOriginalDnaFile(uint slot, uint generation) => ExportDna(slot, generation);
     string ExportSpeciesTemplateDna(uint species) =>
         throw new NotSupportedException("This engine client does not support startup species DNA export.");

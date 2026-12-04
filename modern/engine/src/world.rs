@@ -62,6 +62,9 @@ mod native_io;
 #[path = "world/native_reproduction.rs"]
 mod native_reproduction;
 
+#[path = "world/dna_ancestry.rs"]
+mod dna_ancestry;
+
 #[path = "world/ordinary_restart.rs"]
 mod ordinary_restart;
 pub(crate) use ordinary_restart::NativeRestartBinding;

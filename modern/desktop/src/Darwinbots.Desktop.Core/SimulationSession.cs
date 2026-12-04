@@ -498,6 +498,15 @@ public sealed class SimulationSession : IAsyncDisposable
         return result ?? throw new InvalidDataException("Engine returned no Robot Info DNA.");
     }
 
+    public async Task<DnaParentComparison> CompareLiveParentDnaAsync(DnaCellIdentity cell,
+        CancellationToken cancellationToken = default)
+    {
+        DnaParentComparison? result = null;
+        await Enqueue(engine => result = engine.CompareLiveParentDna(cell), cancellationToken, publishSnapshot: false)
+            .ConfigureAwait(false);
+        return result ?? throw new InvalidDataException("The engine returned no parent DNA comparison.");
+    }
+
     public Task<Db2RobotFile> ExportRobotFileAsync(uint slot, uint generation, CancellationToken cancellationToken = default) =>
         ExportRobotFileAsync(slot, generation, originalFileFormat: false, cancellationToken);
 

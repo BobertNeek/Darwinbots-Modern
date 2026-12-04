@@ -69,6 +69,12 @@ public sealed class RobotDetailsWindow : Window
     };
     private readonly TextBox _dna = new() { Name = "RobotDnaText" };
     private readonly Button? _markDnaLocation;
+    private readonly Button? _compareParentDna;
+    private readonly Func<int?>? _readDnaWorldGeneration;
+    private DnaCellIdentity? _parentDnaSubject;
+    private bool _readingParentDna;
+    private long _parentDnaVersion;
+    private ParentDnaComparisonWindow? _parentDnaWindow;
     private readonly Border _shortDescription = new()
     {
         Name = "RobotShortDescription",
@@ -115,8 +121,9 @@ public sealed class RobotDetailsWindow : Window
         Func<OrganismSnapshot, Task<OrganismKey?>>? reproduceNative = null,
         Func<Task<LegacyCommandResult>>? openNativeConsole = null,
         Func<RobotDetailsWindow, OrganismSnapshot, Task<string?>>? editNativeShortDescription = null,
-        Func<Task<LegacyCommandResult>>? showNativeActivations = null)
-        : this(session, focus, initialTab, string.Empty, session.LatestSnapshot.NativeCycle.HasValue, readFocus, reproduceNative, openNativeConsole, editNativeShortDescription, showNativeActivations)
+        Func<Task<LegacyCommandResult>>? showNativeActivations = null,
+        Func<int?>? readDnaWorldGeneration = null)
+        : this(session, focus, initialTab, string.Empty, session.LatestSnapshot.NativeCycle.HasValue, readFocus, reproduceNative, openNativeConsole, editNativeShortDescription, showNativeActivations, readDnaWorldGeneration)
     {
         SetSnapshot(session.LatestSnapshot);
     }
@@ -135,12 +142,14 @@ public sealed class RobotDetailsWindow : Window
         Func<OrganismSnapshot, Task<OrganismKey?>>? reproduceNative = null,
         Func<Task<LegacyCommandResult>>? openNativeConsole = null,
         Func<RobotDetailsWindow, OrganismSnapshot, Task<string?>>? editNativeShortDescription = null,
-        Func<Task<LegacyCommandResult>>? showNativeActivations = null)
+        Func<Task<LegacyCommandResult>>? showNativeActivations = null,
+        Func<int?>? readDnaWorldGeneration = null)
     {
         _session = session;
         _readFocus = readFocus;
         _reproduceNative = reproduceNative;
         _editNativeShortDescription = editNativeShortDescription;
+        _readDnaWorldGeneration = readDnaWorldGeneration;
         _focus = focus;
         Title = $"Darwinbots — Robot Details {focus.Slot}:{focus.Generation}";
         Width = 1_080;
@@ -186,6 +195,14 @@ public sealed class RobotDetailsWindow : Window
             };
             _markDnaLocation.Click += async (_, _) => await MarkDnaLocationAsync();
             DockPanel.SetDock(_markDnaLocation, Dock.Bottom);
+            _compareParentDna = new Button
+            {
+                Name = "CompareLiveParentDna", Content = "Compare DNA with parent",
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8),
+            };
+            AutomationProperties.SetName(_compareParentDna, "Compare DNA with parent");
+            _compareParentDna.Click += async (_, _) => await CompareParentDnaAsync();
+            DockPanel.SetDock(_compareParentDna, Dock.Top);
         }
 
         _memory.IsReadOnly = true;
@@ -216,7 +233,8 @@ public sealed class RobotDetailsWindow : Window
             Content = new Border
             {
                 Padding = new Thickness(12),
-                Child = _markDnaLocation is { } marker ? new DockPanel { Children = { marker, _dna } } : _dna,
+                Child = _markDnaLocation is { } marker && _compareParentDna is { } compare
+                    ? new DockPanel { Children = { compare, marker, _dna } } : _dna,
             },
         });
         _tabs.Items.Add(new TabItem
@@ -528,6 +546,78 @@ public sealed class RobotDetailsWindow : Window
         _ = RefreshDnaAsync();
     }
 
+    private void UpdateParentDnaSubject(EngineSnapshot snapshot, OrganismSnapshot? selected)
+    {
+        if (_compareParentDna is null) return;
+        _compareParentDna.IsVisible = snapshot.NativeCycle.HasValue;
+        var identity = _compareParentDna.IsVisible ? DnaCellIdentity.From(selected) : null;
+        if (_parentDnaSubject != identity)
+        {
+            _parentDnaSubject = identity;
+            InvalidateParentDna();
+        }
+        _compareParentDna.IsEnabled = identity.HasValue && !_readingParentDna;
+    }
+
+    private void InvalidateParentDna()
+    {
+        ++_parentDnaVersion;
+        _readingParentDna = false;
+        var dialog = _parentDnaWindow;
+        _parentDnaWindow = null;
+        if (dialog is { IsVisible: true }) dialog.Close();
+    }
+
+    private async Task CompareParentDnaAsync()
+    {
+        if (_session is not { } session || _compareParentDna is not { IsEnabled: true } button
+            || _parentDnaSubject is not { } subject || _parentDnaWindow is not null) return;
+        int? world = _readDnaWorldGeneration?.Invoke();
+        if (_readDnaWorldGeneration is not null && !world.HasValue) return;
+        if (_readFocus is not null && _readFocus() != subject.Key) return;
+
+        var before = session.LatestSnapshot;
+        var version = ++_parentDnaVersion;
+        _readingParentDna = true;
+        button.IsEnabled = false;
+        try
+        {
+            DnaParentComparison comparison;
+            try { comparison = await session.CompareLiveParentDnaAsync(subject); }
+            catch (Exception) { comparison = new(DnaParentComparisonStatus.Unavailable); }
+            if (_closed || !IsVisible || version != _parentDnaVersion || _parentDnaSubject != subject
+                || _tabs.SelectedIndex != (int)RobotDetailsTab.Dna
+                || (_readFocus is not null && _readFocus() != subject.Key)
+                || (_readDnaWorldGeneration is not null && _readDnaWorldGeneration() != world)
+                || DifferentDnaWorld(before, session.LatestSnapshot)) return;
+            if (comparison.Pair is { } pair && pair.Child != subject)
+                comparison = new(DnaParentComparisonStatus.CellUnavailable);
+            var dialog = new ParentDnaComparisonWindow(comparison);
+            _parentDnaWindow = dialog;
+            await dialog.ShowDialog(this);
+        }
+        finally
+        {
+            if (version == _parentDnaVersion)
+            {
+                _parentDnaWindow = null;
+                _readingParentDna = false;
+                button.IsEnabled = _parentDnaSubject.HasValue;
+            }
+        }
+    }
+
+    internal void FollowParentDnaSelection(EngineSnapshot snapshot)
+    {
+        if (_tabs.SelectedIndex == (int)RobotDetailsTab.Dna && _readFocus?.Invoke() != _focus)
+            SetFollowedSnapshot(snapshot);
+    }
+
+    private static bool DifferentDnaWorld(EngineSnapshot previous, EngineSnapshot current) =>
+        previous.OrdinaryRestartCount != current.OrdinaryRestartCount
+        || previous.LocalMode.RestartCount != current.LocalMode.RestartCount
+        || previous.LocalMode.CurrentRound != current.LocalMode.CurrentRound;
+
     private async Task MarkDnaLocationAsync()
     {
         if (_focus is not { } focus || _markDnaLocation is not { IsEnabled: true }) return;
@@ -576,6 +666,7 @@ public sealed class RobotDetailsWindow : Window
     private void Window_Closed(object? sender, EventArgs e)
     {
         _closed = true;
+        InvalidateParentDna();
         SynchronizePostDnaMemoryWatch();
         if (_session is not null)
         {
@@ -634,6 +725,7 @@ public sealed class RobotDetailsWindow : Window
 
     internal void SetFollowedSnapshot(EngineSnapshot snapshot, OrganismKey? consoleDnaFacts = null, bool refreshDna = false)
     {
+        if (refreshDna) InvalidateParentDna();
         _followedTick = snapshot.Tick;
         _consoleDnaFacts = consoleDnaFacts;
         var focus = _readFocus?.Invoke();
@@ -675,6 +767,7 @@ public sealed class RobotDetailsWindow : Window
 
     public void SetSnapshot(EngineSnapshot snapshot)
     {
+        if (DifferentDnaWorld(_snapshot, snapshot)) InvalidateParentDna();
         _snapshot = snapshot;
         _nativeFactsActions.IsVisible = snapshot.NativeCycle.HasValue;
         _diagnostic.Update(snapshot, _focus);
@@ -686,6 +779,7 @@ public sealed class RobotDetailsWindow : Window
             _markDnaLocation.IsVisible = snapshot.NativeCycle.HasValue;
             _markDnaLocation.IsEnabled = selected is not null;
         }
+        UpdateParentDnaSubject(snapshot, selected);
         _mutationLog = selected?.MutationLog;
         RefreshMutationDetails();
         SynchronizeShortDescription(snapshot, selected);

@@ -534,6 +534,19 @@ public sealed partial class NativeEngineClient : IEngineClient
             ?? throw new InvalidDataException("Native engine returned no Robot Info DNA.");
     }
 
+    public DnaParentComparison CompareLiveParentDna(DnaCellIdentity cell)
+    {
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new {
+                type = "compare_live_parent_dna", slot = cell.Key.Slot, generation = cell.Key.Generation,
+                absolute_id = cell.AbsoluteId, simulation_id = cell.SimulationId,
+            } },
+        }, "compare live parent DNA");
+        return DnaParentComparison.Read(result.GetProperty("results")[0]);
+    }
+
     public string ExportSpeciesTemplateDna(uint species)
     {
         var result = ExecuteBatchForResult(new

@@ -2203,13 +2203,18 @@ public sealed partial class MainWindow : Window
                     editNativeShortDescription: (owner, displayed) => EditNativeRobotDescriptionAsync(session, owner, displayed),
                     showNativeActivations: () => _session == session && session.LatestSnapshot.NativeCycle.HasValue
                         ? ShowSelectedGeneActivationsAsync(allowEmptyFocus: true)
-                        : Task.FromResult(LegacyCommandResult.Failure("SIMULATION IS UNAVAILABLE")))
+                        : Task.FromResult(LegacyCommandResult.Failure("SIMULATION IS UNAVAILABLE")),
+                    readDnaWorldGeneration: () => _session == session && !_loadingSimulation && !_windowClosed
+                        ? _worldLoadGeneration : null)
                 { Topmost = true };
                 _nativeRobotInfoWindow = viewer;
                 void FollowSelection(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
                 {
                     if (change.PropertyName == nameof(MainWindowViewModel.SelectedId) && !_loadingSimulation)
+                    {
+                        viewer.FollowParentDnaSelection(session.LatestSnapshot);
                         viewer.SynchronizePostDnaMemoryWatch();
+                    }
                 }
 
                 _viewModel.PropertyChanged += FollowSelection;
