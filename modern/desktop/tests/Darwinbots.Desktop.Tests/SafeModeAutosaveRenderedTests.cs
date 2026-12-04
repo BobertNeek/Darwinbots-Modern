@@ -231,21 +231,25 @@ public sealed class SafeModeAutosaveRenderedTests
                     NativeFieldSize = 25, WorldWidth = 2_496_000, WorldHeight = 1_872_000,
                 }),
             };
-            var window = new SetupWindow(storage);
+            var window = new SetupWindow(storage) { WindowState = WindowState.Normal };
             try
             {
                 WorldSetupOptions? created = null;
                 window.WorldCreated += value => created = value;
                 Show(window);
-                Named<Button>(window, "LoadSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                void Click(string name) => RenderedSliderInput.Click(window, Named<Button>(window, name));
+
+                Click("LoadSettingsButton");
                 await WaitFor(() => Named<TextBlock>(window, "SetupStatus").Text == "SETTINGS LOADED");
-                Assert.Equal(2_496_000m, Named<NumericUpDown>(window, "WorldWidth").Value);
-                Assert.Equal(1_872_000m, Named<NumericUpDown>(window, "WorldHeight").Value);
-                Named<Button>(window, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(2_496_000m, Named<SettingSlider>(window, "WorldWidth").Value);
+                Assert.Equal(1_872_000m, Named<SettingSlider>(window, "WorldHeight").Value);
+                Click("SaveSettingsButton");
                 await WaitFor(() => storage.SavedSettings is not null);
-                Assert.Equal(25, storage.SavedSettings!.NativeFieldSize);
-                Named<Button>(window, "StartNewButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(25, Assert.IsType<WorldSetupOptions>(created).NativeFieldSize);
+                var exported = Db2SettingsCodec.Decode(Db2SettingsCodec.Encode(storage.SavedSettings!));
+                Assert.Equal((25, 2_496_000f, 1_872_000f), (exported.NativeFieldSize, exported.WorldWidth, exported.WorldHeight));
+                Click("CreateWorldButton");
+                var launched = Assert.IsType<WorldSetupOptions>(created);
+                Assert.Equal((25, 2_496_000f, 1_872_000f), (launched.NativeFieldSize, launched.WorldWidth, launched.WorldHeight));
             }
             finally { window.Close(); }
         }, CancellationToken.None);

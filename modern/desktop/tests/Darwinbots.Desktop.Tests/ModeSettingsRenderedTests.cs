@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 using Darwinbots.Desktop.Views;
@@ -22,18 +23,13 @@ public sealed class ModeSettingsRenderedTests
             ShowForInteraction(setup, 1280, 820);
             try
             {
-                foreach (var name in new[] { "WorldWidth", "WorldHeight", "Seed" })
-                {
-                    var number = Named<NumericUpDown>(setup, name);
-                    number.Value = number.Maximum;
-                    number.BringIntoView();
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    var editor = Assert.Single(number.GetVisualDescendants().OfType<TextBox>());
-                    var text = new TextBlock { Text = editor.Text, FontFamily = editor.FontFamily, FontSize = editor.FontSize };
-                    text.Measure(Size.Infinity);
-                    Assert.True(editor.Bounds.Width - editor.Padding.Left - editor.Padding.Right >= text.DesiredSize.Width,
-                        $"{name} clips {editor.Text}: editor {editor.Bounds.Width}, text {text.DesiredSize.Width}.");
-                }
+                foreach (var name in new[] { "WorldWidth", "WorldHeight" })
+                    AssertSliderMaximumFits(setup, Named<SettingSlider>(setup, name));
+                var seed = Named<NumericUpDown>(setup, "Seed");
+                seed.Value = seed.Maximum;
+                RenderedSliderInput.Reveal(setup, seed);
+                var editor = Assert.Single(seed.GetVisualDescendants().OfType<TextBox>(), box => box.IsEffectivelyVisible);
+                AssertEditorFits(editor, seed.Maximum.ToString("0", seed.NumberFormat), "Seed");
                 var start = Named<Button>(setup, "StartNewButton");
                 start.BringIntoView();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -58,17 +54,7 @@ public sealed class ModeSettingsRenderedTests
             {
                 Named<Expander>(main, "LeagueExpander").IsExpanded = true;
                 foreach (var name in new[] { "ModeMinimumRounds", "ModeMaximumRounds", "ModeMaximumCycles", "ModePopulationCap", "ModeEnergyHandicap" })
-                {
-                    var number = Named<NumericUpDown>(main, name);
-                    number.Value = number.Maximum;
-                    number.BringIntoView();
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    var editor = Assert.Single(number.GetVisualDescendants().OfType<TextBox>());
-                    var text = new TextBlock { Text = editor.Text, FontFamily = editor.FontFamily, FontSize = editor.FontSize };
-                    text.Measure(Size.Infinity);
-                    Assert.True(editor.Bounds.Width - editor.Padding.Left - editor.Padding.Right >= text.DesiredSize.Width,
-                        $"{name} clips {editor.Text}: editor {editor.Bounds.Width}, text {text.DesiredSize.Width}.");
-                }
+                    AssertSliderMaximumFits(main, Named<SettingSlider>(main, name));
                 foreach (var name in new[] { "ConfigureModeButton", "StartModeButton", "RestartModeButton", "AdjudicateModeButton" })
                 {
                     var button = Named<Button>(main, name);
@@ -226,6 +212,39 @@ public sealed class ModeSettingsRenderedTests
             return renderedFrame;
         }, CancellationToken.None);
         WriteReceipt(receipt);
+    }
+
+    private static void AssertSliderMaximumFits(Window window, SettingSlider slider)
+    {
+        RenderedSliderInput.Reveal(window, slider);
+        Assert.True(slider.Focus());
+        RenderedSliderInput.Press(window, Key.End, PhysicalKey.End);
+        Assert.Equal(slider.Maximum, slider.Value);
+        var expected = slider.Maximum.ToString("0", slider.NumberFormat);
+        var readout = RenderedSliderInput.Readout(slider);
+        Assert.Equal(expected, readout.Content);
+        var readoutText = Assert.Single(readout.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible);
+        Assert.Equal(expected, readoutText.Text);
+        var text = new TextBlock { Text = expected, FontFamily = readoutText.FontFamily,
+            FontSize = readoutText.FontSize, FontWeight = readoutText.FontWeight };
+        text.Measure(Size.Infinity);
+        var origin = readoutText.TranslatePoint(default, slider)!.Value;
+        Assert.True(origin.X >= 0 && origin.X + text.DesiredSize.Width <= slider.Bounds.Width + 0.5,
+            $"{slider.Name} readout clips {expected}: starts at {origin.X}, needs {text.DesiredSize.Width}, slider {slider.Bounds.Width}.");
+        Assert.True(readoutText.Bounds.Width + 0.5 >= text.DesiredSize.Width);
+        var entry = RenderedSliderInput.OpenExact(window, slider);
+        AssertEditorFits(entry, expected, slider.Name!);
+        RenderedSliderInput.Press(window, Key.Escape, PhysicalKey.Escape);
+        Assert.Equal(slider.Maximum, slider.Value);
+    }
+
+    private static void AssertEditorFits(TextBox editor, string expected, string name)
+    {
+        Assert.Equal(expected, editor.Text);
+        var text = new TextBlock { Text = editor.Text, FontFamily = editor.FontFamily, FontSize = editor.FontSize };
+        text.Measure(Size.Infinity);
+        Assert.True(editor.Bounds.Width - editor.Padding.Left - editor.Padding.Right >= text.DesiredSize.Width,
+            $"{name} clips {editor.Text}: editor {editor.Bounds.Width}, text {text.DesiredSize.Width}.");
     }
 
     private static void ShowForInteraction(Window window, double width, double height)

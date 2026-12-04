@@ -26,12 +26,12 @@
               <Button x:Name="SettingReadout" Background="Transparent" BorderThickness="0" Padding="2,0"
                       MinWidth="0" MinHeight="16" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                       Focusable="False" HorizontalAlignment="Right"
-                      ToolTip.Tip="Select to enter an exact value (F2)"/>
+                      ToolTip.Tip="Select or press Enter to edit the exact value"/>
               <TextBox x:Name="SettingEntry" IsVisible="False" Padding="2,0" MinHeight="18"
                        FontSize="12" HorizontalContentAlignment="Right"/>
               <Slider x:Name="SettingTrack" Grid.Row="1" Minimum="0" Maximum="1" Focusable="False"
                       SmallChange="0.001" LargeChange="0.05" MinHeight="32" VerticalAlignment="Center"
-                      ToolTip.Tip="Slide to explore. Arrow keys fine-tune; Home and End jump to the limits."/>
+                      ToolTip.Tip="Slide to explore. Arrow keys fine-tune; Home and End jump to the limits. Enter edits the exact value."/>
             </Grid>
           </Border>
         </ControlTemplate>

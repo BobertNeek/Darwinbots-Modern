@@ -67,7 +67,8 @@ public sealed class SettingSlider : NumericUpDown
         base.OnPropertyChanged(change);
         if (change.Property == ValueProperty || change.Property == MinimumProperty ||
             change.Property == MaximumProperty || change.Property == IncrementProperty ||
-            change.Property == FormatStringProperty || change.Property == AutomationProperties.NameProperty)
+            change.Property == FormatStringProperty || change.Property == NumberFormatProperty ||
+            change.Property == AutomationProperties.NameProperty)
             Refresh();
     }
 
@@ -188,9 +189,11 @@ public sealed class SettingSlider : NumericUpDown
             e.Handled = true;
             SetCurrentValue(ValueProperty, (decimal?)Math.Clamp(next.Value, Minimum, Maximum));
         }
-        else if (e.Key == Key.F2)
+        else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.F2)
         {
-            EditExact(this, e); e.Handled = true;
+            // Enter works in the simulation, whose legacy Load command reserves F2.
+            EditExact(this, e);
+            e.Handled = true;
         }
         else base.OnKeyDown(e);
     }
