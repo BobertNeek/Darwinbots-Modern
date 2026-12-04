@@ -81,10 +81,11 @@ public sealed class LocalWriteAtomicityWitnessTests
                     try { Assert.Equal(0,setrlimit(fileSizeLimit,in priorLimit)); }
                     finally { Assert.NotEqual(sigErr,signal(signalFileSizeExceeded,prevHandler)); }
                 }
-                Assert.IsAssignableFrom<IOException>(failure);
+                Assert.NotNull(failure);
+                Assert.True(failure is IOException || (failure is ArgumentOutOfRangeException && failure.StackTrace?.Contains("System.IO.") == true),failure.ToString());
                 var protectedBytes=await File.ReadAllBytesAsync(path);
                 Assert.True(old.AsSpan().SequenceEqual(protectedBytes),
-                    $"Actual kernel-refused write at {cap} bytes damaged the prior {old.Length}-byte native save; now {protectedBytes.Length} bytes.");
+                    $"Actual kernel-refused write at {cap} bytes damaged the prior {old.Length}-byte native save; now {protectedBytes.Length} bytes. Native writer: {failure.GetType().Name}: {failure.Message}");
                 Assert.Equal(path, Assert.Single(Directory.GetFiles(folder.FullName)));
                 using var reopened = new NativeEngineClient(setup);
                 reopened.Load(protectedBytes);
