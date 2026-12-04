@@ -168,6 +168,7 @@ public sealed partial class MainWindow : Window
     private HighlightedRobotDrag? _pendingHighlightedDrag;
     private bool _sendingHighlightedDrag;
     private bool _rgbMemoryMonitorEnabled;
+    private long _rgbCommandVersion;
     private RgbMemoryMonitorSettings? _rgbMemorySettings;
     private const string RgbMonitorToolKey = "rgb-memory-monitor";
     private readonly PersistentToolWindowRegistry _toolWindows;
@@ -1059,7 +1060,12 @@ public sealed partial class MainWindow : Window
 
     private async Task ExecuteLegacyMenuCommandAsync(LegacyCommandId command)
     {
+        var tracksRgb = command is LegacyCommandId.ViewRgbMemoryMonitorSettings or LegacyCommandId.ViewRgbMemoryMonitor;
+        var revision = tracksRgb ? ++_rgbCommandVersion : 0;
         var result = await _legacyCommands.ExecuteAsync(command);
+        // An older modal completion can arrive after a newer RGB command. Its
+        // status belongs to the closed dialog, not the player's current action.
+        if (tracksRgb && revision != _rgbCommandVersion) return;
         _viewModel.Status = result.Status;
         RefreshLegacyMenuStates();
     }
