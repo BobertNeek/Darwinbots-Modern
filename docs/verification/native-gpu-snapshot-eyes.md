@@ -29,3 +29,8 @@ target falls back to live geometry. Occluding shapes, empty scenes and more
 than 65,535 slots use legacy eyes. No approximation is made to skip physics
 or thin out the population. Benchmark health and ecological outcomes, not
 equivalence of long-run trajectories.
+
+`python modern/scripts/bench_snapshot_eyes.py --cli <release-cli>` alternates all
+three modes, rejects silent fallback, checks within-mode repeatability and
+requires a physical GPU unless `--allow-software` is explicitly passed.
+This timing gate alone does not establish ecological parity.
