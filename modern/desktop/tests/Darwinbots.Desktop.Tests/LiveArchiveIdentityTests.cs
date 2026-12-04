@@ -193,7 +193,7 @@ public sealed class LiveArchiveIdentityTests
                     Assert.InRange(label.Bounds.Width,100,window.Width);
                     Assert.InRange(label.TranslatePoint(new Point(0,0),window)!.Value.Y,0,window.Height-label.Bounds.Height);
                     Assert.Equal(Avalonia.Media.TextTrimming.LeadingCharacterEllipsis,label.TextTrimming);
-                    Assert.Equal(AutomationLiveSetting.Polite,AutomationProperties.GetLiveSetting(status));
+                    Assert.Equal("Polite",AutomationProperties.GetLiveSetting(status).ToString());
                     if(failure)
                     {
                         Assert.Contains("failed",status.Text!,StringComparison.OrdinalIgnoreCase);
