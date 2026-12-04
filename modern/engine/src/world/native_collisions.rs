@@ -1,6 +1,6 @@
 //! Quads.bas bucket order, with a transient fine grid to skip distant pairs.
 use super::*;
-use std::collections::HashSet;
+use std::{cmp::Reverse, collections::HashSet, sync::OnceLock};
 
 const BUCKET_SIZE: f32 = 4_000.0;
 const CONTACT_CELL: f32 = 1_000.0;
@@ -134,6 +134,7 @@ impl NativeBuckets {
 
 pub(super) struct NativeContacts {
     reference_packet: Option<super::native_sensing::NativeReferencePacket>,
+    candidate_buffer: Option<Vec<PackedCandidate>>,
     cells: HashMap<[i32; 2], HashSet<OrganismId>>,
     locations: HashMap<OrganismId, [i32; 2]>,
     max_radius: f32,
@@ -141,7 +142,11 @@ pub(super) struct NativeContacts {
 
 impl NativeContacts {
     pub(super) fn new(slots: &RobotArena) -> Self {
+        static PACKED: OnceLock<bool> = OnceLock::new();
+        let use_packed =
+            *PACKED.get_or_init(|| std::env::var("DB2_CONTACT_QUEUE").as_deref() == Ok("packed"));
         let mut result = Self {
+            candidate_buffer: use_packed.then(Vec::new),
             reference_packet: super::native_sensing::NativeReferencePacket::selected(),
             cells: HashMap::new(),
             locations: HashMap::new(),
@@ -197,6 +202,7 @@ impl NativeContacts {
                 .flat_map(|y| (low[0]..=high[0]).map(move |x| [x, y]))
                 .collect()
         };
+        let pending_before = walk.pending.len();
         for key in query {
             if !walk.cells.insert(key) {
                 continue;
@@ -229,6 +235,7 @@ impl NativeContacts {
                 }
             }
         }
+        walk.pending.order_new_since(pending_before);
     }
 
     #[cfg(test)]
@@ -239,12 +246,61 @@ impl NativeContacts {
         neighborhood: &[[i32; 2]],
         after: Option<(usize, u64)>,
     ) -> Option<((usize, u64), OrganismId)> {
-        let mut walk = ContactWalk::new(neighborhood.to_vec());
+        let mut walk = ContactWalk::new(neighborhood.to_vec(), None);
         walk.after = after;
         self.extend_candidates(world, actor, &mut walk);
-        walk.pending
-            .into_iter()
+        std::iter::from_fn(|| walk.pending.pop_first())
             .find(|(_, other)| overlapping(world, actor, *other))
+    }
+}
+
+type ContactKey = (usize, u64);
+type PackedCandidate = (ContactKey, usize, OrganismId);
+
+enum ContactPending {
+    Tree(BTreeMap<ContactKey, OrganismId>),
+    Packed(Vec<PackedCandidate>),
+}
+
+impl ContactPending {
+    fn len(&self) -> usize {
+        match self {
+            Self::Tree(items) => items.len(),
+            Self::Packed(items) => items.len(),
+        }
+    }
+
+    fn insert(&mut self, key: ContactKey, id: OrganismId) {
+        match self {
+            Self::Tree(items) => {
+                items.insert(key, id);
+            }
+            Self::Packed(items) => {
+                items.push((key, items.len(), id));
+            }
+        }
+    }
+
+    fn order_new_since(&mut self, old_len: usize) {
+        if let Self::Packed(items) = self
+            && items.len() != old_len
+        {
+            // Existing prefix entries are already unique and have counters from
+            // their previous pass. Same-key candidates newly discovered this
+            // pass take precedence, exactly as BTreeMap::insert.
+            for (index, value) in items[..old_len].iter_mut().enumerate() {
+                value.1 = index;
+            }
+            items.sort_unstable_by_key(|&(key, insertion, _)| Reverse((key, insertion)));
+            items.dedup_by_key(|item| item.0);
+        }
+    }
+
+    fn pop_first(&mut self) -> Option<(ContactKey, OrganismId)> {
+        match self {
+            Self::Tree(items) => items.pop_first(),
+            Self::Packed(items) => items.pop().map(|(key, _, id)| (key, id)),
+        }
     }
 }
 
@@ -252,17 +308,20 @@ struct ContactWalk {
     neighborhood: Vec<[i32; 2]>,
     after: Option<(usize, u64)>,
     cells: HashSet<[i32; 2]>,
-    pending: BTreeMap<(usize, u64), OrganismId>,
+    pending: ContactPending,
     bounds: Option<([i32; 2], [i32; 2])>,
 }
 
 impl ContactWalk {
-    fn new(neighborhood: Vec<[i32; 2]>) -> Self {
+    fn new(neighborhood: Vec<[i32; 2]>, reuse: Option<Vec<PackedCandidate>>) -> Self {
         Self {
             neighborhood,
             after: None,
             cells: HashSet::new(),
-            pending: BTreeMap::new(),
+            pending: reuse.map_or_else(
+                || ContactPending::Tree(BTreeMap::new()),
+                ContactPending::Packed,
+            ),
             bounds: None,
         }
     }
@@ -288,7 +347,10 @@ impl Engine {
         actor: OrganismId,
         contacts: &mut NativeContacts,
     ) {
-        let mut walk = ContactWalk::new(self.native_buckets.neighborhood(actor));
+        let mut walk = ContactWalk::new(
+            self.native_buckets.neighborhood(actor),
+            contacts.candidate_buffer.take(),
+        );
         loop {
             contacts.extend_candidates(self, actor, &mut walk);
             let Some((key, other)) = walk.pending.pop_first() else {
@@ -332,12 +394,42 @@ impl Engine {
             self.publish_ordered_reference(other, actor, contacts.reference_packet.as_mut());
             // Repel3 changes physical positions, never coarse bucket membership.
         }
+        if let ContactPending::Packed(reuse) = walk.pending {
+            contacts.candidate_buffer = Some(reuse);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_contact_queue_retains_native_order_and_late_insert_overwrite() {
+        let mut tree = ContactPending::Tree(BTreeMap::new());
+        let mut packed = ContactPending::Packed(vec![]);
+        let show = |o: u32| OrganismId::new(o, 0);
+        for pending in [&mut tree, &mut packed] {
+            let len = pending.len();
+            for (key, id) in [((0, 12), 3), ((2, 8), 4), ((1, 42), 5), ((2, 16), 6)] {
+                pending.insert(key, show(id));
+            }
+            pending.order_new_since(len);
+            assert_eq!(pending.pop_first(), Some(((0, 12), show(3))));
+            let len = pending.len();
+            for (key, id) in [((2, 8), 7), ((2, 8), 8), ((1, 20), 9), ((3, 10), 11)] {
+                pending.insert(key, show(id));
+            }
+            pending.order_new_since(len);
+        }
+        let a: Vec<_> = std::iter::from_fn(|| tree.pop_first()).collect();
+        let b: Vec<_> = std::iter::from_fn(|| packed.pop_first()).collect();
+        assert_eq!(a, b);
+        assert_eq!(
+            a.iter().map(|(_, who)| who.slot()).collect::<Vec<_>>(),
+            [9, 5, 8, 6, 11]
+        );
+    }
 
     #[test]
     fn collision_candidates_follow_bucket_order_before_slot_order() {
