@@ -25,11 +25,10 @@ public sealed class ModeSettingsRenderedTests
             {
                 foreach (var name in new[] { "WorldWidth", "WorldHeight" })
                     AssertSliderMaximumFits(setup, Named<SettingSlider>(setup, name));
-                var seed = Named<NumericUpDown>(setup, "Seed");
-                seed.Value = seed.Maximum;
+                var seed = Named<TextBox>(setup, "Seed");
+                seed.Text = ulong.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 RenderedSliderInput.Reveal(setup, seed);
-                var editor = Assert.Single(seed.GetVisualDescendants().OfType<TextBox>(), box => box.IsEffectivelyVisible);
-                AssertEditorFits(editor, seed.Maximum.ToString("0", seed.NumberFormat), "Seed");
+                AssertEditorFits(seed, seed.Text, "Seed");
                 var start = Named<Button>(setup, "StartNewButton");
                 start.BringIntoView();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();

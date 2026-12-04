@@ -267,7 +267,11 @@
         </ComboBox>
         <TextBlock Text="WORLD SIZE" FontWeight="Bold" Margin="0,10,0,0"/>
         <StackPanel Spacing="4"><TextBlock Text="Width" FontSize="10"/><controls:SettingSlider AutomationProperties.Name="World Width" x:Name="WorldWidth" Value="16000" Minimum="1000" Maximum="2496000"/><TextBlock Text="Height" FontSize="10"/><controls:SettingSlider AutomationProperties.Name="World Height" x:Name="WorldHeight" Value="12000" Minimum="1000" Maximum="1872000"/></StackPanel>
-        <TextBlock Text="RANDOM SEED" FontWeight="Bold" Margin="0,10,0,0"/><NumericUpDown x:Name="Seed" Value="1" Minimum="0" Maximum="18446744073709551615" AutomationProperties.Name="Exact world seed" FontSize="12"/><Button x:Name="ChangeSeedButton" Content="CHANGE" Click="ChangeSeed_Click"/>
+        <TextBlock Text="WORLD SEED" FontWeight="Bold" Margin="0,10,0,0"/>
+        <TextBox x:Name="Seed" AutomationProperties.Name="Exact world seed" FontSize="12"
+                 ToolTip.Tip="Use digits only. Reuse this seed with the same world settings to repeat the starting randomness."
+                 AutomationProperties.HelpText="Use digits only. Reuse this seed with the same world settings to repeat the starting randomness."/>
+        <Button x:Name="ChangeSeedButton" Content="GENERATE SEED" Click="ChangeSeed_Click"/>
         <TextBlock Text="POPULATION CAP" FontWeight="Bold" Margin="0,10,0,0"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Population Cap" x:Name="PopulationCap" Value="25000" Minimum="100" Maximum="1000000" Increment="1000"/>
         <TextBlock Text="VEGETABLE CAP" FontWeight="Bold" Margin="0,10,0,0"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Vegetable Population Cap" x:Name="VegetablePopulationCap" Value="500" Minimum="0" Maximum="1000000" Increment="50"/>
         <TextBlock Text="Maximum living vegetables" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>

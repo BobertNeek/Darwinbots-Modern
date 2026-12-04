@@ -220,6 +220,43 @@ public sealed class CompactSetupRenderedTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task CompactSettingsSaveKeepsSeedErrorsAndRoundTripsAllDigits()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var storage = new SettingsWorkflowStorage();
+            var window = OpenSetup(storage, 720, 520);
+            try
+            {
+                var world = Named<RadioButton>(window, "CompactWorld");
+                FocusWithTabs(window, world);
+                Press(window, Key.Space, PhysicalKey.Space);
+                var seed = Named<TextBox>(window, "Seed");
+                FocusWithTabs(window, seed);
+                var save = Named<Button>(window, "SaveSettingsButton");
+                void SaveSeed(string text)
+                {
+                    Press(window, Key.A, PhysicalKey.A, RawInputModifiers.Control);
+                    window.KeyTextInput(text);
+                    FocusWithTabs(window, save);
+                    Press(window, Key.Space, PhysicalKey.Space);
+                }
+
+                SaveSeed("chance");
+                Assert.Null(storage.SavedSettings);
+                Assert.Same(seed, window.FocusManager.GetFocusedElement());
+                Assert.Equal("chance", seed.Text);
+                Assert.Contains("whole-number seed", Named<TextBlock>(window, "SetupStatus").Text, StringComparison.Ordinal);
+
+                SaveSeed("9007199254740993");
+                var exported = ThroughSetFile(Assert.IsType<DesktopSettings>(storage.SavedSettings));
+                Assert.Equal(9_007_199_254_740_993UL, exported.Seed);
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("SpeciesApplyButton", false)]
     [InlineData("SpeciesStartNewButton", true)]

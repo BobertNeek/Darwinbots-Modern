@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -13,6 +14,7 @@ public sealed partial class SetupWindow : Window
 {
     private const double WideSetupWidth = 1080;
     private const double WideSetupHeight = 720;
+    private const ulong DefaultWorldSeed = 1;
     private bool _controlsReady;
     private bool _exitPromptOpen;
     private bool _compactLayout;
@@ -66,6 +68,7 @@ public sealed partial class SetupWindow : Window
         _nativeProcessCaches = nativeProcessCaches;
         _workflow = new(new WorldSetupOptions());
         InitializeComponent();
+        Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         WorldWidth.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
         WorldHeight.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
         if (!_speciesEditor)
@@ -87,7 +90,7 @@ public sealed partial class SetupWindow : Window
             _startingChloroplastsConfigured = _liveStartingChloroplastsConfigured = true;
         }
         InitialOldColors = nativeOldColors ?? (speciesEditor?.GlobalSettings ?? _globalSettings).Main.EffectiveOldColors;
-        _workflow.Reset(ReadSetupOptions());
+        _workflow.Reset(ReadSetupOptions(DefaultWorldSeed));
         if (!_speciesEditor && loadLastExitSettings) RestoreLastExitSettings();
         OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun;
         ResumeMenuItem.IsVisible = !_speciesEditor && allowLastExitResume && _storage.FindLastExitSimulation() is not null;
@@ -350,8 +353,8 @@ public sealed partial class SetupWindow : Window
 
     private void StartNew_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ValidateSpeciesRoster()) return;
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        if (!ValidateSpeciesRoster() || !TryReadWorldSeed(out var seed)) return;
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         var options = _workflow.StartNew();
         _liveStartingChloroplastsConfigured = true;
         if (_speciesEditor) { EditedOptions = options; StartNewRequested = true; Close(); }
@@ -360,8 +363,8 @@ public sealed partial class SetupWindow : Window
 
     private void Change_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ValidateSpeciesRoster()) return;
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        if (!ValidateSpeciesRoster() || !TryReadWorldSeed(out var seed)) return;
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         var options = _workflow.Change();
         _liveStartingChloroplastsConfigured = true;
         if (_speciesEditor) { EditedOptions = options; Close(); }
@@ -400,7 +403,18 @@ public sealed partial class SetupWindow : Window
         return false;
     }
 
-    private WorldSetupOptions ReadSetupOptions(WorldSetupOptions? staged = null)
+    private bool TryReadWorldSeed(out ulong seed)
+    {
+        // A seed is an exact identifier, not a decimal amount to coerce or clamp.
+        if (ulong.TryParse(Seed.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out seed)) return true;
+        SetupStatus.Text = "Enter a whole-number seed from 0 to 18446744073709551615.";
+        if (_compactLayout) CompactWorld.IsChecked = true;
+        Seed.Focus();
+        Seed.BringIntoView();
+        return false;
+    }
+
+    private WorldSetupOptions ReadSetupOptions(ulong seed, WorldSetupOptions? staged = null)
     {
         staged ??= _workflow.WorkingCopy;
         var mode = CurrentMode();
@@ -426,7 +440,7 @@ public sealed partial class SetupWindow : Window
             AutomaticZerobotProgression = AutomaticProgression.IsChecked == true,
             OrdinaryRestartOnExtinction = OrdinaryRestartToggle.IsChecked == true,
             Backend = ((ComboBoxItem)Backend.SelectedItem!).Content?.ToString() ?? "Auto",
-            Seed = (ulong)(Seed.Value ?? 1),
+            Seed = seed,
             PopulationCapacity = (int)(PopulationCap.Value ?? 25_000),
             VegetablePopulationCap = (int)(VegetablePopulationCap.Value ?? 500),
             WorldWidth = fieldWidth,
@@ -583,9 +597,10 @@ public sealed partial class SetupWindow : Window
 
     private async void SaveSettings_Click(object? sender, RoutedEventArgs e)
     {
+        if (!TryReadWorldSeed(out var seed)) return;
         try
         {
-            var settings = ReadDesktopSettings();
+            var settings = ReadDesktopSettings(seed);
             SetupStatus.Text = await _storage.SaveSettingsAsync(this, settings, _profileSettings.Main.MainDirectory)
                 ? "SETTINGS SAVED"
                 : "SETTINGS SAVE CANCELLED";
@@ -616,9 +631,9 @@ public sealed partial class SetupWindow : Window
         }
     }
 
-    private DesktopSettings ReadDesktopSettings()
+    private DesktopSettings ReadDesktopSettings(ulong seed)
     {
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         return DesktopSettings.FromWorldSetup(_workflow.WorkingCopy);
     }
 
@@ -650,7 +665,7 @@ public sealed partial class SetupWindow : Window
         _nativeFieldSize = setup.NativeFieldSize;
         PopulationCap.LoadTrusted(setup.PopulationCapacity);
         VegetablePopulationCap.LoadTrusted(setup.VegetablePopulationCap);
-        Seed.Value = (decimal)setup.Seed;
+        Seed.Text = setup.Seed.ToString(CultureInfo.InvariantCulture);
         Speed.LoadTicks(setup.TicksPerUpdate);
         Sustenance.SelectedIndex = (int)setup.ZerobotSustenance;
         AutomaticProgression.IsChecked = setup.AutomaticZerobotProgression;
@@ -700,7 +715,7 @@ public sealed partial class SetupWindow : Window
         Backend.SelectedIndex = 0;
         WorldWidth.Value = 16_000;
         WorldHeight.Value = 12_000;
-        Seed.Value = 1;
+        Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         PopulationCap.Value = 25_000;
         VegetablePopulationCap.Value = 500;
         Speed.LoadTicks(100);
@@ -710,14 +725,14 @@ public sealed partial class SetupWindow : Window
         _legacySettingsFields = null;
         StarterMode.IsChecked = true;
         Mode_Checked(StarterMode, e);
-        _workflow.Reset(ReadSetupOptions(new WorldSetupOptions()));
+        _workflow.Reset(ReadSetupOptions(DefaultWorldSeed, new WorldSetupOptions()));
         _liveStartingChloroplastsConfigured = _startingChloroplastsConfigured;
         SetupStatus.Text = "New world defaults restored.";
     }
 
     private void ChangeSeed_Click(object? sender, RoutedEventArgs e)
     {
-        Seed.Value = (decimal)Random.Shared.NextInt64(1, long.MaxValue);
+        Seed.Text = Random.Shared.NextInt64(1, long.MaxValue).ToString(CultureInfo.InvariantCulture);
         SetupStatus.Text = "A new local seed is staged.";
     }
 
