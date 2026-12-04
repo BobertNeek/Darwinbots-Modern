@@ -85,7 +85,11 @@ public sealed class FreshWorldLookTests
                             var dna = Path.Combine(profile.FullName, "Imported bot.txt");
                             await File.WriteAllTextAsync(dna, "start\nstop");
                             InstallOpenPicker(setup, () => dna);
-                            RenderedSliderInput.Click(setup, Control<Button>(setup, "AddDnaButton"));
+                            // The roster action starts below the fold at 720 px. Scroll the
+                            // actual roster and verify the on-screen hit before clicking.
+                            var add = Control<Button>(setup, "AddDnaButton");
+                            CompactSetupRenderedTests.ScrollUntil(setup, Control<ScrollViewer>(setup, "SpeciesRosterScroll"), add, -1);
+                            CompactSetupRenderedTests.Click(setup, add);
                             await Until(() => setup.Species.Count == 3);
                         }
                         RenderedSliderInput.Click(setup, Control<Button>(setup, "CreateWorldButton"));

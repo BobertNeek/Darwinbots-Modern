@@ -458,7 +458,7 @@ public sealed class CompactSetupRenderedTests
         window.InputHitTest(Center(control, window)) is Visual hit
         && (ReferenceEquals(hit, control) || control.IsVisualAncestorOf(hit));
 
-    private static void ScrollUntil(Window window, ScrollViewer scroll, Control target, int direction)
+    internal static void ScrollUntil(Window window, ScrollViewer scroll, Control target, int direction)
     {
         for (var attempt = 0; attempt < 24 && !IsHit(target, window); attempt++)
         {
@@ -468,7 +468,7 @@ public sealed class CompactSetupRenderedTests
         Assert.True(IsHit(target, window), $"{target.Name} not reachable at offset {scroll.Offset}; point {Center(target, window)}; hit {window.InputHitTest(Center(target, window))}");
     }
 
-    private static void Click(Window window, Control control)
+    internal static void Click(Window window, Control control)
     {
         Assert.True(IsHit(control, window), $"{control.Name} has no pointer target");
         var pos = Center(control, window);
