@@ -160,6 +160,7 @@ mod tests {
     use crate::{SpatialIndex, VmMemory};
 
     #[test]
+    #[ignore = "requires actual Vulkan compute dispatch"]
     fn native_hierarchy_quiet_hidden_and_custom_aperture_contract() {
         let mut gpu = GpuPhysicsBackend::new()
             .expect("opt-in Vulkan correctness test needs a real dispatch adapter");
