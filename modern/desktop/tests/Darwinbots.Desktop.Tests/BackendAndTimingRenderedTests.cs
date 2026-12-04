@@ -85,8 +85,10 @@ public sealed class BackendAndTimingRenderedTests
                     || model.Status.StartsWith("GPU NOT ACTIVE", StringComparison.Ordinal), () => model.Status);
                 if (model.Backend.Equals("Gpu", StringComparison.OrdinalIgnoreCase))
                 {
-                    Assert.Equal("GPU (unverified)", badge.Text);
-                    Assert.Contains("adapter type is not reported", AutomationProperties.GetName(badge), StringComparison.Ordinal);
+                    Assert.Contains(badge.Text, new[] { "Software GPU", "Hardware GPU", "Virtual GPU", "GPU (unverified)" });
+                    Assert.Contains("Active:", AutomationProperties.GetName(badge), StringComparison.Ordinal);
+                    if (badge.Text == "Software GPU")
+                        Assert.Contains("software adapter on CPU", AutomationProperties.GetName(badge), StringComparison.Ordinal);
                 }
                 else
                 {
@@ -118,6 +120,40 @@ public sealed class BackendAndTimingRenderedTests
         Assert.Equal("GPU (unverified)", model.BackendBadge);
         Show("Gpu", null);
         Assert.Contains("hardware acceleration is unverified", model.BackendHelp, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Cpu", "Software GPU")]
+    [InlineData("DiscreteGpu", "Hardware GPU")]
+    [InlineData("IntegratedGpu", "Hardware GPU")]
+    [InlineData("VirtualGpu", "Virtual GPU")]
+    [InlineData("Other", "GPU (unverified)")]
+    public void BackendBadgeUsesAdapterTypeNotTheGpuPathName(string type, string expected)
+    {
+        var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            version = 1, active = "Gpu", gpu_available = true, fallback_reason = (string?)null,
+            adapter = new { name = "Example adapter", api = "Vulkan", device_type = type },
+        });
+        var report = EngineCapabilities.FromJson(payload);
+        var model = new MainWindowViewModel();
+        model.Update(EngineSnapshot.Empty with { Backend = "Gpu", ComputeCapabilities = report });
+        Assert.Equal(expected, model.BackendBadge);
+        Assert.Contains("Example adapter (Vulkan)", model.BackendHelp, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"active":"Gpu","gpu_available":true,"fallback_reason":null}""")]
+    [InlineData("""{"version":1,"active":"Gpu","gpu_available":true,"fallback_reason":null,"adapter":null}""")]
+    [InlineData("""{"version":1,"active":"Gpu","gpu_available":true,"fallback_reason":null,"adapter":{"name":"Incomplete","device_type":42}}""")]
+    public void MissingOrIncompleteOptionalAdapterDoesNotClaimAcceleration(string payload)
+    {
+        var report = EngineCapabilities.FromJson(System.Text.Encoding.UTF8.GetBytes(payload));
+        Assert.Equal(1, report.Version);
+        Assert.Null(report.Adapter);
+        var model = new MainWindowViewModel();
+        model.Update(EngineSnapshot.Empty with { Backend = "Gpu", ComputeCapabilities = report });
+        Assert.Equal("GPU (unverified)", model.BackendBadge);
     }
 
     private static T Set<T>(Window window, string name) where T : Control => Assert.IsType<T>(window.FindControl<T>(name));

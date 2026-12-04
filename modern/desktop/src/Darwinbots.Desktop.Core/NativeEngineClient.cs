@@ -1546,22 +1546,8 @@ public sealed partial class NativeEngineClient : IEngineClient
         EnsureAlive();
         var buffer = new NativeBuffer();
         ThrowIfFailed(NativeMethods.EngineCapabilitiesJson(_engine, ref buffer), "read capabilities");
-        try
-        {
-            using var document = JsonDocument.Parse(CopyBuffer(buffer));
-            var root = document.RootElement;
-            return new EngineCapabilities(
-                root.GetProperty("version").GetInt32(),
-                root.GetProperty("active").GetString() ?? "Unknown",
-                root.GetProperty("gpu_available").GetBoolean(),
-                root.GetProperty("fallback_reason").ValueKind == JsonValueKind.Null
-                    ? null
-                    : root.GetProperty("fallback_reason").GetString());
-        }
-        finally
-        {
-            NativeMethods.BufferFree(ref buffer);
-        }
+        try { return EngineCapabilities.FromJson(CopyBuffer(buffer)); }
+        finally { NativeMethods.BufferFree(ref buffer); }
     }
 
     public string ReadRobotTagReport()

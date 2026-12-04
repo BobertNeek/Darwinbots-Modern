@@ -1974,6 +1974,13 @@ pub extern "C" fn db_engine_capabilities_json(
         "active": format!("{:?}", capabilities.active),
         "gpu_available": capabilities.gpu_available,
         "fallback_reason": capabilities.fallback_reason,
+        // Version 1 capability extensions are optional; this is the adapter
+        // already selected by the live engine, not another device probe.
+        "adapter": engine.gpu_adapter_receipt().map(|adapter| serde_json::json!({
+            "name": adapter.name,
+            "api": adapter.backend,
+            "device_type": adapter.device_type,
+        })),
     });
     match serde_json::to_vec(&result) {
         Ok(bytes) => write_buffer(out_buffer, bytes),

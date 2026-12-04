@@ -327,7 +327,22 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     internal static (string Badge, string Help) DescribeComputeBackend(string backend, EngineCapabilities? reported)
     {
         if (string.Equals(backend, "Gpu", StringComparison.OrdinalIgnoreCase))
-            return ("GPU (unverified)", "Active: GPU compute path. The adapter type is not reported, so hardware acceleration is unverified. Select the backend button to switch to CPU.");
+        {
+            const string switchCpu = " Select the backend button to switch to CPU.";
+            if (reported?.Adapter is { } adapter &&
+                string.Equals(reported.ActiveBackend, backend, StringComparison.OrdinalIgnoreCase))
+            {
+                var identity = $"{adapter.Name} ({adapter.Api})";
+                return adapter.DeviceType.ToUpperInvariant() switch
+                {
+                    "CPU" => ("Software GPU", $"Active: GPU compute through a software adapter on CPU: {identity}." + switchCpu),
+                    "DISCRETEGPU" or "INTEGRATEDGPU" => ("Hardware GPU", $"Active: hardware GPU compute adapter: {identity}. This is not a speed measurement." + switchCpu),
+                    "VIRTUALGPU" => ("Virtual GPU", $"Active: virtual GPU adapter: {identity}. Host hardware acceleration is unverified." + switchCpu),
+                    _ => ("GPU (unverified)", $"Active: GPU adapter: {identity}. Hardware acceleration is unverified." + switchCpu),
+                };
+            }
+            return ("GPU (unverified)", "Active: GPU compute path. The adapter type is not reported, so hardware acceleration is unverified." + switchCpu);
+        }
         if (!string.Equals(backend, "Cpu", StringComparison.OrdinalIgnoreCase))
             return ("BACKEND UNKNOWN", "The active simulation backend is not reported.");
 
