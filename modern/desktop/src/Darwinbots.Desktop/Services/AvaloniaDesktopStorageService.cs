@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
@@ -467,18 +468,41 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         if (save.IsEmpty) throw new InvalidDataException("Cannot save an empty simulation.");
     }
 
+    // Match the DB3S frame in modern/engine/src/persistence.rs. This catches incomplete writes
+    // without reading the whole payload or requiring an engine instance in the backup helper.
+    private const int CheckpointHeaderLength = 10;
+
+    private static bool MatchesCheckpointFrame(ReadOnlySpan<byte> header, long length) =>
+        header.Length >= CheckpointHeaderLength && header.StartsWith("DB3S"u8)
+        && length > CheckpointHeaderLength
+        && BinaryPrimitives.ReadUInt32LittleEndian(header[6..]) == length - CheckpointHeaderLength;
+
+    private static bool HasCompleteCheckpointFrame(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            Span<byte> header = stackalloc byte[CheckpointHeaderLength];
+            return file.ReadAtLeast(header, header.Length, false) == header.Length
+                && MatchesCheckpointFrame(header, file.Length);
+        }
+        catch (FileNotFoundException) { return false; } // Another window may have rotated this file.
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
     public string? FindLatestAutosave()
     {
         var directory = AutosaveDirectory();
         return Directory.Exists(directory)
-            ? RollingCheckpoints(directory).FirstOrDefault(ContainsWorldBytes)
+            ? RollingCheckpoints(directory).FirstOrDefault(HasCompleteCheckpointFrame)
             : null;
     }
 
     public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save)
     {
+        if (!MatchesCheckpointFrame(save.Span, save.Length))
+            throw new InvalidDataException("Cannot autosave an incomplete DB3S simulation.");
         var directory = AutosaveDirectory();
-        RequireWorldBytes(save);
         var stamp = DateTime.UtcNow;
         while (true)
         {
@@ -499,7 +523,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         foreach (var checkpoint in RollingCheckpoints(directory))
         {
             if (remaining == 0) File.Delete(checkpoint);
-            else if (ContainsWorldBytes(checkpoint)) remaining--;
+            else if (HasCompleteCheckpointFrame(checkpoint)) remaining--;
         }
     }
 
@@ -515,9 +539,8 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         {
             var suffix = attempt == 0 ? "" : $"-recovered-{attempt}";
             path = Path.Combine(directory, $"autosave-{stamp}{suffix}.db3s");
-            var archived = new FileInfo(path);
-            if (!archived.Exists) break;
-            if (archived.Length > 0) return path;
+            if (!File.Exists(path)) break;
+            if (HasCompleteCheckpointFrame(path)) return path;
         }
         if (FindLatestAutosave() is not { } sourcePath) return null;
 
@@ -532,8 +555,10 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
                 await source.CopyToAsync(copy, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!HasCompleteCheckpointFrame(temporary))
+                throw new InvalidDataException("The autosave changed while it was being archived.");
             try { File.Move(temporary, path); }
-            catch (IOException) when (ContainsWorldBytes(path)) { /* Another window already archived this boundary. */ }
+            catch (IOException) when (HasCompleteCheckpointFrame(path)) { /* Another window already archived this boundary. */ }
             return path;
         }
         finally { File.Delete(temporary); }

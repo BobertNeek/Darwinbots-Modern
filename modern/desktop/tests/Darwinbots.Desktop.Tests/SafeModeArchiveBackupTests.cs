@@ -68,8 +68,8 @@ public sealed class SafeModeArchiveBackupTests
             var autosaves = Directory.CreateDirectory(Path.Combine(profile, "Autosaves")).FullName;
             var older = Path.Combine(autosaves, "autosave-20261120-045959-0000000.db3s");
             var latest = Path.Combine(autosaves, "autosave-20261120-055959-0000000.db3s");
-            var checkpoint = new byte[] { 68, 66, 51, 83, 3, 0, 5, 4 };
-            await File.WriteAllBytesAsync(older, [1]);
+            var checkpoint = CheckpointFrameTests.FramedPayload(5, 4);
+            await File.WriteAllBytesAsync(older, CheckpointFrameTests.FramedPayload(1));
             File.SetLastWriteTimeUtc(older, DateTime.UnixEpoch.AddDays(1));
             await File.WriteAllBytesAsync(latest, checkpoint);
             File.SetLastWriteTimeUtc(latest, DateTime.UnixEpoch.AddDays(2));
@@ -86,7 +86,7 @@ public sealed class SafeModeArchiveBackupTests
             Assert.Equal(latest, storage.FindLatestAutosave());
 
             var newer = Path.Combine(autosaves, "autosave-20261120-060001-0000000.db3s");
-            await File.WriteAllBytesAsync(newer, [9]);
+            await File.WriteAllBytesAsync(newer, CheckpointFrameTests.FramedPayload(9));
             File.SetLastWriteTimeUtc(newer, DateTime.UnixEpoch.AddDays(3));
             Assert.Equal(expected, await storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None));
             Assert.Equal(checkpoint, await File.ReadAllBytesAsync(expected));

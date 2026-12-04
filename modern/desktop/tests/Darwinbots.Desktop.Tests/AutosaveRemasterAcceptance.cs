@@ -20,7 +20,7 @@ public sealed class AutosaveRemasterAcceptance
             await File.WriteAllBytesAsync(manual, original);
             File.SetLastWriteTimeUtc(manual, DateTime.UtcNow.AddDays(-2));
 
-            for (byte i = 0; i < 7; i++) await storage.SaveAutosaveAsync(new byte[] { i });
+            for (byte i = 0; i < 7; i++) await storage.SaveAutosaveAsync(CheckpointFrameTests.FramedPayload(i));
             Assert.True(File.Exists(manual), "Autosave rotation deleted an unrelated, manually named world.");
             Assert.Equal(original, await File.ReadAllBytesAsync(manual));
             Assert.Equal(5, dir.EnumerateFiles("autosave-*.db3s").Count());
@@ -35,7 +35,7 @@ public sealed class AutosaveRemasterAcceptance
         try
         {
             var storage = new AvaloniaDesktopStorageService(profile.FullName);
-            byte[] automatic = [0x51, 0x42];
+            var automatic = CheckpointFrameTests.FramedPayload(0x51, 0x42);
             await storage.SaveAutosaveAsync(automatic);
             var manual = Path.Combine(profile.FullName, "Autosaves", "autosave-my-colony.db3s");
             await File.WriteAllBytesAsync(manual, new byte[] { 0x11, 0x77 });

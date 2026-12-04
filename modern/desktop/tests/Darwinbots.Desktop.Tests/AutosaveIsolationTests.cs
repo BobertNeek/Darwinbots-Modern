@@ -26,7 +26,7 @@ public sealed class AutosaveIsolationTests
             Assert.Null(await storage.ArchiveLatestAutosaveAsync(new DateTime(2026, 11, 20, 6, 0, 0), CancellationToken.None));
 
             for (byte i = 0; i < 7; i++)
-                await storage.SaveAutosaveAsync(new byte[] { i });
+                await storage.SaveAutosaveAsync(CheckpointFrameTests.FramedPayload(i));
 
             foreach (var name in manual)
             {
@@ -35,9 +35,9 @@ public sealed class AutosaveIsolationTests
                 Assert.Equal(original, await File.ReadAllBytesAsync(file));
             }
             var generated = autosaves.GetFiles("*.db3s").Where(f => !manual.Contains(f.Name)).ToArray();
-            var values = generated.Select(f => File.ReadAllBytes(f.FullName).Single()).Order().ToArray();
+            var values = generated.Select(f => File.ReadAllBytes(f.FullName)[^1]).Order().ToArray();
             Assert.Equal(new byte[] { 2, 3, 4, 5, 6 }, values);
-            Assert.Equal(new byte[] { 6 }, await File.ReadAllBytesAsync(storage.FindLatestAutosave()!));
+            Assert.Equal(CheckpointFrameTests.FramedPayload(6), await File.ReadAllBytesAsync(storage.FindLatestAutosave()!));
         }
         finally { profile.Delete(recursive: true); }
     }
@@ -50,13 +50,13 @@ public sealed class AutosaveIsolationTests
         {
             var storage = new AvaloniaDesktopStorageService(profile.FullName);
             var saves = Enumerable.Range(1, 12).Select(index =>
-                Enumerable.Repeat((byte)index, 64 * 1024).ToArray()).ToArray();
+                CheckpointFrameTests.FramedPayload(Enumerable.Repeat((byte)index, 64 * 1024).ToArray())).ToArray();
             await Task.WhenAll(saves.Select(save => storage.SaveAutosaveAsync(save)));
             var files = profile.GetDirectories().Single().GetFiles();
             Assert.Equal(5, files.Length);
             var recovered = files.Select(f => File.ReadAllBytes(f.FullName)).ToArray();
             Assert.All(recovered, bytes => Assert.Contains(saves, save => save.AsSpan().SequenceEqual(bytes)));
-            Assert.Equal(recovered.Length, recovered.Select(bytes => bytes[0]).Distinct().Count());
+            Assert.Equal(recovered.Length, recovered.Select(bytes => bytes[^1]).Distinct().Count());
         }
         finally { profile.Delete(recursive: true); }
     }
