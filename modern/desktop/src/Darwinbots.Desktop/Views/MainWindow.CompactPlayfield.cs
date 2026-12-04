@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     private void UpdateCompactPlayfield(bool compact)
     {
         var play = IsPondView(compact);
+        _viewModel.ShowPlayStatusSummary(play);
         LabDetailsToggle.IsVisible = compact || _setup.PreferPondView;
         PlayfieldPanel.Classes.Set("compactPlay", play);
         EvolutionStrip.IsVisible = _setup.PreferPondView;

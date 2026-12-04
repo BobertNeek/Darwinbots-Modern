@@ -64,8 +64,33 @@ public sealed class FirstWorldOpeningRenderedTests
                     var initialTick = model.Tick;
                     Click(world, Named<Button>(world, "RunButton"));
                     await Until(() => model.Tick > initialTick);
+                    var tickBeforePause = model.Tick;
+                    var tickInFlight = typeof(MainWindow).GetField("_tickInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var timer = Assert.IsType<DispatcherTimer>(typeof(MainWindow)
+                        .GetField("_runTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(world));
+                    var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
+                        .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(world));
+                    bool BatchInFlight() => Assert.IsType<bool>(tickInFlight.GetValue(world));
+                    var pauseEvents = new List<(string Status, ulong Tick, bool BatchInFlight)>();
+                    model.PropertyChanged += (_, args) =>
+                    {
+                        if (args.PropertyName == nameof(MainWindowViewModel.Status))
+                            pauseEvents.Add((model.Status, model.Tick, BatchInFlight()));
+                    };
+
                     Click(world, Named<Button>(world, "PauseButton"));
-                    Assert.Equal("PAUSED", model.Status);
+                    Assert.False(timer.IsEnabled);
+                    if (BatchInFlight())
+                        Assert.Equal("PAUSING…", model.Status);
+                    Assert.Contains(model.Status, new[] { "PAUSING…", "PAUSED" });
+                    await Until(() => model.Status == "PAUSED" && !BatchInFlight()
+                        && model.Tick == session.LatestSnapshot.Tick);
+                    Assert.False(timer.IsEnabled);
+                    var settled = Assert.Single(pauseEvents.Where(e => e.Status == "PAUSED"));
+                    Assert.False(settled.BatchInFlight);
+                    Assert.Equal(model.Tick, settled.Tick);
+                    if (pauseEvents.Any(e => e.Status == "PAUSING…" && e.BatchInFlight))
+                        Assert.True(settled.Tick > tickBeforePause, "The admitted playback batch must publish its final frame before PAUSED.");
                     Capture(world, $"first-world-{modality}.png");
 
                     // Use the successful native startup receipt, not a mandatory 'Got it' file.

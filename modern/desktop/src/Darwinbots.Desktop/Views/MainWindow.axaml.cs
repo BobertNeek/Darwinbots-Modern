@@ -25,6 +25,7 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const string PausingStatus = "PAUSING…";
     private const string NewTeleporterToolKey = "new-teleporter";
     private const string TrayPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAlSURBVDhPY1BQV/1PCQYb4FNrQBYeNWDUABAeNYCaBpCPVf8DAN1j1wSVGu34AAAAAElFTkSuQmCC";
     private const string NativeRobotInfoKey = "native-robot-info";
@@ -1120,7 +1121,9 @@ public sealed partial class MainWindow : Window
         _resumeAfterSimulationFileCommand = false;
         _recordNativeConsolePlay = false;
         _runTimer.Stop();
-        return LegacyCommandResult.Success("PAUSED");
+        // Stopping the timer prevents the next batch; the current one may
+        // still complete and publish a final frame.
+        return LegacyCommandResult.Success(_tickInFlight ? PausingStatus : "PAUSED");
     }
 
     private LegacyCommandResult ToggleVisionGrid()
@@ -4323,12 +4326,19 @@ public sealed partial class MainWindow : Window
             var result = await LoadSimulationCommandAsync(fromFileMenu: false);
             if (!result.Canceled) _viewModel.Status = result.Status;
         }
-        catch (Exception error) { _viewModel.Status = $"LOAD FAILED · {error.Message}"; }
+        catch (Exception error)
+        {
+            // The compact Open button uses everyday language. The existing raw
+            // status remains available to the tooltip, accessibility, and Lab.
+            var prompt = ReferenceEquals(sender, CompactOpenWorldButton) ? "Couldn't open save. Try Open again." : null;
+            _viewModel.PublishStatus($"LOAD FAILED · {error.Message}", prompt);
+        }
     }
 
     private async void RunTimer_Tick(object? sender, EventArgs e)
     {
-        if (_session is null || _tickInFlight || !_runTimer.IsEnabled || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        if (_session is not { } session || _tickInFlight || !_runTimer.IsEnabled || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        var generation = _worldLoadGeneration;
         _tickInFlight = true;
         var adaptive = !_limitMode && (_turbo || _maximumSpeed);
         var batch = _limitMode ? 1u : adaptive ? _maximumBatch : _ticksPerUpdate;
@@ -4353,6 +4363,18 @@ public sealed partial class MainWindow : Window
                 _runTimer.Start();
             }
             _tickInFlight = false;
+            if (_viewModel.Status == PausingStatus)
+            {
+                // The session queued its last frame before completing this batch.
+                // Put the receipt behind that frame, and don't overwrite newer work.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_windowClosed && !_navigationInFlight && !_tickInFlight && !_runTimer.IsEnabled
+                        && ReferenceEquals(_session, session) && generation == _worldLoadGeneration
+                        && _viewModel.Status == PausingStatus)
+                        _viewModel.Status = "PAUSED";
+                });
+            }
         }
     }
 

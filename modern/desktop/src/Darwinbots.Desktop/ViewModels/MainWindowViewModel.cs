@@ -19,6 +19,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _backendHelp = "Waiting for the simulation engine.";
     private EngineCapabilities? _displayedComputeCapabilities;
     private string _status = "INITIALIZING ENGINE";
+    private string? _playStatusSummary;
+    private bool _showPlayStatusSummary;
     private string _selectedId = "NONE";
     private string _selectedColor = "#858982";
     private int _selectedEnergy;
@@ -88,7 +90,29 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public string Backend { get => _backend; private set => Set(ref _backend, value); }
     public string BackendBadge { get => _backendBadge; private set => Set(ref _backendBadge, value); }
     public string BackendHelp { get => _backendHelp; private set => Set(ref _backendHelp, value); }
-    public string Status { get => _status; set => Set(ref _status, value); }
+    public string Status { get => _status; set => PublishStatus(value); }
+    public string StatusForDisplay => _showPlayStatusSummary ? _playStatusSummary ?? _status : _status;
+
+    internal void ShowPlayStatusSummary(bool show)
+    {
+        var before = StatusForDisplay;
+        _showPlayStatusSummary = show;
+        NotifyDisplayStatusChanged(before);
+    }
+
+    internal void PublishStatus(string status, string? playSummary = null)
+    {
+        var before = StatusForDisplay;
+        _playStatusSummary = playSummary;
+        Set(ref _status, status, nameof(Status));
+        NotifyDisplayStatusChanged(before);
+    }
+
+    private void NotifyDisplayStatusChanged(string before)
+    {
+        if (before != StatusForDisplay)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusForDisplay)));
+    }
     public string SelectedId { get => _selectedId; private set => Set(ref _selectedId, value); }
     public string SelectedColor { get => _selectedColor; private set => Set(ref _selectedColor, value); }
     public int SelectedEnergy { get => _selectedEnergy; private set => Set(ref _selectedEnergy, value); }

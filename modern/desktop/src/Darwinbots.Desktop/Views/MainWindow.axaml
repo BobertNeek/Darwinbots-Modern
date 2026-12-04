@@ -82,7 +82,7 @@
         <StackPanel x:Name="CompactWorldFiles" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="False"
                     AutomationProperties.Name="World files">
           <Button controls:ActionIcon.Glyph="NewWorld" controls:ActionIcon.Label="New" Classes="actionIcon" Content="New" ToolTip.Tip="Start a new world" AutomationProperties.Name="New world" KeyboardNavigation.TabIndex="6" Click="ToolbarNew_Click"/>
-          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" Classes="actionIcon" Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
+          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" x:Name="CompactOpenWorldButton" Classes="actionIcon" Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
           <Button controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save" Classes="actionIcon" Content="Save" ToolTip.Tip="Save this world" AutomationProperties.Name="Save this world" KeyboardNavigation.TabIndex="8" Click="Save_Click"/>
         </StackPanel>
         <ScrollViewer x:Name="LegacyToolbarScroller" Grid.Row="1" Grid.Column="1" Height="44" VerticalAlignment="Center"
@@ -497,7 +497,7 @@
     <Border Grid.Row="5" Grid.ColumnSpan="3" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="8,4">
       <Grid ColumnDefinitions="*,Auto,Auto,110,Auto,142,Auto" ColumnSpacing="6">
         <StackPanel Spacing="1" VerticalAlignment="Center">
-          <TextBlock x:Name="WorldStatusMessage" Text="{Binding Status}" FontSize="11" VerticalAlignment="Center"
+          <TextBlock x:Name="WorldStatusMessage" Text="{Binding StatusForDisplay}" FontSize="11" VerticalAlignment="Center"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" AutomationProperties.HelpText="{Binding Status}" AutomationProperties.LiveSetting="Polite"/>
           <Grid x:Name="OpenedArchiveDetails" IsVisible="False" ColumnDefinitions="Auto,*" ColumnSpacing="4">
             <TextBlock Text="Opened:" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
