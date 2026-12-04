@@ -358,7 +358,9 @@ public sealed class SetupAddSpeciesRenderedTests
 
                     header.BringIntoView();
                     window.UpdateLayout();
-                    Assert.True(scroller.Offset.X > 0);
+                    // The editor is now reachable without ever panning the roster sideways.
+                    Assert.Equal(0, scroller.Offset.X);
+                    Assert.InRange(scroller.Extent.Width, 0, scroller.Viewport.Width + 1);
                     if (keyboard)
                     {
                         Assert.True(header.Focus());
