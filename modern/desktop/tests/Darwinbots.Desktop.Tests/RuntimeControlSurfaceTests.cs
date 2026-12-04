@@ -386,7 +386,7 @@ public sealed class RuntimeControlSurfaceTests
     {
         await using var simulation = new SimulationSession(new RecordingEngineClient());
 
-        await DesktopTestApplication.Session.Dispatch(() =>
+        await DesktopTestApplication.Session.Dispatch(async () =>
         {
             var window = RuntimeWindow(simulation);
             try
@@ -398,17 +398,23 @@ public sealed class RuntimeControlSurfaceTests
                 var pause = window.FindControl<LegacyMenuBar>("HistoricMenuBar")!
                     .FindCommandItem(Core.LegacyMenus.LegacyCommandId.FilePauseSimulation)!;
 
+                async Task AssertPausedAfterBatchAsync()
+                {
+                    Assert.False(timer.IsEnabled);
+                    Assert.Equal(Field<bool>(window, "_tickInFlight") ? "PAUSING…" : "PAUSED", viewModel.Status);
+                    await WaitFor(() => !Field<bool>(window, "_tickInFlight") && viewModel.Status == "PAUSED");
+                    Assert.False(timer.IsEnabled);
+                }
+
                 Invoke(window, "Run_Click");
                 // Simulate repeated key-down events from holding the shortcut.
                 window.KeyPress(Key.F12, RawInputModifiers.None, PhysicalKey.F12, null);
                 window.KeyPress(Key.F12, RawInputModifiers.None, PhysicalKey.F12, null);
                 window.KeyRelease(Key.F12, RawInputModifiers.None, PhysicalKey.F12, null);
-                Assert.False(timer.IsEnabled);
-                Assert.Equal("PAUSED", viewModel.Status);
+                await AssertPausedAfterBatchAsync();
 
                 pause.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.False(timer.IsEnabled);
-                Assert.Equal("PAUSED", viewModel.Status);
+                await AssertPausedAfterBatchAsync();
 
                 window.KeyPress(Key.F12, RawInputModifiers.None, PhysicalKey.F12, null);
                 window.KeyRelease(Key.F12, RawInputModifiers.None, PhysicalKey.F12, null);
@@ -416,8 +422,7 @@ public sealed class RuntimeControlSurfaceTests
                 Assert.Equal("RUNNING", viewModel.Status);
 
                 pause.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.False(timer.IsEnabled);
-                Assert.Equal("PAUSED", viewModel.Status);
+                await AssertPausedAfterBatchAsync();
             }
             finally
             {
