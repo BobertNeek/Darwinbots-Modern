@@ -32,7 +32,13 @@
           <Style Selector="Button.jump"><Setter Property="Padding" Value="5,1"/><Setter Property="MinHeight" Value="22"/>
             <Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="Transparent"/></Style>
         </Grid.Styles>
-        <TextBlock Classes="section" Text="PLAYBACK" FontSize="11" VerticalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Classes="section" Text="PLAYBACK" FontSize="11" VerticalAlignment="Center"/>
+          <TextBlock x:Name="OpenedWorldSeed" Text="Seed unavailable" FontSize="11" VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedBrush}"
+                     ToolTip.Tip="World seed reported by the engine when this world was created or opened. A save also preserves the random state at its saved cycle."
+                     AutomationProperties.HelpText="World seed reported at creation or reopen, not the current random generator state."/>
+        </StackPanel>
         <StackPanel x:Name="ClockControls" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="3"
                     AutomationProperties.Name="Simulation playback">
           <Button x:Name="RunButton" Classes="transport" Content="RUN" Background="#285941" Foreground="White" ToolTip.Tip="Run the simulation (F12 toggles run/pause)" AutomationProperties.Name="PLAY SIMULATION" AutomationProperties.HelpText="Run the Rust-backed simulation." KeyboardNavigation.TabIndex="0" Click="Run_Click" />

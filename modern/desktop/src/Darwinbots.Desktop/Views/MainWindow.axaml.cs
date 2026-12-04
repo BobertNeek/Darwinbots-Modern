@@ -3149,6 +3149,9 @@ public sealed partial class MainWindow : Window
             var zerobot = _setup.StartingMode is StartingMode.Zerobots or StartingMode.ZerobotsAndVegetables;
             if (zerobot) await ConfigureZerobotModeAsync();
             if (_windowClosed) return;
+            if (_setup.LoadSavePath is null && _session is { } newSession)
+                await ReadNewWorldSeedAsync(newSession);
+            if (_windowClosed) return;
 
             // A new world is a recovery source only after its saves, bots and mode all loaded.
             await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(startupRecipe));
@@ -3219,11 +3222,31 @@ public sealed partial class MainWindow : Window
         WorldParametersText.Text = $"{size[0]:N0} × {size[1]:N0}\nCapacity {capacity:N0}\nVegetables {vegetables:N0}";
     }
 
+    private async Task ReadNewWorldSeedAsync(SimulationSession session)
+    {
+        ulong? seed;
+        try { seed = (await session.ReadConfigurationAsync())?.Seed; }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException
+            or JsonException or InvalidDataException or EntryPointNotFoundException)
+        {
+            // Display-only provenance is unavailable from some engines.
+            seed = null;
+        }
+        if (!_windowClosed && ReferenceEquals(_session, session)) PresentOpenedWorldSeed(seed);
+    }
+
+    private void PresentOpenedWorldSeed(ulong? seed) =>
+        OpenedWorldSeed.Text = seed is { } value
+            ? $"Seed {value.ToString(CultureInfo.InvariantCulture)}"
+            : "Seed unavailable";
+
     private async Task SynchronizeLoadedWorldAsync()
     {
         if (_session is null) return;
         await _session.ConfigureGraphSamplingAsync(_toolWindows.GraphSampling);
-        if (await _session.ReadConfigurationAsync() is not { } configuration) return;
+        var configuration = await _session.ReadConfigurationAsync();
+        PresentOpenedWorldSeed(configuration?.Seed);
+        if (configuration is null) return;
         var controlsReady = _controlsReady;
         _controlsReady = false;
         try
