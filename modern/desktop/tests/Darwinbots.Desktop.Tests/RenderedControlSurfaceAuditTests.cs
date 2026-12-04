@@ -859,7 +859,7 @@ public sealed class RenderedControlSurfaceAuditTests
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "PopulationCap"));
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "VegetablePopulationCap"));
             AssertComboSelection(window, Named<ComboBox>(window, "Backend"), 1);
-            AssertComboSelection(window, Named<ComboBox>(window, "Speed"), 1);
+            AssertSpeedSelection(window, Named<PlaybackSlider>(window, "Speed"), 1);
 
             Click(window, Named<RadioButton>(window, "ZerobotMode"));
             var sustenance = Named<ComboBox>(window, "Sustenance");
@@ -895,7 +895,7 @@ public sealed class RenderedControlSurfaceAuditTests
 
             ActivateMenu(Named<MenuItem>(window, "NewWorldMenuItem"));
             Assert.True(Named<RadioButton>(window, "StarterMode").IsChecked);
-            Assert.Equal(3, Named<ComboBox>(window, "Speed").SelectedIndex);
+            Assert.Equal(3, Named<PlaybackSlider>(window, "Speed").SelectedIndex);
             Capture(window, "setup-exercised.png");
             window.Close();
 
