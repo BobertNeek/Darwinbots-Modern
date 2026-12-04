@@ -178,6 +178,49 @@ public sealed class CompactSetupRenderedTests
     }
 
     [Theory]
+    [InlineData("42.75")]
+    [InlineData("18446744073709551616")]
+    public async Task CompactCreateRejectsInexactSeedAndUsesTheCorrectedPendingInput(string invalid)
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var window = OpenSetup(new SettingsWorkflowStorage(), 720, 520);
+            try
+            {
+                var world = Named<RadioButton>(window, "CompactWorld");
+                FocusWithTabs(window, world);
+                Press(window, Key.Space, PhysicalKey.Space);
+                var seedControl = Named<Control>(window, "Seed");
+                var seed = seedControl as TextBox ?? Part<TextBox>(seedControl, "PART_TextBox");
+                for (var attempt = 0; attempt < 80 && !ReferenceEquals(seed, window.FocusManager.GetFocusedElement()); ++attempt)
+                    Press(window, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(seed, window.FocusManager.GetFocusedElement());
+                Assert.True(IsHit(seed, window));
+
+                WorldSetupOptions? launch = null;
+                window.WorldCreated += request => launch = request;
+                void Edit(string text)
+                {
+                    Press(window, Key.A, PhysicalKey.A, RawInputModifiers.Control);
+                    window.KeyTextInput(text);
+                    Assert.Equal(text, seed.Text);
+                }
+
+                Edit(invalid);
+                Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+                Assert.True(launch is null, $"An invalid seed was silently replaced by {launch?.Seed}.");
+                Assert.Contains("whole-number seed", Named<TextBlock>(window, "SetupStatus").Text, StringComparison.Ordinal);
+                Assert.Same(seed, window.FocusManager.GetFocusedElement());
+                Capture(window, "seed-validation-720.png");
+                Edit("18446744073709551615");
+                Press(window, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+                Assert.Equal(ulong.MaxValue, Assert.IsType<WorldSetupOptions>(launch).Seed);
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("SpeciesApplyButton", false)]
     [InlineData("SpeciesStartNewButton", true)]
     [InlineData("SpeciesCancelButton", null)]
