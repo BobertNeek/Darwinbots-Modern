@@ -101,21 +101,29 @@ public sealed partial class GraphSuiteView : UserControl
     private async void ImportLegacy_Click(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is not { } owner) return;
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        try
         {
-            Title = "Import legacy Graph Join segments",
-            AllowMultiple = true,
-            FileTypeFilter = [new FilePickerFileType("Legacy Graph Join save") { Patterns = ["*.gsave"] }],
-        });
-        if (files.Count == 0) return;
-        var contents = new List<string>(files.Count);
-        foreach (var file in files.OrderBy(value => value.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            await using var stream = await file.OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            contents.Add(await reader.ReadToEndAsync());
+            var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import legacy Graph Join segments",
+                AllowMultiple = true,
+                FileTypeFilter = [new FilePickerFileType("Legacy Graph Join save") { Patterns = ["*.gsave"] }],
+            });
+            if (files.Count == 0) return;
+            var contents = new List<string>(files.Count);
+            foreach (var file in files.OrderBy(value => value.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                await using var stream = await file.OpenReadAsync();
+                using var reader = new StreamReader(stream);
+                contents.Add(await reader.ReadToEndAsync());
+            }
+            _viewModel.ImportLegacyGsave(contents);
         }
-        _viewModel.ImportLegacyGsave(contents);
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _viewModel.ReportLegacyImportFailure(error.Message);
+            return;
+        }
         RefreshChart();
     }
 

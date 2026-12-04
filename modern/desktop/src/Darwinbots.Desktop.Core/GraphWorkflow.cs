@@ -525,6 +525,8 @@ public sealed class GraphSuiteViewModel : INotifyPropertyChanged
         return imported;
     }
 
+    public void ReportLegacyImportFailure(string reason) => Status = $"LEGACY GRAPH IMPORT FAILED · {reason}";
+
     public GraphComparison? JoinAndCompare(IReadOnlyList<GraphSeriesViewModel> graphs)
     {
         ArgumentNullException.ThrowIfNull(graphs);
