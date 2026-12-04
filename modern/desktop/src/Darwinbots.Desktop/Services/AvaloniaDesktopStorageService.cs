@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -509,6 +510,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             bufferSize: 4096,
             options: FileOptions.Asynchronous);
 
+    private const int ProtectedRollbackSlots = 2;
     private const string CheckpointFileFormat = "'autosave-'yyyyMMdd-HHmmss-fffffff'.db3s'";
 
     // The autosave folder may also hold named player saves; neither recovery nor rotation owns them.
@@ -563,20 +565,176 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     private static bool HasCompatibleCheckpointFrame(string path) =>
         InspectCheckpointFrame(path) == CheckpointFrame.Compatible;
 
-    public bool CanUseRecoveryArtifact(string path) =>
-        Path.GetExtension(path).Equals(".db3s", StringComparison.OrdinalIgnoreCase)
-            ? HasCompatibleCheckpointFrame(path)
-            : File.Exists(path);
-
-    public string? FindLatestAutosave()
+    public bool CanUseRecoveryArtifact(string path)
     {
-        var directory = AutosaveDirectory();
-        return Directory.Exists(directory)
-            ? RollingCheckpoints(directory).FirstOrDefault(HasCompatibleCheckpointFrame)
-            : null;
+        try
+        {
+            return Path.GetExtension(path).Equals(".db3s", StringComparison.OrdinalIgnoreCase)
+                ? HasCompatibleCheckpointFrame(path)
+                : File.Exists(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
-    public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save)
+    public string? FindLatestAutosave() => EnumerateAutosaveRecoveryCandidates().FirstOrDefault();
+
+    public IEnumerable<string> EnumerateAutosaveRecoveryCandidates()
+    {
+        var directory = AutosaveDirectory();
+        IEnumerable<string> rolling = Directory.Exists(directory)
+            ? RollingCheckpoints(directory).Where(CanUseRecoveryArtifact)
+            : [];
+        return rolling.Concat(ProtectedAutosaves().Where(CanUseRecoveryArtifact)
+            .OrderByDescending(IsAcknowledgedRollback));
+    }
+
+    public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save) => await WriteRollingAutosaveAsync(save);
+
+    public async Task<string?> SaveCapturedAutosaveAsync(AutosaveCapture capture)
+    {
+        var path = await WriteRollingAutosaveAsync(capture.Bytes);
+        if (!capture.IsNative) return path;
+
+        var receipt = CaptureReceipt(capture);
+        await VerifiedAutosaveLedger.PublishAsync(path, receipt);
+        // An acknowledgement describes which bytes should exist, not whether
+        // they still do. Heal a lost protected tier without changing a good one.
+        if (!await HasPersistedRollbackAsync())
+            await ProtectAutosaveAsync(capture, receipt);
+        await VerifiedAutosaveLedger.PruneAsync(RollingCheckpoints(AutosaveDirectory()).Where(CanUseRecoveryArtifact), keep: 5);
+        return path;
+    }
+
+    public async Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken)
+    {
+        var save = await File.ReadAllBytesAsync(path, cancellationToken);
+        var protectedHash = string.Equals(Path.GetDirectoryName(path), ProtectedAutosaveDirectory(),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? ProtectedAutosaveHash(path)
+            : null;
+        // Protected files carry their checksum independently of the pruning
+        // receipt, which can be missing or damaged after an interrupted update.
+        var receipt = protectedHash is null ? VerifiedAutosaveLedger.ReadReceipt(path) : null;
+        if (protectedHash is not null || receipt is not null)
+        {
+            var actual = SHA256.HashData(save);
+            if ((protectedHash is not null && !actual.AsSpan().SequenceEqual(protectedHash))
+                || (receipt is not null && (receipt.Length != save.Length || !actual.AsSpan().SequenceEqual(receipt.Sha256))))
+                throw new IOException("Autosave bytes do not match the recorded checksum.");
+        }
+        return save;
+    }
+
+    public Task AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture) =>
+        capture.IsNative ? ProtectAutosaveAsync(capture, CaptureReceipt(capture)) : Task.CompletedTask;
+
+    private static VerifiedAutosaveLedger.Receipt CaptureReceipt(AutosaveCapture capture) =>
+        new(capture.Bytes.Length, SHA256.HashData(capture.Bytes.Span));
+
+    private string ProtectedAutosaveDirectory() => Path.Combine(AutosaveDirectory(), "Backups", "Verified Rollback");
+
+    private IEnumerable<string> ProtectedAutosaves()
+    {
+        var directory = ProtectedAutosaveDirectory();
+        return Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "verified-*.db3s")
+                .Where(path => ProtectedAutosaveHash(path) is not null)
+                .OrderByDescending(path => path, StringComparer.Ordinal)
+            : [];
+    }
+
+    private static byte[]? ProtectedAutosaveHash(string path)
+    {
+        const string prefix = "verified-";
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var hashStart = name.LastIndexOf('-') + 1;
+        if (name.Length - hashStart != 64
+            || hashStart <= prefix.Length
+            || !DateTime.TryParseExact(name.AsSpan(prefix.Length, hashStart - prefix.Length - 1),
+                "yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return null;
+        try { return Convert.FromHexString(name.AsSpan(hashStart)); }
+        catch (FormatException) { return null; }
+    }
+
+    private static VerifiedAutosaveLedger.Receipt? ReadAcknowledgedRollback(string path) =>
+        VerifiedAutosaveLedger.ReadReceipt(path) is { } receipt
+        && ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(receipt.Sha256) ? receipt : null;
+
+    private static bool IsAcknowledgedRollback(string path) => ReadAcknowledgedRollback(path) is not null;
+
+    private async Task<bool> HasPersistedRollbackAsync()
+    {
+        // Read at most the normal number of acknowledged generations. Never
+        // infer payload integrity from timestamps, or decode DB3S on autosave.
+        var recent = ProtectedAutosaves()
+            .Select(path => (Path: path, Receipt: ReadAcknowledgedRollback(path)))
+            .Where(candidate => candidate.Receipt is not null)
+            .Take(ProtectedRollbackSlots);
+        foreach (var (path, receipt) in recent)
+            if (await VerifiedAutosaveLedger.HasVerifiedBytesAsync(path, receipt!))
+                return true;
+        return false;
+    }
+
+    private async Task ProtectAutosaveAsync(AutosaveCapture capture, VerifiedAutosaveLedger.Receipt receipt)
+    {
+        // Only a real native capture or checked reopen can arrive here.
+        if (InspectCheckpointFrame(capture.Bytes.Span, capture.Bytes.Length) != CheckpointFrame.Compatible)
+            return;
+        var prior = ProtectedAutosaves().FirstOrDefault();
+        if (prior is not null
+            && ProtectedAutosaveHash(prior)!.AsSpan().SequenceEqual(receipt.Sha256)
+            && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(prior, receipt))
+        {
+            if (IsAcknowledgedRollback(prior)) return;
+            // An interrupted receipt write may have left these same bytes.
+            // After fresh native evidence, finish publication in place; never
+            // replace an occupied or unreadable receipt to claim ownership.
+            if (!File.Exists(VerifiedAutosaveLedger.ReceiptPath(prior)))
+            {
+                await PublishProtectedReceiptAsync(prior, receipt);
+                return;
+            }
+        }
+
+        var stamp = DateTime.UtcNow;
+        var digest = Convert.ToHexString(receipt.Sha256);
+        var directory = ProtectedAutosaveDirectory();
+        string path;
+        while (true)
+        {
+            path = Path.Combine(directory, FormattableString.Invariant($"verified-{stamp:yyyyMMdd-HHmmss-fffffff}-{digest}.db3s"));
+            try
+            {
+                await WriteProfileFileAsync(path, capture.Bytes, overwrite: false);
+                break;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                stamp = stamp.AddTicks(1);
+            }
+        }
+        await PublishProtectedReceiptAsync(path, receipt);
+    }
+
+    private async Task PublishProtectedReceiptAsync(string path, VerifiedAutosaveLedger.Receipt receipt)
+    {
+        // A failure before the receipt leaves a complete but unmanaged file.
+        // It cannot evict the older, committed rollback.
+        try { await VerifiedAutosaveLedger.PublishAsync(path, receipt); }
+        catch (IOException) when (IsAcknowledgedRollback(path)) { } // Another window completed this exact publication.
+        // One acknowledged predecessor remains protected even after a new
+        // archive is committed. Unknown files do not count towards these slots.
+        await VerifiedAutosaveLedger.PruneAsync(ProtectedAutosaves().Where(CanUseRecoveryArtifact), keep: ProtectedRollbackSlots,
+            (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256));
+    }
+
+    private async Task<string> WriteRollingAutosaveAsync(ReadOnlyMemory<byte> save)
     {
         var frame = InspectCheckpointFrame(save.Span, save.Length);
         if (frame == CheckpointFrame.Incomplete)
@@ -591,7 +749,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             try
             {
                 await WriteProfileFileAsync(path, save, overwrite: false);
-                break;
+                return path;
             }
             catch (IOException) when (File.Exists(path))
             {
@@ -600,16 +758,6 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             }
         }
 
-        var remaining = 5;
-        foreach (var checkpoint in RollingCheckpoints(directory))
-        {
-            var existing = InspectCheckpointFrame(checkpoint);
-            // A different build may still be able to load this save. Keep it, but do not
-            // let it use one of this build's rollback slots.
-            if (existing == CheckpointFrame.UnsupportedVersion) continue;
-            if (remaining == 0) File.Delete(checkpoint);
-            else if (existing == CheckpointFrame.Compatible) remaining--;
-        }
     }
 
     public async Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken)
@@ -695,7 +843,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     public Task SaveLastExitSettingsAsync(DesktopSettings settings) =>
         WriteProfileFileAsync(LastExitSettingsPath(), System.Text.Encoding.UTF8.GetBytes(settings.ToJson()));
 
-    private static async Task WriteProfileFileAsync(string path, ReadOnlyMemory<byte> bytes, bool overwrite = true)
+    internal static async Task WriteProfileFileAsync(string path, ReadOnlyMemory<byte> bytes, bool overwrite = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

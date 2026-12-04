@@ -569,6 +569,7 @@ struct LastError {
 #[derive(serde::Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 enum LastErrorDetails {
+    InvalidSaveData,
     MissingNativeRepopulationSource {
         lineage_id: u64,
         filename: String,
@@ -2224,7 +2225,7 @@ fn db_engine_load_impl(
             *engine = loaded;
             DbStatus::Ok
         }
-        Err(error) => fail(DbStatus::EngineError, error),
+        Err(error) => fail_engine(error),
     }
 }
 
@@ -2298,6 +2299,9 @@ fn fail_engine(error: EngineError) -> DbStatus {
             filename,
             directory,
         }),
+        EngineError::InvalidSave(_) | EngineError::Serialization(_) => {
+            Some(LastErrorDetails::InvalidSaveData)
+        }
         _ => None,
     };
     LAST_ERROR.with(|last_error| *last_error.borrow_mut() = LastError { message, details });

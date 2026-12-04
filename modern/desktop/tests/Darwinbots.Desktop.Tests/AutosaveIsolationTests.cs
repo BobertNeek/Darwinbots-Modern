@@ -1,3 +1,4 @@
+using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 using Xunit;
 
@@ -25,8 +26,15 @@ public sealed class AutosaveIsolationTests
             Assert.Null(storage.FindLatestAutosave());
             Assert.Null(await storage.ArchiveLatestAutosaveAsync(new DateTime(2026, 11, 20, 6, 0, 0), CancellationToken.None));
 
-            for (byte i = 0; i < 7; i++)
-                await storage.SaveAutosaveAsync(CheckpointFrameTests.FramedPayload(i));
+            await using var session = VerifiedAutosaveTests.Start();
+            var saves = new List<byte[]>();
+            for (var i = 0; i < 7; i++)
+            {
+                await session.StepAsync();
+                var captured = await session.CaptureAutosaveAsync();
+                saves.Add(captured.Bytes.ToArray());
+                await storage.SaveCapturedAutosaveAsync(captured);
+            }
 
             foreach (var name in manual)
             {
@@ -35,9 +43,10 @@ public sealed class AutosaveIsolationTests
                 Assert.Equal(original, await File.ReadAllBytesAsync(file));
             }
             var generated = autosaves.GetFiles("*.db3s").Where(f => !manual.Contains(f.Name)).ToArray();
-            var values = generated.Select(f => File.ReadAllBytes(f.FullName)[^1]).Order().ToArray();
-            Assert.Equal(new byte[] { 2, 3, 4, 5, 6 }, values);
-            Assert.Equal(CheckpointFrameTests.FramedPayload(6), await File.ReadAllBytesAsync(storage.FindLatestAutosave()!));
+            Assert.Equal(5, generated.Length);
+            foreach (var expected in saves.Skip(2))
+                Assert.Contains(generated, file => File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(expected));
+            Assert.Equal(saves[^1], await File.ReadAllBytesAsync(storage.FindLatestAutosave()!));
         }
         finally { profile.Delete(recursive: true); }
     }
@@ -49,14 +58,19 @@ public sealed class AutosaveIsolationTests
         try
         {
             var storage = new AvaloniaDesktopStorageService(profile.FullName);
-            var saves = Enumerable.Range(1, 12).Select(index =>
-                CheckpointFrameTests.FramedPayload(Enumerable.Repeat((byte)index, 64 * 1024).ToArray())).ToArray();
-            await Task.WhenAll(saves.Select(save => storage.SaveAutosaveAsync(save)));
+            await using var session = VerifiedAutosaveTests.Start();
+            var saves = new List<AutosaveCapture>();
+            for (var i = 0; i < 12; i++)
+            {
+                await session.StepAsync();
+                saves.Add(await session.CaptureAutosaveAsync());
+            }
+            await Task.WhenAll(saves.Select(save => new AvaloniaDesktopStorageService(profile.FullName).SaveCapturedAutosaveAsync(save)));
             var files = profile.GetDirectories().Single().GetFiles();
             Assert.Equal(5, files.Length);
             var recovered = files.Select(f => File.ReadAllBytes(f.FullName)).ToArray();
-            Assert.All(recovered, bytes => Assert.Contains(saves, save => save.AsSpan().SequenceEqual(bytes)));
-            Assert.Equal(recovered.Length, recovered.Select(bytes => bytes[^1]).Distinct().Count());
+            Assert.All(recovered, bytes => Assert.Contains(saves, save => save.Bytes.Span.SequenceEqual(bytes)));
+            Assert.Equal(recovered.Length, recovered.Select(Convert.ToBase64String).Distinct().Count());
         }
         finally { profile.Delete(recursive: true); }
     }

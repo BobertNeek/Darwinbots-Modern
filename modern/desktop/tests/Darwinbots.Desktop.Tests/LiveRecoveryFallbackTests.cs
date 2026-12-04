@@ -13,10 +13,11 @@ public sealed class LiveRecoveryFallbackTests
     private const BindingFlags WindowMembers = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RecoverLastGoodNativeWorldOrLeaveTheLiveWorldUntouched(bool damageLatest, bool damagePrevious)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task RecoverLastGoodNativeWorldOrLeaveTheLiveWorldUntouched(bool damageLatest, bool damagePrevious, bool damageProtected)
     {
         var profile = Directory.CreateTempSubdirectory("darwinbots-live-recovery-fallback-");
         try
@@ -55,7 +56,11 @@ public sealed class LiveRecoveryFallbackTests
                         var previous = await File.ReadAllBytesAsync(intact);
                         await File.WriteAllBytesAsync(intact, previous[..^1]);
                     }
-                    var expected = !damageLatest ? selected : damagePrevious ? null : intact;
+                    var archive = Assert.Single(Directory.GetFiles(VerifiedAutosaveTests.ProtectedDirectory(profile), "*.db3s"));
+                    var archiveBytes = await File.ReadAllBytesAsync(archive);
+                    Assert.Equal(contents, archiveBytes);
+                    if (damageProtected) await File.WriteAllBytesAsync(archive, archiveBytes[..^1]);
+                    var expected = !damageLatest ? selected : !damagePrevious ? intact : !damageProtected ? archive : null;
                     Assert.Equal(expected, storage.FindLatestAutosave());
                     Assert.Null(storage.FindLastStart()); // no JSON recipe in this disposable native-save fixture
 
@@ -75,6 +80,7 @@ public sealed class LiveRecoveryFallbackTests
                     Assert.Equal(1, session.LatestSnapshot.Population);
                     Assert.False(window.FindControl<Control>("RecoveryPanel")!.IsVisible);
                     Assert.Equal(damageLatest ? contents[..^1] : contents, await File.ReadAllBytesAsync(selected));
+                    Assert.Equal(damageProtected ? archiveBytes[..^1] : archiveBytes, await File.ReadAllBytesAsync(archive));
                 }
                 finally
                 {

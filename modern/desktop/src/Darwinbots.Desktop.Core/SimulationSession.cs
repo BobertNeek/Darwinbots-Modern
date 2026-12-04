@@ -925,6 +925,9 @@ public sealed class SimulationSession : IAsyncDisposable
         return save ?? throw new InvalidDataException("Engine returned no save data.");
     }
 
+    public async Task<AutosaveCapture> CaptureAutosaveAsync(CancellationToken cancellationToken = default) =>
+        new(await SaveAsync(cancellationToken).ConfigureAwait(false), _engine is NativeEngineClient);
+
     public async Task<string> ReadRobotTagReportAsync(CancellationToken cancellationToken = default)
     {
         string? report = null;
@@ -1065,12 +1068,24 @@ public sealed class SimulationSession : IAsyncDisposable
     }
 
     public Task LoadWithNativeRestartSourcesAsync(byte[] save, Func<NativeRestartSource, string?>? resolveSource,
-        CancellationToken cancellationToken = default, int nativeSeed = 0)
+        CancellationToken cancellationToken = default, int nativeSeed = 0) =>
+        LoadCoreAsync(save, resolveSource, cancellationToken, nativeSeed, recovering: false);
+
+    public async Task<AutosaveCapture?> LoadRecoveryArtifactAsync(byte[] save, Func<NativeRestartSource, string?> resolveSource,
+        CancellationToken cancellationToken)
+    {
+        await LoadCoreAsync(save, resolveSource, cancellationToken, 0, recovering: true).ConfigureAwait(false);
+        return _engine is NativeEngineClient && save.AsSpan().StartsWith("DB3S"u8) ? new(save, true) : null;
+    }
+
+    private Task LoadCoreAsync(byte[] save, Func<NativeRestartSource, string?>? resolveSource,
+        CancellationToken cancellationToken, int nativeSeed, bool recovering)
     {
         ArgumentNullException.ThrowIfNull(save);
         return Enqueue(engine =>
         {
-            if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
+            if (recovering && engine is NativeEngineClient native) native.LoadRecoveryArtifact(save);
+            else if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
             else engine.Load(save);
             _capabilitiesBackend = null;
             _appliedPlayerBotPointer = null;

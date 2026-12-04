@@ -1727,15 +1727,23 @@ public sealed partial class NativeEngineClient : IEngineClient
 
     public void Load(byte[] save) => LoadWithNativeSeed(save, 0);
 
-    public void LoadWithNativeSeed(byte[] save, int seed)
+    public void LoadWithNativeSeed(byte[] save, int seed) => Load(save, seed, recovering: false);
+
+    internal void LoadRecoveryArtifact(byte[] save) => Load(save, 0, recovering: true);
+
+    private void Load(byte[] save, int seed, bool recovering)
     {
         EnsureAlive();
         ArgumentNullException.ThrowIfNull(save);
-        if (save.Length == 0) throw new InvalidDataException("Save data is empty.");
+        if (save.Length == 0)
+        {
+            if (recovering) throw new RecoveryArtifactRejectedException("Save data is empty.");
+            throw new InvalidDataException("Save data is empty.");
+        }
         var status = seed == 0
             ? NativeMethods.EngineLoad(_engine, save, (nuint)save.Length)
             : NativeMethods.EngineLoadWithNativeSeed(_engine, save, (nuint)save.Length, seed);
-        ThrowIfFailed(status, "load simulation");
+        ThrowIfFailed(status, "load simulation", classifyRejectedRecovery: recovering);
         var loaded = Snapshot();
         CacheWorldDimensions(loaded);
         UpdateRestartClockPolicy(loaded.LocalMode);
@@ -1836,7 +1844,7 @@ public sealed partial class NativeEngineClient : IEngineClient
         return bytes;
     }
 
-    private static void ThrowIfFailed(DbStatus status, string operation)
+    private static void ThrowIfFailed(DbStatus status, string operation, bool classifyRejectedRecovery = false)
     {
         if (status == DbStatus.Ok) return;
         var detail = "No error detail was provided.";
@@ -1848,12 +1856,16 @@ public sealed partial class NativeEngineClient : IEngineClient
                 using var document = JsonDocument.Parse(CopyBuffer(buffer));
                 var error = document.RootElement;
                 detail = error.GetProperty("message").GetString() ?? detail;
-                if (status == DbStatus.EngineError
-                    && error.TryGetProperty("code", out var code) && code.ValueEquals("missing_native_repopulation_source")
-                    && error.TryGetProperty("lineage_id", out var lineage) && lineage.TryGetUInt64(out var lineageId)
-                    && error.TryGetProperty("filename", out var filename) && filename.GetString() is { } name
-                    && error.TryGetProperty("directory", out var directory) && directory.GetString() is { } folder)
-                    throw new MissingNativeRepopulationSourceException(detail, new(lineageId, name, folder));
+                if (status == DbStatus.EngineError && error.TryGetProperty("code", out var code))
+                {
+                    if (classifyRejectedRecovery && code.ValueEquals("invalid_save_data"))
+                        throw new RecoveryArtifactRejectedException(detail);
+                    if (code.ValueEquals("missing_native_repopulation_source")
+                        && error.TryGetProperty("lineage_id", out var lineage) && lineage.TryGetUInt64(out var lineageId)
+                        && error.TryGetProperty("filename", out var filename) && filename.GetString() is { } name
+                        && error.TryGetProperty("directory", out var directory) && directory.GetString() is { } folder)
+                        throw new MissingNativeRepopulationSourceException(detail, new(lineageId, name, folder));
+                }
             }
             finally { NativeMethods.BufferFree(ref buffer); }
         }

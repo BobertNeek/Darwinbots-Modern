@@ -20,7 +20,12 @@ public sealed class AutosaveRemasterAcceptance
             await File.WriteAllBytesAsync(manual, original);
             File.SetLastWriteTimeUtc(manual, DateTime.UtcNow.AddDays(-2));
 
-            for (byte i = 0; i < 7; i++) await storage.SaveAutosaveAsync(CheckpointFrameTests.FramedPayload(i));
+            await using var session = VerifiedAutosaveTests.Start();
+            for (var i = 0; i < 7; i++)
+            {
+                await session.StepAsync();
+                await storage.SaveCapturedAutosaveAsync(await session.CaptureAutosaveAsync());
+            }
             Assert.True(File.Exists(manual), "Autosave rotation deleted an unrelated, manually named world.");
             Assert.Equal(original, await File.ReadAllBytesAsync(manual));
             Assert.Equal(5, dir.EnumerateFiles("autosave-*.db3s").Count());

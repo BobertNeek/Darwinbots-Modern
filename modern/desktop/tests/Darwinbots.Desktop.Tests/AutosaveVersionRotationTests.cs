@@ -16,13 +16,13 @@ public sealed class AutosaveVersionRotationTests
         try
         {
             var setup = World();
-            using var engine = new NativeEngineClient(setup);
-            engine.ImportSpecies(new("Rollback Colony", "start stop", false, 0xff123456, 1, 1234, 0, false, 0));
-            engine.Tick(3);
-            var previousBytes = engine.Save();
+            await using var session = VerifiedAutosaveTests.Start();
+            await session.StepAsync(3);
+            var original = await session.CaptureAutosaveAsync();
+            var previousBytes = original.Bytes.ToArray();
             var rolling = profile.CreateSubdirectory("Autosaves").FullName;
-            var previous = Path.Combine(rolling, "autosave-20000101-000000-0000000.db3s");
-            await File.WriteAllBytesAsync(previous, previousBytes);
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            var previous = Assert.IsType<string>(await storage.SaveCapturedAutosaveAsync(original));
             var futureBytes = WithVersion(previousBytes, ushort.MaxValue);
             using (var decoder = new NativeEngineClient(setup))
             {
@@ -49,10 +49,10 @@ public sealed class AutosaveVersionRotationTests
             var truncated = previousBytes[..^1]; // Supported version, incomplete on disk.
             await File.WriteAllBytesAsync(incomplete, truncated);
 
-            engine.Tick(7);
-            var nextBytes = engine.Save();
-            var storage = new AvaloniaDesktopStorageService(profile.FullName);
-            await storage.SaveAutosaveAsync(nextBytes);
+            await session.StepAsync(7);
+            var next = await session.CaptureAutosaveAsync();
+            var nextBytes = next.Bytes.ToArray();
+            await storage.SaveCapturedAutosaveAsync(next);
             Console.WriteLine($"rotation: previous survived={File.Exists(previous)}; returned latest={Path.GetFileName(storage.FindLatestAutosave())}; on-disk entries={Directory.GetFiles(rolling).Length}");
             Assert.True(File.Exists(previous), "A successful autosave removed the only previous loadable world.");
             Assert.Equal(previousBytes, await File.ReadAllBytesAsync(previous));
@@ -73,11 +73,11 @@ public sealed class AutosaveVersionRotationTests
 
             for (var i = 0; i < 4; i++)
             {
-                engine.Tick(1);
-                nextBytes = engine.Save();
-                await storage.SaveAutosaveAsync(nextBytes);
+                await session.StepAsync();
+                await storage.SaveCapturedAutosaveAsync(await session.CaptureAutosaveAsync());
             }
-            Assert.False(File.Exists(previous)); // Five newer compatible worlds now exist.
+            Assert.False(File.Exists(previous)); // Five newer verified rolling worlds now exist.
+            Assert.Equal(previousBytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(VerifiedAutosaveTests.ProtectedDirectory(profile)))));
             Assert.Equal(5, Directory.GetFiles(rolling).Count(storage.CanUseRecoveryArtifact));
             foreach (var path in future)
                 Assert.Equal(futureBytes, await File.ReadAllBytesAsync(path));

@@ -118,6 +118,7 @@ public sealed partial class MainWindow : Window
     private readonly HashSet<RobotConsoleWindow> _nativeConsoleObservers = [];
     private bool _recordNativeConsolePlay;
     private readonly SemaphoreSlim _advanceGate = new(1, 1);
+    private readonly CancellationTokenSource _recoveryLifetime = new();
     private volatile bool _loadingSimulation;
     private RobotDetailsWindow? _nativeRobotInfoWindow;
     private GeneActivationsWindow? _geneActivationWindow;
@@ -953,7 +954,7 @@ public sealed partial class MainWindow : Window
                 _session is not null && RecoveryArtifactPath() is not null,
                 false,
                 _session is null ? "Start a simulation first." : "No autosave recovery artifact is available."),
-            async _ => await RecoverLatestAutosaveAsync());
+            RecoverLatestAutosaveAsync);
         handlers[LegacyCommandId.RecordingSnapshotLiving] = Handler(
             EngineState,
             async _ => await SaveLivingSnapshotAsync());
@@ -2909,9 +2910,9 @@ public sealed partial class MainWindow : Window
         return _storage.FindLatestAutosave() ?? _storage.FindLastStart();
     }
 
-    private async Task<LegacyCommandResult> RecoverLatestAutosaveAsync()
+    private async Task<LegacyCommandResult> RecoverLatestAutosaveAsync(CancellationToken cancellationToken = default)
     {
-        if (_session is null)
+        if (_session is not { } session)
             return LegacyCommandResult.Failure("ENGINE IS NOT READY");
         var path = RecoveryArtifactPath();
         if (path is null)
@@ -2924,16 +2925,27 @@ public sealed partial class MainWindow : Window
                 _viewModel.Status = $"LAST START SETTINGS READY · {Path.GetFileName(path)}";
                 return LegacyCommandResult.Success(_viewModel.Status);
             }
-            _runTimer.Stop();
-            await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(path), path, isSafeModeRecovery: true);
-            _viewModel.Status = $"RECOVERED · {Path.GetFileName(path)}";
+            cancellationToken.ThrowIfCancellationRequested();
+            var recovered = await LoadRecoverableAutosaveAsync(path, cancellationToken);
+            _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovered);
+            _viewModel.Status = $"RECOVERED · {Path.GetFileName(recovered)}";
             ClearRecoveryPanel();
             return LegacyCommandResult.Success(_viewModel.Status);
         }
+        catch (OperationCanceledException)
+        {
+            return LegacyCommandResult.Cancel("AUTOSAVE RECOVERY CANCELED");
+        }
         catch (Exception error)
         {
-            await HandleEngineErrorAsync(error, attemptRecovery: false);
-            return LegacyCommandResult.Failure(_viewModel.Status);
+            var status = $"AUTOSAVE RECOVERY FAILED · {error.Message}";
+            if (!_windowClosed && !_savingLastExit)
+            {
+                _viewModel.Status = status;
+                ClearRecoveryPanel();
+                RefreshLegacyMenuStates();
+            }
+            return LegacyCommandResult.Failure(status);
         }
     }
 
@@ -2956,8 +2968,7 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                await _storage.SaveAutosaveAsync(await _session.SaveAsync());
-                artifact = _storage.FindLatestAutosave() ?? artifact;
+                artifact = await _storage.SaveCapturedAutosaveAsync(await _session.CaptureAutosaveAsync()) ?? artifact;
                 _diagnostics.RecordCheckpoint(tick, artifact);
             }
             catch
@@ -3123,9 +3134,21 @@ public sealed partial class MainWindow : Window
             await _session.RefreshSnapshotAsync();
             if (_windowClosed) return;
             var compatibilityWarnings = new List<string>();
+            string? recoveredAutosave = null;
+            var fallbackAutosave = false;
             if (_setup.LoadSavePath is { } savePath)
             {
-                await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(savePath), savePath, _setup.ResumeRestartMode, _setup.IsAutosaveRecovery);
+                if (_setup.IsAutosaveRecovery)
+                {
+                    recoveredAutosave = await LoadRecoverableAutosaveAsync(savePath);
+                    fallbackAutosave = recoveredAutosave != savePath;
+                    _setup = _setup with { LoadSavePath = recoveredAutosave };
+                    startupRecipe = startupRecipe with { LoadSavePath = recoveredAutosave };
+                }
+                else
+                {
+                    await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(savePath), savePath, _setup.ResumeRestartMode);
+                }
             }
             else
             {
@@ -3175,11 +3198,14 @@ public sealed partial class MainWindow : Window
             await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(startupRecipe));
             if (_windowClosed) return;
             _diagnostics.BeginSession(_storage.FindLastStart());
+            if (recoveredAutosave is not null)
+                _diagnostics.RecordCheckpoint(_session.LatestSnapshot.Tick, recoveredAutosave);
             if (!zerobot)
             {
                 if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
                 else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
                 else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
+                else if (fallbackAutosave) _viewModel.Status = $"AUTOSAVE RECOVERED · {Path.GetFileName(recoveredAutosave)}";
                 else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
             }
             SetIgnoreErrors(!_safemodeBackup);
@@ -4315,21 +4341,98 @@ public sealed partial class MainWindow : Window
 
     private Task LoadSimulationAsync(byte[] save) => LoadSimulationWithSourceAsync(save, null);
 
-    private async Task LoadSimulationWithSourceAsync(byte[] save, string? sourcePath, bool resumeRestartMode = false, bool isSafeModeRecovery = false, int nativeLoadSeed = 0)
+    private Task LoadSimulationWithSourceAsync(byte[] save, string? sourcePath, bool resumeRestartMode = false, int nativeLoadSeed = 0) =>
+        LoadSimulationCoreAsync(session => session.LoadWithNativeRestartSourcesAsync(save,
+            source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, _globalSettings.Main.MainDirectory),
+            nativeSeed: nativeLoadSeed), resumeRestartMode);
+
+    private async Task<string> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default)
     {
-        _runTimer.Stop();
-        await _advanceGate.WaitAsync();
+        if (_windowClosed || _savingLastExit || _navigationInFlight || _session is not { } owner)
+            throw new OperationCanceledException();
+        var generation = _worldLoadGeneration;
+        var lifetime = _recoveryLifetime.Token;
+        using var linked = cancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken)
+            : null;
+        var token = linked?.Token ?? lifetime;
+        void RequireCurrentWorld(SimulationSession session)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_savingLastExit || _navigationInFlight || !ReferenceEquals(_session, owner)
+                || !ReferenceEquals(session, owner) || generation != _worldLoadGeneration)
+                throw new OperationCanceledException();
+        }
+
+        string? opened = null;
+        await LoadSimulationCoreAsync(async session =>
+        {
+            var paths = _storage.EnumerateAutosaveRecoveryCandidates().Prepend(preferred)
+                .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            string? firstFailure = null;
+            foreach (var path in paths)
+            {
+                RequireCurrentWorld(session);
+                byte[] save;
+                try { save = await _storage.ReadAutosaveRecoveryCandidateAsync(path, token); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    firstFailure ??= FormatFailure(path, error);
+                    continue;
+                }
+
+                RequireCurrentWorld(session);
+                _runTimer.Stop();
+                AutosaveCapture? acknowledgement;
+                try
+                {
+                    acknowledgement = await session.LoadRecoveryArtifactAsync(save, source =>
+                        SetupStorageService.ResolveNativeRestartSource(source, path, _globalSettings.Main.MainDirectory), token);
+                }
+                catch (RecoveryArtifactRejectedException error)
+                {
+                    firstFailure ??= FormatFailure(path, error);
+                    continue;
+                }
+                opened = path;
+                if (acknowledgement is not null)
+                {
+                    try { await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        // Native recovery already succeeded. Never retry or
+                        // erase the previous protected archive if backup fails.
+                        System.Diagnostics.Trace.TraceWarning($"Verified rollback was not updated: {error.Message}");
+                    }
+                }
+                return;
+            }
+            throw new InvalidDataException($"No usable autosave. {firstFailure}");
+        }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);
+        return opened ?? throw new OperationCanceledException();
+
+        static string FormatFailure(string path, Exception error) => $"'{Path.GetFileName(path)}': {error.Message}";
+    }
+
+    private async Task LoadSimulationCoreAsync(Func<SimulationSession, Task> load, bool resumeRestartMode = false,
+        bool isSafeModeRecovery = false, Action<SimulationSession>? beforeLoad = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!isSafeModeRecovery) _runTimer.Stop();
+        await _advanceGate.WaitAsync(cancellationToken);
         try
         {
-            if (_session is null || _savingLastExit) return;
+            if (_session is not { } session || _savingLastExit) return;
+            beforeLoad?.Invoke(session);
             _loadingSimulation = true;
             InvalidateTeleporterDrag();
             _pendingHighlightedDrag = null;
             Viewport.CancelHighlightedDrag();
             _graphRecording.IsSuspended = true;
-            var mainDirectory = _globalSettings.Main.MainDirectory;
-            await _session.LoadWithNativeRestartSourcesAsync(save,
-                source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, mainDirectory), nativeSeed: nativeLoadSeed);
+            await load(session);
+            // A caller may cancel while native completes the replacement. Once
+            // committed, finish publishing that world rather than retrying it.
+            if (isSafeModeRecovery && _windowClosed) throw new OperationCanceledException();
             SetLegacyVideoOff(false);
             _awaitingVideoFrame = false;
             if (resumeRestartMode) await _session.ResumeRestartModeAsync();
@@ -4635,9 +4738,9 @@ public sealed partial class MainWindow : Window
         try
         {
             var checkpointTick = _session.LatestSnapshot.Tick;
-            await _storage.SaveAutosaveAsync(await _session.SaveAsync());
+            var path = await _storage.SaveCapturedAutosaveAsync(await _session.CaptureAutosaveAsync());
             _lastAutomaticSaveTick = checkpointTick;
-            _diagnostics.RecordCheckpoint(checkpointTick, _storage.FindLatestAutosave());
+            _diagnostics.RecordCheckpoint(checkpointTick, path);
         }
         catch (Exception error) { _viewModel.Status = $"AUTOSAVE ERROR · {error.Message}"; }
     }
@@ -4757,6 +4860,8 @@ public sealed partial class MainWindow : Window
     private async void Window_Closed(object? sender, EventArgs e)
     {
         _windowClosed = true;
+        _recoveryLifetime.Cancel();
+        _recoveryLifetime.Dispose();
         CloseNativeTeleporterEditor();
         InvalidateTeleporterDrag();
         _runTimer.Stop();
