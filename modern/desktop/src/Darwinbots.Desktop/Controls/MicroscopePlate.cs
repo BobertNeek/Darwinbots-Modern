@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 
 namespace Darwinbots.Desktop.Controls;
@@ -13,6 +14,7 @@ internal static class MicroscopePlate
     private const int Chain = 6;
     private const int TileCount = Chain + 1;
     private static readonly Rect UnitTile = new(-1, -1, 2, 2);
+    private static readonly Rect SurfaceTile = new(-1.08, -1.08, 2.16, 2.16);
     private static readonly Pen Membrane = new(new SolidColorBrush(Color.FromArgb(112, 231, 244, 238)), 0.035);
     private static readonly IBrush CollapsedCenter = new SolidColorBrush(Color.FromArgb(200,29,42,48));
     private static readonly Geometry[] Outlines = ReadOutlines();
@@ -34,18 +36,70 @@ internal static class MicroscopePlate
     }
 
     internal static void Draw(DrawingContext context, Point center, double radius, double angle,
-        int form, IBrush pigment, double outputScale, bool spent = false)
+        int form, ISolidColorBrush pigment, double outputScale, bool spent = false, SurfaceCache? cache = null)
     {
         var (sine, cosine) = Math.SinCos(angle);
         var transform = new Matrix(cosine * radius, sine * radius, -sine * radius, cosine * radius,
             center.X, center.Y);
         using var world = context.PushTransform(transform);
-        context.DrawGeometry(pigment, Membrane, Outlines[form]);
         // Choose using physical pixels so a scaled desktop doesn't get a blurry inspection.
         var diameter = 2 * radius * outputScale;
-        var atlas = diameter <= 36 ? Overview : diameter <= 112 ? Colony : Inspection;
+        if (!spent && form != Virus && cache?.Get(form, pigment.Color, diameter) is { } surface)
+        {
+            context.DrawImage(surface, SurfaceTile);
+            return;
+        }
+        DrawLayers(context, form, pigment, diameter <= 36 ? Overview : diameter <= 112 ? Colony : Inspection, spent);
+    }
+
+    private static void DrawLayers(DrawingContext context, int form, IBrush pigment, Bitmap atlas, bool spent)
+    {
+        context.DrawGeometry(pigment, Membrane, Outlines[form]);
         var tile = atlas.Size.Width / TileCount;
         context.DrawImage(atlas, new Rect(form * tile, spent ? tile : 0, tile, tile), UnitTile);
+    }
+
+    /// <summary>One precomposited transparent surface per real pigment, material and physical-size bin.
+    /// Selected, macro, corpse and virus comparisons keep the reference renderer.</summary>
+    internal sealed class SurfaceCache
+    {
+        internal const int MaxEntries = 128;
+        private const int MaxPixelBytes = 2 * 1024 * 1024;
+        private readonly Dictionary<(int Form, uint Tint, int Pixels), RenderTargetBitmap> _surfaces = [];
+        private int _bytes;
+
+        internal Bitmap? Get(int form, Color tint, double diameter)
+        {
+            if (diameter > 56) return null;
+            var resolution = diameter <= 18 ? 40 : diameter <= 27 ? 58 : diameter <= 36 ? 78 : 120;
+            var key = (form, tint.ToUInt32(), resolution);
+            if (_surfaces.TryGetValue(key, out var sprite)) return sprite;
+            var pixelBytes = resolution * resolution * 4;
+            if (_surfaces.Count >= MaxEntries || _bytes + pixelBytes > MaxPixelBytes) return null;
+            sprite = new RenderTargetBitmap(new PixelSize(resolution, resolution), new Vector(96, 96));
+            try
+            {
+                using var graphics = sprite.CreateDrawingContext();
+                var scale = resolution / SurfaceTile.Width;
+                using var transform = graphics.PushTransform(new Matrix(scale, 0, 0, scale, resolution / 2.0, resolution / 2.0));
+                DrawLayers(graphics, form, new ImmutableSolidColorBrush(tint), diameter <= 36 ? Overview : Colony, spent: false);
+            }
+            catch
+            {
+                sprite.Dispose();
+                throw;
+            }
+            _surfaces.Add(key, sprite);
+            _bytes += pixelBytes;
+            return sprite;
+        }
+
+        internal void Clear()
+        {
+            foreach (var surface in _surfaces.Values) surface.Dispose();
+            _surfaces.Clear();
+            _bytes = 0;
+        }
     }
 
     internal static void MarkCollapsedDot(DrawingContext context, Point center, double radius)

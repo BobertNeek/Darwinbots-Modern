@@ -27,6 +27,7 @@ public sealed class WorldViewport : Control
     private static readonly ImmutablePen LightFallbackEdge = new(0xffd8d8cf, 0.8);
     private const int RetainedPigments = 128;
     private readonly Dictionary<uint, ImmutableSolidColorBrush> _pigments = [];
+    private readonly MicroscopePlate.SurfaceCache _precomposedSurfaces = new();
     private Bitmap? _backgroundImage;
     // Reused scratch for foreground optical flashes; native impacts always draw even
     // when a crowded field exhausts the decoration budget. Cleared before each frame.
@@ -280,6 +281,12 @@ public sealed class WorldViewport : Control
         InvalidateVisual();
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _precomposedSurfaces.Clear();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -407,7 +414,7 @@ public sealed class WorldViewport : Control
         {
             var form = SpecimenForm(instance, organism);
             // When zoomed out the silhouette reads; subpixel surface detail does not.
-            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent);
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent, selected ? null : _precomposedSurfaces);
         }
         else
         {
