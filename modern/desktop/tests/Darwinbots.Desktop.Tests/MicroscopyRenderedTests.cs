@@ -116,8 +116,9 @@ public sealed class MicroscopyRenderedTests
             {
                 for (var i=0;i<4;i++) viewport.ZoomIn();
                 viewport.SelectKey(new(0,1));
-                (byte[] Rgba, int Row) Capture(bool skins, string name)
+                (byte[] Rgba, int Row) Capture(bool skins, string name, EngineSnapshot? state = null)
                 {
+                    viewport.SetSnapshot(state ?? snapshot);
                     viewport.RenderSkins=skins;
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                     using var frame=Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
@@ -134,43 +135,101 @@ public sealed class MicroscopyRenderedTests
                     Marshal.Copy(locked.Address,bytes,0,bytes.Length);
                     return (bytes,locked.RowBytes);
                 }
-                var classic=Capture(false,"microscope-classic.png");
-                var remaster=Capture(true,"microscope-remaster.png");
-                Assert.Equal(classic.Row,remaster.Row);
-                int Diff(int left,int top,int right,int bottom)
-                {
-                    var changed=0;
-                    for (var y=top;y<bottom;y++)
-                    for (var x=left;x<right;x++)
-                    {
-                        var k=y*classic.Row+4*x;
-                        if (!classic.Rgba.AsSpan(k,3).SequenceEqual(remaster.Rgba.AsSpan(k,3))) changed++;
-                    }
-                    return changed;
-                }
-                Assert.True(Diff(82,67,120,92)>550, "The close organism lost its optical relief.");
-                Assert.True(Diff(265,110,274,119)>5, "The magnified virus shell is missing.");
-                // Stop before the y=192 grid line: the slide grid changes contrast, the dot must not.
-                Assert.Equal(0,Diff(493,183,504,191));
-                // Original native packet pigment survives even with a shell, on the same endpoint pixel.
-                var ink = false;
-                for (int y=112;y<=115;y++)
-                for (int x=267;x<=270;x++)
-                {
-                    int k=y*remaster.Row+4*x;
-                    ink |= remaster.Rgba[k]==0xf6 && remaster.Rgba[k+1]==0x9c && remaster.Rgba[k+2]==0x85;
-                }
-                Assert.True(ink);
+                static byte[] Rgb((byte[] Rgba, int Row) frame, int x, int y) =>
+                    frame.Rgba.AsSpan(y * frame.Row + 4 * x, 3).ToArray();
 
-                // Move the actual camera, not the image: saved-color normal and virus packets
-                // share pigment, while only the virus acquires a faceted inspection silhouette.
-                for (var i=0;i<6;i++) viewport.ZoomIn();
-                classic=Capture(false,"microscope-packets-classic.png");
-                remaster=Capture(true,"microscope-packets-remaster.png");
-                Assert.True(Diff(253,56,281,84)>65);
-                Assert.Equal(0,Diff(295,66,305,76));
+                static (int X, int Y)[] Changed(
+                    (byte[] Rgba, int Row) a, (byte[] Rgba, int Row) b,
+                    (int Left, int Top, int Right, int Bottom) box)
+                {
+                    Assert.Equal(a.Row, b.Row);
+                    var changed = new List<(int X, int Y)>();
+                    for (var y = box.Top; y < box.Bottom; y++)
+                    for (var x = box.Left; x < box.Right; x++)
+                    {
+                        var k = y * a.Row + 4 * x;
+                        if (!a.Rgba.AsSpan(k, 3).SequenceEqual(b.Rgba.AsSpan(k, 3)))
+                            changed.Add((x, y));
+                    }
+                    return changed.ToArray();
+                }
+
+                var classic = Capture(false, "microscope-classic.png");
+                var remaster = Capture(true, "microscope-remaster.png");
+                var farBox = (493, 183, 504, 191);
+                var withoutFar = snapshot with
+                {
+                    Population = bots.Length - 1,
+                    Organisms = bots[..^1],
+                    RenderInstances = snapshot.RenderInstances.Take(cells.Length - 1).ToArray(),
+                };
+                // Compare each live backdrop to itself with only the distant
+                // body absent: paint outside the body is not part of its shape.
+                var offEmpty = Capture(false, "microscope-far-no-skins-empty.png", withoutFar);
+                var onEmpty = Capture(true, "microscope-far-skins-empty.png", withoutFar);
+                var bodyMask = Changed(classic, offEmpty, farBox);
+                Assert.NotEmpty(bodyMask);
+                Assert.Equal(bodyMask, Changed(remaster, onEmpty, farBox));
+                byte[] cellPigment = [0x63, 0xc5, 0xba];
+                Assert.Equal(cellPigment, Rgb(classic, 498, 187));
+                Assert.Equal(cellPigment, Rgb(remaster, 498, 187));
+
+                // The same supported custom backdrop isolates exact painted
+                // edges, including antialiasing, and prevents a new arena color
+                // from accidentally satisfying the positive relief/shell checks.
+                var plate = new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96),
+                    PixelFormat.Rgba8888, AlphaFormat.Opaque);
+                using (var pixels = plate.Lock())
+                {
+                    byte[] solid = [31, 43, 57, 255, 31, 43, 57, 255];
+                    Marshal.Copy(solid, 0, pixels.Address, solid.Length);
+                    Marshal.Copy(solid, 0, IntPtr.Add(pixels.Address, pixels.RowBytes), solid.Length);
+                }
+                viewport.SetBackgroundImage(plate);
+                var samePlateOff = Capture(false, "microscope-no-skins-common-plate.png");
+                var samePlateOn = Capture(true, "microscope-skins-common-plate.png");
+                Assert.Empty(Changed(samePlateOff, samePlateOn, farBox));
+                Assert.True(Changed(samePlateOff, samePlateOn, (82, 67, 120, 92)).Length > 550,
+                    "The close organism lost its optical relief.");
+                Assert.True(Changed(samePlateOff, samePlateOn, (265, 110, 274, 119)).Length > 5,
+                    "The magnified virus shell is missing.");
+
+                // Original native virus pigment survives under the inspection shell.
+                byte[] shotPigment = [0xf6, 0x9c, 0x85];
+                Assert.Contains(
+                    from y in Enumerable.Range(112, 4)
+                    from x in Enumerable.Range(267, 4)
+                    select Rgb(remaster, x, y),
+                    pixel => pixel.SequenceEqual(shotPigment));
+
+                // Move the actual camera, not the image. The native saved
+                // color point has exactly the same opaque 2×2 footprint.
+                for (var i = 0; i < 6; i++) viewport.ZoomIn();
+                samePlateOff = Capture(false, "microscope-packets-no-skins-common-plate.png");
+                samePlateOn = Capture(true, "microscope-packets-skins-common-plate.png");
+                Assert.True(Changed(samePlateOff, samePlateOn, (253, 56, 281, 84)).Length > 65,
+                    "The inspection camera lost its faceted virus shell.");
+                viewport.SetBackgroundImage(null);
+                classic = Capture(false, "microscope-packets-classic.png");
+                remaster = Capture(true, "microscope-packets-remaster.png");
+                var withoutOrdinary = snapshot with { Shots = snapshot.Shots.Where(s => s.Kind != -2).ToArray() };
+                offEmpty = Capture(false, "microscope-packets-no-skins-empty.png", withoutOrdinary);
+                onEmpty = Capture(true, "microscope-packets-skins-empty.png", withoutOrdinary);
+                var packetBox = (295, 66, 305, 76);
+                (int X, int Y)[] footprint = [(299, 70), (300, 70), (299, 71), (300, 71)];
+                Assert.Equal(footprint, Changed(classic, offEmpty, packetBox));
+                Assert.Equal(footprint, Changed(remaster, onEmpty, packetBox));
+                foreach (var (x, y) in footprint)
+                {
+                    Assert.Equal(shotPigment, Rgb(classic, x, y));
+                    Assert.Equal(shotPigment, Rgb(remaster, x, y));
+                }
             }
-            finally { window.Close(); }
+            finally
+            {
+                viewport.SetBackgroundImage(null);
+                window.Close();
+            }
         }, CancellationToken.None);
     }
 }
