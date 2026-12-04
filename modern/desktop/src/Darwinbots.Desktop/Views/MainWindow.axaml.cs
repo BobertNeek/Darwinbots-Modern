@@ -182,7 +182,7 @@ public sealed partial class MainWindow : Window
     private TrayIcon? _trayIcon;
     private NativeMenuItem? _trayIgnoreErrorsItem;
 
-    internal event Action<string>? RestartContinuationFailed;
+    internal event Action<string>? StartupRestoreFailed;
 
     public MainWindow() : this([], new WorldSetupOptions(), NativeEngineClientFactory.Instance, AvaloniaDesktopStorageService.Instance) { }
 
@@ -3168,9 +3168,9 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            if (!_windowClosed && _setup.ResumeRestartMode && RestartContinuationFailed is { } recover)
+            if (!_windowClosed && StartupRestoreFailed is { } recover)
             {
-                recover($"Restart mode could not be resumed. {error.Message}");
+                recover(error.Message);
                 return;
             }
             // Use the existing recovery artifacts, not a checkpoint of the half-initialized world.

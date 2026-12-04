@@ -133,6 +133,7 @@ impl NativeBuckets {
 }
 
 pub(super) struct NativeContacts {
+    reference_packet: Option<super::native_sensing::NativeReferencePacket>,
     cells: HashMap<[i32; 2], HashSet<OrganismId>>,
     locations: HashMap<OrganismId, [i32; 2]>,
     max_radius: f32,
@@ -141,6 +142,7 @@ pub(super) struct NativeContacts {
 impl NativeContacts {
     pub(super) fn new(slots: &RobotArena) -> Self {
         let mut result = Self {
+            reference_packet: super::native_sensing::NativeReferencePacket::selected(),
             cells: HashMap::new(),
             locations: HashMap::new(),
             max_radius: 0.0,
@@ -326,8 +328,8 @@ impl Engine {
             }
             // Repel3 publishes both contact references in this order, after
             // separation. The second read can observe the first robot new cells.
-            self.publish_native_contact_reference(actor, other);
-            self.publish_native_contact_reference(other, actor);
+            self.publish_ordered_reference(actor, other, contacts.reference_packet.as_mut());
+            self.publish_ordered_reference(other, actor, contacts.reference_packet.as_mut());
             // Repel3 changes physical positions, never coarse bucket membership.
         }
     }
