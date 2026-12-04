@@ -173,6 +173,10 @@ pub(crate) fn snapshot_eye_words(memory: &VmMemory, heading: f32) -> [u32; 10] {
             words[1 + (address - EYE_WIDTH_START) as usize] |= bits << 12;
         }
     }
+    // Standard contiguous sectors admit an analytical interval test on the GPU.
+    if words[1..].iter().any(|&word| word != 0) {
+        words[1] |= 1 << 30;
+    }
     words[1] |= u32::from(width_sum != 0) << 31;
     words
 }

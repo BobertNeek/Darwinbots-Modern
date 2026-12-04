@@ -35,17 +35,20 @@ fn unpack_cone(word: u32, i: u32, heading: f32, daylight: f32) -> Eye {
 fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
     let me = group.x;
     let a = bodies[me];
+    let heading = bitcast<f32>(eye_words[me * 10u]);
+    let custom = (eye_words[me * 10u + 1u] & (1u << 30u)) != 0u;
     if (lane < 9u) {
         atomicStore(&wins[lane], 0u);
-        let heading = bitcast<f32>(eye_words[me * 10u]);
-        eyes[lane] = unpack_cone(eye_words[me * 10u + lane + 1u], lane, heading, max(a.w, 0.0));
+        if (custom) {
+            eyes[lane] = unpack_cone(eye_words[me * 10u + lane + 1u], lane, heading, max(a.w, 0.0));
+        }
     }
     workgroupBarrier();
     if (a.w >= 0.0) {
         let origin = vec2<i32>(bitcast<i32>(grid[0]), bitcast<i32>(grid[1]));
         let dims = vec2<i32>(i32(grid[2]), i32(grid[3]));
         var target_range = 1440.0 * a.w;
-        if ((eye_words[me * 10u + 1u] >> 31u) != 0u) {
+        if (custom && (eye_words[me * 10u + 1u] >> 31u) != 0u) {
             target_range = 0.0;
             for (var i = 0u; i < 9u; i++) { target_range = max(target_range, eyes[i].reach); }
         }
@@ -67,13 +70,36 @@ fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
                 if (center2 > outer * outer) { continue; }
                 let center = sqrt(center2);
                 let edge = max(0.0, center - a.z - b.z);
+                if (edge > target_range) { continue; }
                 var angle = 0.0;
                 var spread = 3.141592654;
                 if (center > 0.0) {
                     angle = atan2(-d.y, d.x);
                     spread = atan(b.z / center);
                 }
-                if (angle < 0.0) { angle += 6.283185307; }
+                if (!custom) {
+                    // Default eyes are contiguous equal-width sectors. Project the
+                    // angular interval to an index interval: only affected bins
+                    // need a max operation and every hit shares one strength.
+                    var lo_eye = 0;
+                    var hi_eye = 8;
+                    if (center > 0.0) {
+                        let phase = angle - heading;
+                        let relative = phase - TAU * floor((phase + PI) / TAU);
+                        let idx = 4.0 - relative * (18.0 / PI);
+                        let half_span = 0.5 + spread * (18.0 / PI);
+                        lo_eye = max(0, i32(ceil(idx - half_span)));
+                        hi_eye = min(8, i32(floor(idx + half_span)));
+                    }
+                    let ratio = target_range / (edge + 10.0);
+                    let value = u32(round(min(32000.0, select(ratio * ratio, 32000.0, edge == 0.0))));
+                    if (value > 0u) {
+                        let key = (value << 16u) | (65535u - other);
+                        for (var i = lo_eye; i <= hi_eye; i++) { local_best[i] = max(local_best[i], key); }
+                    }
+                    continue;
+                }
+                if (angle < 0.0) { angle += TAU; }
                 for (var i = 0u; i < 9u; i++) {
                     let eye = eyes[i];
                     let diff = abs(angle - eye.center);

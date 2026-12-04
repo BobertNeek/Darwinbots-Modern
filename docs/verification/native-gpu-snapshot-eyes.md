@@ -42,3 +42,9 @@ remainders fit in 12 bits; a separate bit preserves the zero-sum native
 width rule even when raw saved widths exceed the VM's usual range.
 Nine lanes construct the cones into workgroup memory. Readback size and
 dispatch count do not increase.
+
+For the common nine unmodified eyes, uniform spacing means a target covers
+one contiguous interval of eye indices. The shader calculates the two end
+indices, rates the target once, and touches only those bins. Nonstandard
+genetic eye directions or apertures retain independent cone math. This
+changes no simulation cadence and never drops an observer to raise throughput.

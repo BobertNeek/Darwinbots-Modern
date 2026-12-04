@@ -184,6 +184,49 @@ mod tests {
     use crate::{SpatialIndex, VmMemory};
 
     #[test]
+    fn snapshot_eye_standard_sector_interval_matches_cpu_across_bearings() {
+        let Ok(mut gpu) = GpuPhysicsBackend::new() else {
+            eprintln!("No compute adapter: sector interval test not exercised");
+            return;
+        };
+        gpu.snapshot_optics = Some(SnapshotEyes::new(&gpu.device));
+        let memory = VmMemory::default();
+        let mut bodies = vec![];
+        let mut params = vec![];
+        let mut expected = vec![];
+        for j in 0..8 {
+            for i in 0..18 {
+                let origin = [i as f32 * 4100., j as f32 * 4100.];
+                let heading = (j as f32 - 4.) * 1.4517;
+                let angle =
+                    heading + (i as f32 * 10.37 - 84.61 + (j % 3) as f32 * 69.).to_radians();
+                let (sy, cx) = angle.sin_cos();
+                let target = [origin[0] + 320. * cx, origin[1] - 320. * sy];
+                let radius = [0., 2., 38., 120.][j % 4];
+                bodies.extend([
+                    [origin[0], origin[1], 10., 1.],
+                    [target[0], target[1], radius, -1.],
+                ]);
+                params.extend([crate::vision::snapshot_eye_words(&memory, heading), [0; 10]]);
+                let v = crate::VisionSnapshot::from_heading(&memory, heading, 1.);
+                let mask = v.matching_eyes(origin, target, 10., radius);
+                let edge = (origin[0] - target[0]).hypot(origin[1] - target[1]) - 10. - radius;
+                let strength = crate::eye_value(1440., edge) as u32;
+                expected.push(mask.map(|m| if m { strength } else { 0 }));
+            }
+        }
+        let positions = bodies.iter().map(|v| [v[0], v[1]]).collect::<Vec<_>>();
+        let grid = SpatialIndex::build(&positions, 1000.);
+        let rows = gpu
+            .snapshot_eyes(&bodies, &params, &grid.snapshot_eye_grid(120.).unwrap())
+            .unwrap();
+        for (pair, want) in expected.into_iter().enumerate() {
+            assert_eq!(rows[pair * 2].map(|key| key >> 16), want, "pair {pair}");
+            assert_eq!(rows[pair * 2 + 1], [0; 9]);
+        }
+    }
+
+    #[test]
     fn snapshot_eye_kernel_packed_cones_preserve_native_geometry_and_raw_width_gate() {
         let Ok(mut gpu) = GpuPhysicsBackend::new() else {
             eprintln!("No compute adapter: packed cone test not exercised");
