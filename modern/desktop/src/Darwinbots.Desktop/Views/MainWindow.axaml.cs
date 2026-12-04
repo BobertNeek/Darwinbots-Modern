@@ -4342,9 +4342,13 @@ public sealed partial class MainWindow : Window
     private Task LoadSimulationAsync(byte[] save) => LoadSimulationWithSourceAsync(save, null);
 
     private Task LoadSimulationWithSourceAsync(byte[] save, string? sourcePath, bool resumeRestartMode = false, int nativeLoadSeed = 0) =>
-        LoadSimulationCoreAsync(session => session.LoadWithNativeRestartSourcesAsync(save,
-            source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, _globalSettings.Main.MainDirectory),
-            nativeSeed: nativeLoadSeed), resumeRestartMode);
+        LoadSimulationCoreAsync(async session =>
+        {
+            await session.LoadWithNativeRestartSourcesAsync(save,
+                source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, _globalSettings.Main.MainDirectory),
+                nativeSeed: nativeLoadSeed);
+            return sourcePath;
+        }, resumeRestartMode);
 
     private async Task<string> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default)
     {
@@ -4364,8 +4368,7 @@ public sealed partial class MainWindow : Window
                 throw new OperationCanceledException();
         }
 
-        string? opened = null;
-        await LoadSimulationCoreAsync(async session =>
+        var opened = await LoadSimulationCoreAsync(async session =>
         {
             var paths = _storage.EnumerateAutosaveRecoveryCandidates().Prepend(preferred)
                 .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -4394,7 +4397,6 @@ public sealed partial class MainWindow : Window
                     firstFailure ??= FormatFailure(path, error);
                     continue;
                 }
-                opened = path;
                 if (acknowledgement is not null)
                 {
                     try { await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement); }
@@ -4405,7 +4407,7 @@ public sealed partial class MainWindow : Window
                         System.Diagnostics.Trace.TraceWarning($"Verified rollback was not updated: {error.Message}");
                     }
                 }
-                return;
+                return path;
             }
             throw new InvalidDataException($"No usable autosave. {firstFailure}");
         }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);
@@ -4414,7 +4416,7 @@ public sealed partial class MainWindow : Window
         static string FormatFailure(string path, Exception error) => $"'{Path.GetFileName(path)}': {error.Message}";
     }
 
-    private async Task LoadSimulationCoreAsync(Func<SimulationSession, Task> load, bool resumeRestartMode = false,
+    private async Task<string?> LoadSimulationCoreAsync(Func<SimulationSession, Task<string?>> load, bool resumeRestartMode = false,
         bool isSafeModeRecovery = false, Action<SimulationSession>? beforeLoad = null,
         CancellationToken cancellationToken = default)
     {
@@ -4422,14 +4424,14 @@ public sealed partial class MainWindow : Window
         await _advanceGate.WaitAsync(cancellationToken);
         try
         {
-            if (_session is not { } session || _savingLastExit) return;
+            if (_session is not { } session || _savingLastExit) return null;
             beforeLoad?.Invoke(session);
             _loadingSimulation = true;
             InvalidateTeleporterDrag();
             _pendingHighlightedDrag = null;
             Viewport.CancelHighlightedDrag();
             _graphRecording.IsSuspended = true;
-            await load(session);
+            var openedPath = await load(session);
             // A caller may cancel while native completes the replacement. Once
             // committed, finish publishing that world rather than retrying it.
             if (isSafeModeRecovery && _windowClosed) throw new OperationCanceledException();
@@ -4472,7 +4474,8 @@ public sealed partial class MainWindow : Window
             }
             _nativeRobotInfoWindow?.SetFollowedSnapshot(_session.LatestSnapshot, refreshDna: true);
             _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
-            if (!_windowClosed) PresentOpenedWorldArchive(sourcePath);
+            if (!_windowClosed) PresentOpenedWorldArchive(openedPath);
+            return openedPath;
         }
         finally
         {
