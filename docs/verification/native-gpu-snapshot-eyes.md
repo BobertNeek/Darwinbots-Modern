@@ -34,3 +34,11 @@ equivalence of long-run trajectories.
 three modes, rejects silent fallback, checks within-mode repeatability and
 requires a physical GPU unless `--allow-software` is explicitly passed.
 This timing gate alone does not establish ecological parity.
+
+The packed-cone variant sends one word for each eye direction/width pair and
+one for the organism's heading (40 bytes/slot instead of 108 for precomputed
+cones). CPU visits nonzero entries in registers 521–539 once. Signed
+remainders fit in 12 bits; a separate bit preserves the zero-sum native
+width rule even when raw saved widths exceed the VM's usual range.
+Nine lanes construct the cones into workgroup memory. Readback size and
+dispatch count do not increase.
