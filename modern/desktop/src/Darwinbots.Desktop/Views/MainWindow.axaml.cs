@@ -4200,6 +4200,57 @@ public sealed partial class MainWindow : Window
         finally { _progressionInFlight = false; }
     }
 
+    private async void BuildFounder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_session is null || _loadingSimulation || _safeModeRecoveryWorld || RecoveryPanel.IsVisible)
+        {
+            _viewModel.Status = "Open a working pond before releasing a founder.";
+            return;
+        }
+
+        var generation = _worldLoadGeneration;
+        var result = await WithPausedSimulationFileDialogAsync(async session =>
+        {
+            var workshop = new BotWorkshopWindow(async draft =>
+            {
+                await _advanceGate.WaitAsync();
+                try
+                {
+                    if (generation != _worldLoadGeneration || _loadingSimulation || !OwnsSimulationFileCommand(session))
+                        throw new InvalidOperationException("The pond changed. Open the workshop again.");
+                    var snapshot = session.LatestSnapshot;
+                    if (snapshot.Species.Any(species => species.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("That name is already in the pond. Pick a different name.");
+                    var existing = snapshot.Organisms
+                        .Select(cell => new OrganismKey(cell.Slot, cell.Generation)).ToHashSet();
+                    var report = await session.ImportSpeciesAsync(draft);
+                    RegisterInsertionSpecies(draft);
+                    var founder = session.LatestSnapshot.Organisms.FirstOrDefault(cell =>
+                        cell.Exists && !cell.IsCorpse && !existing.Contains(new(cell.Slot, cell.Generation)));
+                    if (founder is not null)
+                    {
+                        var key = new OrganismKey(founder.Slot, founder.Generation);
+                        await Dispatcher.Yield(DispatcherPriority.Background);
+                        if (generation == _worldLoadGeneration && OwnsSimulationFileCommand(session))
+                        {
+                            _playerBotHighlights.Clear();
+                            _viewModel.Select(key);
+                            Viewport.SelectKeys([], key);
+                        }
+                    }
+                    return report.CompatibilityWarnings.Count == 0
+                        ? $"Released {draft.Name}. Watch to see whether it starts a family."
+                        : $"Released {draft.Name} · {string.Join(" · ", report.CompatibilityWarnings)}";
+                }
+                finally { _advanceGate.Release(); }
+            });
+            return await workshop.ShowDialog<bool>(this)
+                ? LegacyCommandResult.Success(workshop.ResultMessage)
+                : LegacyCommandResult.Cancel();
+        });
+        if (result.Succeeded) _viewModel.Status = result.Status;
+    }
+
     private async void Import_Click(object? sender, RoutedEventArgs e)
     {
         if (_session is not { } session) return;

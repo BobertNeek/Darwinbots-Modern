@@ -303,6 +303,9 @@
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
+          <Button x:Name="BuildFounderButton" Classes="cameraTool" Content="Build bot" Click="BuildFounder_Click"
+                  AutomationProperties.Name="Build a custom bot"
+                  ToolTip.Tip="Choose a behavior and release a custom founder. No DNA coding needed." />
           <Button controls:ActionIcon.Glyph="ZoomIn" controls:ActionIcon.Label="Zoom in" x:Name="ZoomInButton" Classes="actionIcon cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
           <Button controls:ActionIcon.Glyph="ZoomOut" controls:ActionIcon.Label="Zoom out" x:Name="ZoomOutButton" Classes="actionIcon cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
           <Button x:Name="ZoomLockButton" Classes="cameraTool" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
