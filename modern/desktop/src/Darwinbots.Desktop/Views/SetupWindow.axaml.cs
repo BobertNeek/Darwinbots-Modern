@@ -351,6 +351,7 @@ public sealed partial class SetupWindow : Window
             AddWorkshopSpecies(draft, draft.InitialCount);
             return Task.FromResult($"Added {draft.Name} to this pond’s founders.");
         }, "Add to roster");
+        designer.UseDraftLibrary(_storage);
         FitSetupDialog(designer);
         if (await designer.ShowDialog<bool>(this))
             SetupStatus.Text = designer.ResultMessage;

@@ -4265,6 +4265,7 @@ public sealed partial class MainWindow : Window
                 }
                 finally { _advanceGate.Release(); }
             }, startingRecipe);
+            workshop.UseDraftLibrary(_storage);
             return await workshop.ShowDialog<bool>(this)
                 ? LegacyCommandResult.Success(workshop.ResultMessage)
                 : LegacyCommandResult.Cancel();

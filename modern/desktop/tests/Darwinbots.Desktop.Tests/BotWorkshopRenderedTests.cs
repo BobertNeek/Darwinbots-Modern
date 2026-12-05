@@ -314,6 +314,147 @@ public sealed class BotWorkshopRenderedTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task NamedDraftSurvivesAnotherPondAndNeverReleasesOrOverwrites()
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var profile = Directory.CreateTempSubdirectory("db2-named-workshop-draft-");
+            var paths = Path.Combine(profile.FullName, "WorkshopDrafts");
+            MainWindow? first = null;
+            MainWindow? second = null;
+            try
+            {
+                first = await OpenPond(484);
+                var releaseWorld = Session(first);
+                var before = await releaseWorld.SaveAsync();
+                var writer = OpenWorkshop(first);
+                Named<ComboBox>(writer, "StyleSelector").SelectedIndex = (int)FounderStyle.Roamer;
+                Named<TextBox>(writer, "FounderName").Text = "Blue reef";
+                Named<Slider>(writer, "ThrustSlider").Value = 50;
+                Named<Slider>(writer, "EnergySlider").Value = 7_500;
+                Named<Slider>(writer, "SplitSlider").Value = 9_500;
+                var originalPreview = Named<TextBox>(writer, "DnaPreview").Text;
+                await SaveDraft(writer, "Saved Blue reef");
+                Assert.Equal(before, await releaseWorld.SaveAsync());
+                Assert.Equal(1, releaseWorld.LatestSnapshot.Population);
+                var savedPath = Assert.Single(Directory.GetFiles(paths, "*.workshop-draft.json"));
+                var savedBytes = await File.ReadAllBytesAsync(savedPath);
+
+                Named<TextBox>(writer, "FounderName").Text = "BLUE REEF";
+                Named<Slider>(writer, "EnergySlider").Value = 11_000;
+                await SaveDraft(writer, "A saved draft already has this name");
+                Assert.Equal(savedBytes, await File.ReadAllBytesAsync(savedPath));
+                Assert.Single(Directory.GetFiles(paths));
+                Assert.Equal(before, await releaseWorld.SaveAsync());
+                RenderedSliderInput.Press(writer, Key.Escape, PhysicalKey.Escape);
+                await Until(() => !writer.IsVisible);
+                CloseWorld(first);
+                first = null;
+
+                var badPath = Path.Combine(paths, "incomplete.workshop-draft.json");
+                var badBytes = new byte[1_025]; // bounded decoder should skip this file without reopening it as DNA
+                await File.WriteAllBytesAsync(badPath, badBytes);
+                second = await OpenPond(113); // new native session and independent storage object, same private profile
+                var destination = Session(second);
+                Assert.NotSame(releaseWorld, destination);
+                var savedBeforeLoad = await destination.SaveAsync();
+                var reader = OpenWorkshop(second);
+                var name = Named<TextBox>(reader, "FounderName");
+                name.Text = "Unsaved experiment";
+                var firstPicker = await OpenPicker(reader);
+                Assert.Contains(firstPicker.GetVisualDescendants().OfType<TextBlock>(),
+                    label => label.Text?.Contains("Some saved drafts could not be read", StringComparison.Ordinal) == true);
+                var list = Assert.Single(firstPicker.GetVisualDescendants().OfType<ListBox>(),
+                    control => control.Name == "SavedWorkshopDraftList");
+                Assert.Equal("Blue reef", Assert.Single(list.Items));
+                RenderedSliderInput.Press(firstPicker, Key.Escape, PhysicalKey.Escape);
+                await Until(() => !firstPicker.IsVisible && Named<Button>(reader, "LoadWorkshopDraftButton").IsEnabled);
+                Assert.Equal("Unsaved experiment", name.Text);
+                Assert.Equal(savedBeforeLoad, await destination.SaveAsync());
+
+                var picker = await OpenPicker(reader);
+                var use = Assert.Single(picker.GetVisualDescendants().OfType<Button>(), control => control.Name == "ConfirmWorkshopDraftLoad");
+                for (var i = 0; i < 20 && !ReferenceEquals(picker.FocusManager?.GetFocusedElement(), use); ++i)
+                    RenderedSliderInput.Press(picker, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(use, picker.FocusManager?.GetFocusedElement());
+                RenderedSliderInput.Press(picker, Key.Space, PhysicalKey.Space);
+                await Until(() => !picker.IsVisible && name.Text == "Blue reef");
+                Assert.Equal((int)FounderStyle.Roamer, Named<ComboBox>(reader, "StyleSelector").SelectedIndex);
+                Assert.Equal(50, Named<Slider>(reader, "ThrustSlider").Value);
+                Assert.Equal(7_500, Named<Slider>(reader, "EnergySlider").Value);
+                Assert.Equal(9_500, Named<Slider>(reader, "SplitSlider").Value);
+                Assert.Equal(originalPreview, Named<TextBox>(reader, "DnaPreview").Text);
+                Capture(reader, "05-restored-private-draft.png");
+                RenderedSliderInput.Press(reader, Key.Escape, PhysicalKey.Escape);
+                await Until(() => !reader.IsVisible);
+                Assert.Equal(1, destination.LatestSnapshot.Population);
+                Assert.Equal(savedBeforeLoad, await destination.SaveAsync());
+                Assert.Equal(savedBytes, await File.ReadAllBytesAsync(savedPath));
+                Assert.Equal(badBytes, await File.ReadAllBytesAsync(badPath));
+            }
+            finally
+            {
+                foreach (var window in new[] { first, second })
+                    if (window is not null) CloseWorld(window);
+                profile.Delete(recursive: true);
+            }
+
+            async Task<MainWindow> OpenPond(ulong seed)
+            {
+                var setup = new WorldSetupOptions
+                {
+                    Backend = "Cpu", Seed = seed, WorldWidth = 1400, WorldHeight = 900, PopulationCapacity = 16,
+                    Species = [new("Starter", "start stop", false, 0xff45a3c0, 1, 4_000, 0, false, 0)],
+                };
+                var window = new MainWindow([], setup, NativeEngineClientFactory.Instance,
+                    new AvaloniaDesktopStorageService(profile.FullName)) { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+                var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                window.Show();
+                await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
+                return window;
+            }
+
+            static SimulationSession Session(MainWindow window) =>
+                Assert.IsType<SimulationSession>(typeof(MainWindow)
+                    .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
+
+            static BotWorkshopWindow OpenWorkshop(MainWindow world)
+            {
+                RenderedSliderInput.Click(world, Named<Button>(world, "BuildFounderButton"));
+                return Assert.Single(world.OwnedWindows.OfType<BotWorkshopWindow>(), dialog => dialog.IsVisible);
+            }
+
+            static async Task SaveDraft(BotWorkshopWindow workshop, string expected)
+            {
+                RenderedSliderInput.Click(workshop, Named<Button>(workshop, "SaveWorkshopDraftButton"));
+                var status = Named<TextBlock>(workshop, "WorkshopDraftStatus");
+                await Until(() => status.IsVisible && status.Text?.StartsWith(expected, StringComparison.Ordinal) == true,
+                    () => status.Text ?? "No draft status");
+            }
+
+            static async Task<Window> OpenPicker(BotWorkshopWindow workshop)
+            {
+                RenderedSliderInput.Click(workshop, Named<Button>(workshop, "LoadWorkshopDraftButton"));
+                const string title = "Load Workshop draft";
+                await Until(() => workshop.OwnedWindows.Any(dialog => dialog.IsVisible && dialog.Title == title));
+                return Assert.Single(workshop.OwnedWindows, dialog => dialog.IsVisible && dialog.Title == title);
+            }
+
+            static void CloseWorld(MainWindow world)
+            {
+                foreach (var owned in world.OwnedWindows.ToArray())
+                {
+                    foreach (var prompt in owned.OwnedWindows.ToArray()) prompt.Close();
+                    owned.Close();
+                }
+                typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(world, true);
+                world.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     private static Color Paint(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
 
     private static double Luminance(Color color)

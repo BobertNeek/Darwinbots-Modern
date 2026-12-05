@@ -2,13 +2,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Darwinbots.Desktop.Core;
+using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
-
-internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold)
-{
-    public SpeciesImport Build() => BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold);
-}
 
 public sealed partial class BotWorkshopWindow : Window
 {
@@ -22,6 +18,7 @@ public sealed partial class BotWorkshopWindow : Window
         InitializeComponent();
         _ready = true;
         StyleSelector.SelectedIndex = 0;
+        Closing += (_, args) => { if (_draftOperation) args.Cancel = true; };
     }
 
     public BotWorkshopWindow(Func<SpeciesImport, Task<string>> release, string action = "Release into pond")
@@ -86,13 +83,18 @@ public sealed partial class BotWorkshopWindow : Window
     private void UseStartingRecipeClicked(object? sender, RoutedEventArgs e)
     {
         if (_startingRecipe is not { } recipe || !ReleaseButton.IsEnabled) return;
+        var suggestion = $"{recipe.Name} copy";
+        ApplyRecipe(recipe, suggestion.Length <= 36 ? suggestion : string.Empty);
+    }
+
+    private void ApplyRecipe(WorkshopFounderRecipe recipe, string name)
+    {
         // StyleChanged sets a style default for division; restore the recorded knobs after it.
         StyleSelector.SelectedIndex = (int)recipe.Style;
         ThrustSlider.Value = recipe.Thrust;
         EnergySlider.Value = recipe.StartingEnergy;
         SplitSlider.Value = recipe.SplitThreshold;
-        var suggestion = $"{recipe.Name} copy";
-        FounderName.Text = suggestion.Length <= 36 ? suggestion : string.Empty;
+        FounderName.Text = name;
         UpdatePreview();
         FounderName.Focus();
         FounderName.SelectAll();
@@ -105,7 +107,7 @@ public sealed partial class BotWorkshopWindow : Window
         if (!ReleaseButton.IsEnabled || _release is null) return;
         try
         {
-            ReleaseButton.IsEnabled = CancelButton.IsEnabled = false;
+            ReleaseButton.IsEnabled = CancelButton.IsEnabled = DraftActions.IsEnabled = false;
             ErrorText.Text = string.Empty;
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
             ResultMessage = await _release(recipe.Build(), recipe);
@@ -121,7 +123,7 @@ public sealed partial class BotWorkshopWindow : Window
         }
         finally
         {
-            ReleaseButton.IsEnabled = CancelButton.IsEnabled = true;
+            ReleaseButton.IsEnabled = CancelButton.IsEnabled = DraftActions.IsEnabled = true;
         }
     }
 }
