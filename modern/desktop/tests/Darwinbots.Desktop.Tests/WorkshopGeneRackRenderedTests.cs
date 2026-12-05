@@ -98,9 +98,9 @@ public sealed class WorkshopGeneRackRenderedTests
                     ToggleCard(workshop, "Tie");
                     Visual<ComboBox>(workshop, "TieMode").SelectedIndex = (int)WorkshopTieMode.Share;
 
-                    RenderedSliderInput.Click(workshop, hunt);
+                    ActivateWithKeyboard(workshop, hunt);
                     Assert.DoesNotContain(".shoot store", preview.Text);
-                    RenderedSliderInput.Click(workshop, hunt);
+                    ActivateWithKeyboard(workshop, hunt);
                     Assert.Equal(210m, proximity.Value);
                     var generated = Assert.IsType<string>(preview.Text);
                     Assert.Contains("*.in1 770 !=", generated);
@@ -163,8 +163,16 @@ public sealed class WorkshopGeneRackRenderedTests
 
     private static void ToggleCard(Window window, string key)
     {
-        RenderedSliderInput.Click(window, Visual<ToggleButton>(window, key + "Details"));
-        RenderedSliderInput.Click(window, Visual<CheckBox>(window, key + "Include"));
+        ActivateWithKeyboard(window, Visual<ToggleButton>(window, key + "Details"));
+        ActivateWithKeyboard(window, Visual<CheckBox>(window, key + "Include"));
+    }
+
+    private static void ActivateWithKeyboard(Window window, Control target)
+    {
+        RenderedSliderInput.Reveal(window, target);
+        Assert.True(target.Focus());
+        Assert.Same(target, window.FocusManager.GetFocusedElement());
+        RenderedSliderInput.Press(window, Key.Space, PhysicalKey.Space);
     }
 
     private static T Visual<T>(Window window, string name) where T : Control =>
