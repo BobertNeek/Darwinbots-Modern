@@ -16,11 +16,13 @@ public sealed class LiveRecoveryFallbackTests
     private const BindingFlags WindowMembers = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    public async Task RecoverLastGoodNativeWorldOrLeaveTheLiveWorldUntouched(bool damageLatest, bool damagePrevious, bool damageProtected)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    public async Task RecoverLastGoodNativeWorldOrLeaveTheLiveWorldUntouched(bool damageLatest, bool damagePrevious,
+        bool damageProtected, bool unsupportedLatestVersion)
     {
         var profile = Directory.CreateTempSubdirectory("darwinbots-live-recovery-fallback-");
         try
@@ -53,7 +55,15 @@ public sealed class LiveRecoveryFallbackTests
                     Assert.Equal(selected, diagnostic.RecoveryArtifactPath);
 
                     var contents = await File.ReadAllBytesAsync(selected);
-                    if (damageLatest) await File.WriteAllBytesAsync(selected, contents[..^1]);
+                    var latestBytes = contents;
+                    if (damageLatest)
+                    {
+                        latestBytes = unsupportedLatestVersion ? (byte[])contents.Clone() : contents[..^1];
+                        if (unsupportedLatestVersion)
+                            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(latestBytes.AsSpan(4, 2), ushort.MaxValue);
+                        await File.WriteAllBytesAsync(selected, latestBytes);
+                        Assert.False(storage.CanUseRecoveryArtifact(selected));
+                    }
                     if (damagePrevious)
                     {
                         var previous = await File.ReadAllBytesAsync(intact);
@@ -77,12 +87,13 @@ public sealed class LiveRecoveryFallbackTests
                     else
                     {
                         Assert.True(commands.GetState(LegacyCommandId.RecordingRecoverLatestAutosave).Enabled);
-                        Assert.Equal($"RECOVERED · {Path.GetFileName(expected)}", result.Status);
+                        var warning = damageLatest ? " · LATEST AUTOSAVE COULD NOT OPEN" : "";
+                        Assert.Equal($"RECOVERED · {Path.GetFileName(expected)}{warning}", result.Status);
                     }
                     Assert.Equal(damageLatest && !damagePrevious ? 3ul : 7ul, session.LatestSnapshot.Tick);
                     Assert.Equal(1, session.LatestSnapshot.Population);
                     Assert.False(window.FindControl<Control>("RecoveryPanel")!.IsVisible);
-                    Assert.Equal(damageLatest ? contents[..^1] : contents, await File.ReadAllBytesAsync(selected));
+                    Assert.Equal(latestBytes, await File.ReadAllBytesAsync(selected));
                     Assert.Equal(damageProtected ? archiveBytes[..^1] : archiveBytes, await File.ReadAllBytesAsync(archive));
                 }
                 finally

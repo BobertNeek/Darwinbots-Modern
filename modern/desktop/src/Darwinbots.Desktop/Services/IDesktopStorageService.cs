@@ -63,6 +63,8 @@ public interface IDesktopStorageService
     Task<bool> SaveOrganismAsync(TopLevel owner, string suggestedFileName, Func<Stream, Task> writeAsync,
         string? mainDirectory = null);
     string? FindLatestAutosave();
+    (string? Path, bool SkippedNewer) FindLatestAutosaveForRecovery() =>
+        (FindLatestAutosave(), false);
     IEnumerable<string> EnumerateAutosaveRecoveryCandidates() =>
         FindLatestAutosave() is { } path ? [path] : [];
     bool CanUseRecoveryArtifact(string path) => File.Exists(path);

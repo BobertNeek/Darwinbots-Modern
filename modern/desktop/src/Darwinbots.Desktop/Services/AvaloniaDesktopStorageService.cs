@@ -666,15 +666,29 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     public string? FindLatestAutosave() => EnumerateAutosaveRecoveryCandidates().FirstOrDefault();
 
-    public IEnumerable<string> EnumerateAutosaveRecoveryCandidates()
+    public (string? Path, bool SkippedNewer) FindLatestAutosaveForRecovery()
+    {
+        var skippedNewer = false;
+        foreach (var candidate in RollingRecoveryFiles())
+        {
+            if (CanUseRecoveryArtifact(candidate)) return (candidate, skippedNewer);
+            skippedNewer = true;
+        }
+
+        return (OrderedProtectedRecoveryCandidates().FirstOrDefault(), skippedNewer);
+    }
+
+    public IEnumerable<string> EnumerateAutosaveRecoveryCandidates() =>
+        RollingRecoveryFiles().Where(CanUseRecoveryArtifact).Concat(OrderedProtectedRecoveryCandidates());
+
+    private IEnumerable<string> RollingRecoveryFiles()
     {
         var directory = AutosaveDirectory();
-        IEnumerable<string> rolling = Directory.Exists(directory)
-            ? RollingCheckpoints(directory).Where(CanUseRecoveryArtifact)
-            : [];
-        return rolling.Concat(ProtectedAutosaves().Where(CanUseRecoveryArtifact)
-            .OrderByDescending(IsAcknowledgedRollback));
+        return Directory.Exists(directory) ? RollingCheckpoints(directory) : [];
     }
+
+    private IEnumerable<string> OrderedProtectedRecoveryCandidates() =>
+        ProtectedAutosaves().Where(CanUseRecoveryArtifact).OrderByDescending(IsAcknowledgedRollback);
 
     public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save) => await WriteRollingAutosaveAsync(save);
 

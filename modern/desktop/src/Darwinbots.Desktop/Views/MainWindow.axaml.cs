@@ -2942,15 +2942,15 @@ public sealed partial class MainWindow : Window
     private string? RecoveryArtifactPath() =>
         RememberedRecoveryArtifactPath() ?? _storage.FindLatestAutosave() ?? _storage.FindLastStart();
 
-    private string? LatestRecoveryArtifactPath() =>
-        _storage.FindLatestAutosave() ?? RememberedRecoveryArtifactPath() ?? _storage.FindLastStart();
-
     private async Task<LegacyCommandResult> RecoverAutosaveAsync(AutosaveRecoveryIntent intent,
         CancellationToken cancellationToken = default)
     {
         if (_session is not { } session)
             return LegacyCommandResult.Failure("ENGINE IS NOT READY");
-        var path = intent == AutosaveRecoveryIntent.Latest ? LatestRecoveryArtifactPath() : RecoveryArtifactPath();
+        var latest = intent == AutosaveRecoveryIntent.Latest ? _storage.FindLatestAutosaveForRecovery() : default;
+        var path = intent == AutosaveRecoveryIntent.Latest
+            ? latest.Path ?? RememberedRecoveryArtifactPath() ?? _storage.FindLastStart()
+            : RecoveryArtifactPath();
         if (path is null)
             return LegacyCommandResult.Failure("NO AUTOSAVE RECOVERY ARTIFACT");
 
@@ -2970,7 +2970,7 @@ public sealed partial class MainWindow : Window
             var status = recovery.VerifiedPath is not null
                 ? $"RECOVERED · {Path.GetFileName(recovery.VerifiedPath)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
             string? playSummary = null;
-            if (intent == AutosaveRecoveryIntent.Latest && recovery.UsedFallback)
+            if (intent == AutosaveRecoveryIntent.Latest && (latest.SkippedNewer || recovery.UsedFallback))
             {
                 status += " · LATEST AUTOSAVE COULD NOT OPEN";
                 playSummary = recovery.VerifiedPath is null
