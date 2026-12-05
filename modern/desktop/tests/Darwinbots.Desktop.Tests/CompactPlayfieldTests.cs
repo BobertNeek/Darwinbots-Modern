@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
@@ -162,6 +163,10 @@ public sealed class CompactPlayfieldTests
                     // condition which opens the existing recovery decision.
                     await (Task)typeof(MainWindow).GetMethod("HandleEngineErrorAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(window, [new IOException("Controlled recovery condition"), false])!;
+                    // Hit testing reads committed visual state. Finish rendering the
+                    // newly shown overlay before checking either input route.
+                    window.UpdateLayout();
+                    using var recoveryFrame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
                     var restore = Assert.IsType<Button>(window.FindControl<Button>("RecoveryRecoverButton"));
                     var ignore = Assert.IsType<Button>(window.FindControl<Button>("RecoveryIgnoreButton"));
                     foreach (var button in new[] { restore, ignore })

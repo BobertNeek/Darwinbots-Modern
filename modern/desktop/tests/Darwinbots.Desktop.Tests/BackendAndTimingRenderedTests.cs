@@ -193,6 +193,9 @@ public sealed class BackendAndTimingRenderedTests
         using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
         Assert.Equal(new PixelSize(720, 520), frame.PixelSize);
         if (Environment.GetEnvironmentVariable("DARWINBOTS_GUI_AUDIT_DIR") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
             frame.Save(Path.Combine(dir, file));
+        }
     }
 }

@@ -77,7 +77,10 @@ public sealed class FreshWorldLookTests
                                 }.ToJson());
                             InstallOpenPicker(setup, () => recipe);
                             RenderedSliderInput.Click(setup, Control<RadioButton>(setup, "CompactWorld"));
-                            RenderedSliderInput.Click(setup, Control<Button>(setup, "LoadSettingsButton"));
+                            var load = Control<Button>(setup, "LoadSettingsButton");
+                            var worldScroll = Assert.IsType<ScrollViewer>(Control<Border>(setup, "WorldSettingsPanel").Child);
+                            CompactSetupRenderedTests.ScrollUntil(setup, worldScroll, load, -1);
+                            CompactSetupRenderedTests.Click(setup, load);
                             await Until(() => Control<TextBlock>(setup, "SetupStatus").Text == "SETTINGS LOADED");
                         }
                         else if (route == "imported-dna")
@@ -119,7 +122,7 @@ public sealed class FreshWorldLookTests
                     RenderedSliderInput.Click(world, look);
                     world.UpdateLayout();
                     // One logical pixel is ordinary render-measure rounding;
-                    // the former Classic label moved this target by 19 px.
+                    // A different label must not shift neighboring camera controls.
                     Assert.InRange(Math.Abs(zoom.TranslatePoint(default, world)!.Value.X - zoomX), 0, 1);
                     Assert.NotNull(Control<Border>(world, "FreshLookPlate").Background);
                     Assert.True(view.OldColors);

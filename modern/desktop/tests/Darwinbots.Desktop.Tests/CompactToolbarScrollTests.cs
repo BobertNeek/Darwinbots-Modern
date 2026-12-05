@@ -50,7 +50,9 @@ public sealed class CompactToolbarScrollTests
                 RenderedSliderInput.Click(window, run);
                 await advance.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-                var origin = run.TranslatePoint(default, window);
+                // A pressed button animates its visual scale; measure the stable layout position.
+                Point RunLayoutOrigin() => run.GetVisualParent()!.TranslatePoint(run.Bounds.TopLeft, window)!.Value;
+                var origin = RunLayoutOrigin();
                 var compact = width == 720;
                 bool FullyVisible(Control tool)
                 {
@@ -111,7 +113,7 @@ public sealed class CompactToolbarScrollTests
                 for (var i = 0; i < 4; i++) RenderedSliderInput.Press(window, Key.Tab, PhysicalKey.Tab);
                 Assert.Same(reset, window.FocusManager.GetFocusedElement());
                 Assert.True(FullyVisible(reset));
-                Assert.Equal(origin, run.TranslatePoint(default, window));
+                Assert.Equal(origin, RunLayoutOrigin());
                 var offset = scroll.Offset.X;
                 RenderedSliderInput.Click(window, pause);
                 Assert.Equal(offset, scroll.Offset.X);
