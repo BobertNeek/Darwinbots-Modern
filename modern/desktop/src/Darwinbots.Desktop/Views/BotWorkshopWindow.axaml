@@ -7,7 +7,7 @@
       <TextBlock Text="Choose how it lives. Its offspring inherit its DNA and can evolve from there."
                  TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
     </StackPanel>
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="WorkshopContentsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="18,4,18,8" Spacing="8">
         <StackPanel x:Name="StartingRecipePanel" IsVisible="False" Spacing="4">
           <TextBlock x:Name="StartingRecipeSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -54,14 +54,25 @@
                   TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
                   AutomationProperties.Name="Energy at release"/>
         </StackPanel>
-        <StackPanel Spacing="2">
-          <TextBlock x:Name="SplitReadout" FontWeight="SemiBold"/>
-          <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="500" LargeChange="2000"
-                  TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
-                  AutomationProperties.Name="Energy before splitting"/>
-          <TextBlock x:Name="SplitHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
-        </StackPanel>
-        <Expander Header="See generated DNA" IsExpanded="False" HorizontalAlignment="Stretch">
+        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1" CornerRadius="6" Padding="10,8">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Divide When Full" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="SplitReadout" FontWeight="SemiBold"/>
+            <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="500" LargeChange="2000"
+                    TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+                    AutomationProperties.Name="Energy threshold to try dividing"/>
+            <TextBlock x:Name="SplitHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBlock x:Name="OffspringShareReadout" FontWeight="SemiBold" Margin="0,3,0,0"/>
+            <Slider x:Name="OffspringShareSlider" Minimum="10" Maximum="90" Value="35" SmallChange="5" LargeChange="10"
+                    TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+                    AutomationProperties.Name="Energy and body share for offspring"
+                    AutomationProperties.HelpText="The percent that goes to the offspring, not the chance of dividing."/>
+            <TextBlock Text="The percent of the parent’s energy and body given to the offspring. It isn’t the chance of dividing."
+                       TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+          </StackPanel>
+        </Border>
+        <Expander x:Name="GeneratedDnaSection" Header="See generated DNA" IsExpanded="False" HorizontalAlignment="Stretch">
           <TextBox x:Name="DnaPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
                    Height="136" FontFamily="monospace" AutomationProperties.Name="Generated DNA"/>
         </Expander>

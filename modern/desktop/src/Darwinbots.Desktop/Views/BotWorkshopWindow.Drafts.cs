@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
@@ -121,7 +122,11 @@ public sealed partial class BotWorkshopWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new DockPanel { Margin = new Thickness(14), Children = { description, buttons, list } },
         };
-        picker.Opened += (_, _) => list.Focus(NavigationMethod.Tab);
+        picker.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (picker.IsVisible && list.ContainerFromIndex(list.SelectedIndex) is ListBoxItem selected)
+                selected.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
         cancel.Click += (_, _) => picker.Close();
         load.Click += (_, _) =>
         {

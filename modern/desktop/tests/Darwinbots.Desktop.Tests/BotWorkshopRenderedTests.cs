@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -137,6 +138,7 @@ public sealed class BotWorkshopRenderedTests
                 Named<Slider>(initial, "ThrustSlider").Value = 45;
                 Named<Slider>(initial, "EnergySlider").Value = 7_500;
                 Named<Slider>(initial, "SplitSlider").Value = 9_500;
+                Named<Slider>(initial, "OffspringShareSlider").Value = 40;
                 var originalPreview = Named<TextBox>(initial, "DnaPreview").Text;
                 RenderedSliderInput.Click(initial, Named<Button>(initial, "ReleaseButton"));
                 await Until(() => model.Status.StartsWith("Released Amber skipper.", StringComparison.Ordinal));
@@ -179,6 +181,7 @@ public sealed class BotWorkshopRenderedTests
                 Assert.Equal(45, Named<Slider>(copy, "ThrustSlider").Value);
                 Assert.Equal(7_500, Named<Slider>(copy, "EnergySlider").Value);
                 Assert.Equal(9_500, Named<Slider>(copy, "SplitSlider").Value);
+                Assert.Equal(40, Named<Slider>(copy, "OffspringShareSlider").Value);
                 Assert.Equal(originalPreview, Named<TextBox>(copy, "DnaPreview").Text);
                 Assert.Equal(unchangedWorld, await session.SaveAsync());
                 Capture(copy, "02-copied-draft.png");
@@ -334,12 +337,18 @@ public sealed class BotWorkshopRenderedTests
                 Named<Slider>(writer, "ThrustSlider").Value = 50;
                 Named<Slider>(writer, "EnergySlider").Value = 7_500;
                 Named<Slider>(writer, "SplitSlider").Value = 9_500;
+                Named<Slider>(writer, "OffspringShareSlider").Value = 65;
                 var originalPreview = Named<TextBox>(writer, "DnaPreview").Text;
                 await SaveDraft(writer, "Saved Blue reef");
                 Assert.Equal(before, await releaseWorld.SaveAsync());
                 Assert.Equal(1, releaseWorld.LatestSnapshot.Population);
                 var savedPath = Assert.Single(Directory.GetFiles(paths, "*.workshop-draft.json"));
                 var savedBytes = await File.ReadAllBytesAsync(savedPath);
+                using (var written = JsonDocument.Parse(savedBytes))
+                {
+                    Assert.Equal(2, written.RootElement.GetProperty("version").GetInt32());
+                    Assert.Equal(65, written.RootElement.GetProperty("offspringSharePercent").GetInt32());
+                }
 
                 Named<TextBox>(writer, "FounderName").Text = "BLUE REEF";
                 Named<Slider>(writer, "EnergySlider").Value = 11_000;
@@ -352,6 +361,21 @@ public sealed class BotWorkshopRenderedTests
                 CloseWorld(first);
                 first = null;
 
+                // A golden version-1 file made from the exact previous Workshop program.
+                const string baseline = """
+                    {"kind":"darwinbots.workshop-draft","version":1,"name":"Baseline leaf","style":"sun-cell","thrust":30,"startingEnergy":5000,"splitThreshold":6000,"programSha256":"51F3832CD10AC340CE2B9828B91510954EC0754EF793E2C4106720160D1AA926"}
+                    """;
+                var baselinePath = Path.Combine(paths,
+                    "1F0EAA5A671A85FE0F709CCFE4A9B7BFF3165D22AB246AD1C5A4BA0CA60F6223.workshop-draft.json");
+                await File.WriteAllTextAsync(baselinePath, baseline);
+                // "null" is not an omitted v1 field. The valid key and historical DNA
+                // fingerprint isolate decoder behavior from matching-file rejection.
+                const string malformed = """
+                    {"kind":"darwinbots.workshop-draft","version":1,"name":"Invalid leaf","style":"sun-cell","thrust":30,"startingEnergy":5000,"splitThreshold":6000,"programSha256":"51F3832CD10AC340CE2B9828B91510954EC0754EF793E2C4106720160D1AA926","offspringSharePercent":null}
+                    """;
+                var malformedPath = Path.Combine(paths,
+                    "6131BB8F48C45872AFC2A2EE5A63AC6B08C774627EB6F25343D764DA3B098264.workshop-draft.json");
+                await File.WriteAllTextAsync(malformedPath, malformed);
                 var badPath = Path.Combine(paths, "incomplete.workshop-draft.json");
                 var badBytes = new byte[1_025]; // bounded decoder should skip this file without reopening it as DNA
                 await File.WriteAllBytesAsync(badPath, badBytes);
@@ -367,13 +391,20 @@ public sealed class BotWorkshopRenderedTests
                     label => label.Text?.Contains("Some saved drafts could not be read", StringComparison.Ordinal) == true);
                 var list = Assert.Single(firstPicker.GetVisualDescendants().OfType<ListBox>(),
                     control => control.Name == "SavedWorkshopDraftList");
-                Assert.Equal("Blue reef", Assert.Single(list.Items));
+                Assert.Equal(new[] { "Baseline leaf", "Blue reef" }, list.Items.Cast<string>().ToArray());
                 RenderedSliderInput.Press(firstPicker, Key.Escape, PhysicalKey.Escape);
                 await Until(() => !firstPicker.IsVisible && Named<Button>(reader, "LoadWorkshopDraftButton").IsEnabled);
                 Assert.Equal("Unsaved experiment", name.Text);
                 Assert.Equal(savedBeforeLoad, await destination.SaveAsync());
 
                 var picker = await OpenPicker(reader);
+                var choices = Assert.Single(picker.GetVisualDescendants().OfType<ListBox>(),
+                    control => control.Name == "SavedWorkshopDraftList");
+                Assert.Equal("Baseline leaf", choices.SelectedItem);
+                await Until(() => ReferenceEquals(picker.FocusManager?.GetFocusedElement(), choices.ContainerFromIndex(0)));
+                Assert.IsType<ListBoxItem>(picker.FocusManager?.GetFocusedElement());
+                RenderedSliderInput.Press(picker, Key.Down, PhysicalKey.ArrowDown);
+                Assert.Equal("Blue reef", choices.SelectedItem);
                 var use = Assert.Single(picker.GetVisualDescendants().OfType<Button>(), control => control.Name == "ConfirmWorkshopDraftLoad");
                 for (var i = 0; i < 20 && !ReferenceEquals(picker.FocusManager?.GetFocusedElement(), use); ++i)
                     RenderedSliderInput.Press(picker, Key.Tab, PhysicalKey.Tab);
@@ -384,13 +415,27 @@ public sealed class BotWorkshopRenderedTests
                 Assert.Equal(50, Named<Slider>(reader, "ThrustSlider").Value);
                 Assert.Equal(7_500, Named<Slider>(reader, "EnergySlider").Value);
                 Assert.Equal(9_500, Named<Slider>(reader, "SplitSlider").Value);
+                Assert.Equal(65, Named<Slider>(reader, "OffspringShareSlider").Value);
                 Assert.Equal(originalPreview, Named<TextBox>(reader, "DnaPreview").Text);
                 Capture(reader, "05-restored-private-draft.png");
+
+                var legacyPicker = await OpenPicker(reader);
+                var legacyOptions = Assert.Single(legacyPicker.GetVisualDescendants().OfType<ListBox>(),
+                    control => control.Name == "SavedWorkshopDraftList");
+                Assert.Equal("Baseline leaf", legacyOptions.SelectedItem);
+                var loadLegacy = Assert.Single(legacyPicker.GetVisualDescendants().OfType<Button>(),
+                    control => control.Name == "ConfirmWorkshopDraftLoad");
+                RenderedSliderInput.Click(legacyPicker, loadLegacy);
+                await Until(() => !legacyPicker.IsVisible && name.Text == "Baseline leaf");
+                Assert.Equal(35, Named<Slider>(reader, "OffspringShareSlider").Value);
+                Assert.Contains("35 .repro store", Named<TextBox>(reader, "DnaPreview").Text);
                 RenderedSliderInput.Press(reader, Key.Escape, PhysicalKey.Escape);
                 await Until(() => !reader.IsVisible);
                 Assert.Equal(1, destination.LatestSnapshot.Population);
                 Assert.Equal(savedBeforeLoad, await destination.SaveAsync());
                 Assert.Equal(savedBytes, await File.ReadAllBytesAsync(savedPath));
+                Assert.Equal(baseline, await File.ReadAllTextAsync(baselinePath));
+                Assert.Equal(malformed, await File.ReadAllTextAsync(malformedPath));
                 Assert.Equal(badBytes, await File.ReadAllBytesAsync(badPath));
             }
             finally
@@ -451,6 +496,126 @@ public sealed class BotWorkshopRenderedTests
                 typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .SetValue(world, true);
                 world.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(6_000, 25, true)]
+    [InlineData(6_000, 65, true)]
+    [InlineData(24_000, 65, false)]
+    public async Task DivideWhenFullDraftReleasesTheRealNativeProgram(int threshold, int share, bool shouldDivide)
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var profile = Directory.CreateTempSubdirectory("db2-workshop-snap-in-");
+            var setup = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 484, WorldWidth = 1_400, WorldHeight = 900, TicksPerUpdate = 1,
+                PopulationCapacity = 40, VegetablePopulationCap = 40,
+                Species = [new("Starter", "start stop", false, 0xff45a3c0, 1, 4_000, 0, false, 0)
+                {
+                    Placement = new(SpeciesPlacementMode.Fixed, 700, 450),
+                }],
+            };
+            var pond = new MainWindow([], setup, NativeEngineClientFactory.Instance,
+                new AvaloniaDesktopStorageService(profile.FullName))
+                { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+            try
+            {
+                pond.Show();
+                var model = Assert.IsType<MainWindowViewModel>(pond.DataContext);
+                await Until(() => model.NativeCycle.HasValue && model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
+                var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
+                    .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pond));
+                var previous = Assert.Single(session.LatestSnapshot.Organisms);
+                var previousKey = new OrganismKey(previous.Slot, previous.Generation);
+                var previousDna = await session.ReadRobotDnaAsync(previousKey);
+                var unchanged = await session.SaveAsync();
+                var tickBeforeRelease = session.LatestSnapshot.Tick;
+
+                RenderedSliderInput.Click(pond, Named<Button>(pond, "BuildFounderButton"));
+                var editor = Assert.Single(pond.OwnedWindows.OfType<BotWorkshopWindow>(), window => window.IsVisible);
+                Named<ComboBox>(editor, "StyleSelector").SelectedIndex = (int)FounderStyle.SunCell;
+                Named<TextBox>(editor, "FounderName").Text = "Sun divider";
+                Named<Slider>(editor, "EnergySlider").Value = 12_000;
+                Named<Slider>(editor, "SplitSlider").Value = threshold;
+                var slider = Named<Slider>(editor, "OffspringShareSlider");
+                Assert.Equal("Energy and body share for offspring", AutomationProperties.GetName(slider));
+                for (var i = 0; i < 30 && !slider.IsFocused; ++i)
+                    RenderedSliderInput.Press(editor, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(slider, editor.FocusManager?.GetFocusedElement());
+                for (var i = 0; i < 20 && slider.Value != share; ++i)
+                {
+                    var up = slider.Value < share;
+                    RenderedSliderInput.Press(editor, up ? Key.Right : Key.Left,
+                        up ? PhysicalKey.ArrowRight : PhysicalKey.ArrowLeft);
+                }
+                Assert.Equal(share, slider.Value);
+                Assert.EndsWith($"{share}%", Named<TextBlock>(editor, "OffspringShareReadout").Text);
+                Capture(editor, $"snap-in-{threshold}-{share}-slider.png");
+
+                var previewSection = Named<Expander>(editor, "GeneratedDnaSection");
+                var scroll = Named<ScrollViewer>(editor, "WorkshopContentsScroll");
+                CompactSetupRenderedTests.ScrollUntil(editor, scroll, previewSection, -1);
+                CompactSetupRenderedTests.Click(editor, previewSection);
+                Assert.True(previewSection.IsExpanded);
+                var preview = Named<TextBox>(editor, "DnaPreview");
+                Assert.True(preview.IsReadOnly);
+                var dna = Assert.IsType<string>(preview.Text);
+                Assert.Contains($"*.nrg {threshold} >", dna);
+                Assert.Contains($"{share} .repro store", dna);
+                Assert.Contains("160 .mkchlr store", dna);
+                Assert.Equal(1, dna.Split(".repro store", StringSplitOptions.None).Length - 1);
+                Assert.Equal("end", dna.ReplaceLineEndings("\n").Split('\n')[^1]);
+                Capture(editor, $"snap-in-{threshold}-{share}-program.png");
+                Assert.Equal(tickBeforeRelease, session.LatestSnapshot.Tick);
+                Assert.Equal(unchanged, await session.SaveAsync());
+                Assert.Equal(previousDna, await session.ReadRobotDnaAsync(previousKey));
+
+                RenderedSliderInput.Click(editor, Named<Button>(editor, "ReleaseButton"));
+                await Until(() => !editor.IsVisible && model.Status.StartsWith("Released Sun divider.", StringComparison.Ordinal),
+                    () => Named<TextBlock>(editor, "ErrorText").Text ?? model.Status);
+                var initial = session.LatestSnapshot;
+                Assert.Equal(tickBeforeRelease, initial.Tick);
+                Assert.Equal(2, initial.Population);
+                var founder = Assert.Single(initial.Organisms, cell => cell.Vegetable);
+                Assert.Equal(12_000, founder.Energy);
+                Assert.True(founder.UniqueId > 0);
+                Assert.Equal(previousDna, await session.ReadRobotDnaAsync(previousKey));
+
+                OrganismSnapshot? offspring = null;
+                for (var i = 0; i < 12 && offspring is null; ++i)
+                {
+                    var current = session.LatestSnapshot.Tick;
+                    RenderedSliderInput.Press(pond, Key.F7, PhysicalKey.F7);
+                    await Until(() => model.Tick > current);
+                    var cut = session.LatestSnapshot;
+                    Assert.Equal(current + 1, cut.Tick);
+                    offspring = cut.Organisms.SingleOrDefault(cell => cell.Exists && !cell.IsCorpse
+                        && cell.ParentAbsoluteId == founder.UniqueId);
+                }
+                if (!shouldDivide)
+                {
+                    Assert.Null(offspring);
+                    Assert.Equal(initial.Stats.Births, session.LatestSnapshot.Stats.Births);
+                    return;
+                }
+                var child = Assert.IsType<OrganismSnapshot>(offspring);
+                var parent = Assert.Single(session.LatestSnapshot.Organisms, cell =>
+                    cell.Slot == founder.Slot && cell.Generation == founder.Generation && cell.UniqueId == founder.UniqueId);
+                Assert.True(child.Vegetable && child.LineageGeneration > parent.LineageGeneration);
+                var fraction = share / 100d;
+                Assert.InRange(child.Energy / (double)(parent.Energy + child.Energy), fraction - .045, fraction + .045);
+                Assert.InRange(child.Body / (double)(parent.Body + child.Body), fraction - .045, fraction + .045);
+            }
+            finally
+            {
+                foreach (var owned in pond.OwnedWindows.ToArray()) owned.Close();
+                typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(pond, true);
+                pond.Close();
+                profile.Delete(recursive: true);
             }
         }, CancellationToken.None);
     }

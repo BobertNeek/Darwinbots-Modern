@@ -7,9 +7,18 @@ public enum FounderStyle { Grazer, Roamer, SunCell }
 /// <summary>A small set of executable starter behaviors, not a separate simulation.</summary>
 public static class BotWorkshop
 {
+    public const int DefaultOffspringSharePercent = 35;
+    public const int MinimumOffspringSharePercent = 10;
+    public const int MaximumOffspringSharePercent = 90;
+    public const int OffspringShareStep = 5;
+
     public static int SplitThreshold(FounderStyle style) => style == FounderStyle.SunCell ? 6_000 : 12_000;
 
-    public static SpeciesImport Build(string name, FounderStyle style, int thrust, int startingEnergy, int splitThreshold)
+    public static SpeciesImport Build(string name, FounderStyle style, int thrust, int startingEnergy, int splitThreshold) =>
+        Build(name, style, thrust, startingEnergy, splitThreshold, DefaultOffspringSharePercent);
+
+    public static SpeciesImport Build(string name, FounderStyle style, int thrust, int startingEnergy,
+        int splitThreshold, int offspringSharePercent)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.Length > 36 || name.Any(char.IsControl))
@@ -20,6 +29,10 @@ public static class BotWorkshop
         ArgumentOutOfRangeException.ThrowIfGreaterThan(startingEnergy, 12_000);
         ArgumentOutOfRangeException.ThrowIfLessThan(splitThreshold, 4_000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(splitThreshold, 24_000);
+        ArgumentOutOfRangeException.ThrowIfLessThan(offspringSharePercent, MinimumOffspringSharePercent);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offspringSharePercent, MaximumOffspringSharePercent);
+        if (offspringSharePercent % OffspringShareStep != 0)
+            throw new ArgumentOutOfRangeException(nameof(offspringSharePercent), "Use an offspring share in steps of 5 percent.");
 
         var move = thrust.ToString(CultureInfo.InvariantCulture);
         var behavior = style switch
@@ -81,18 +94,7 @@ public static class BotWorkshop
             _ => throw new ArgumentOutOfRangeException(nameof(style)),
         };
 
-        var split = splitThreshold.ToString(CultureInfo.InvariantCulture);
-        var dna = $"""
-            {behavior}
-
-            ' Share stored energy and body with an offspring.
-            cond
-              *.nrg {split} >
-            start
-              35 .repro store
-            stop
-            end
-            """;
+        var dna = ComposeClassicRpn(behavior, new DivideWhenFullGene(splitThreshold, offspringSharePercent));
         var plant = style == FounderStyle.SunCell;
         var color = style switch
         {
@@ -104,5 +106,79 @@ public static class BotWorkshop
         {
             MutationProfile = MutationProfileUpdate.Default,
         };
+    }
+
+    /// <summary>Use the ordinary native compiler without spawning or touching an open world.</summary>
+    public static void ValidateGeneratedDna(SpeciesImport draft)
+    {
+        using var validator = new NativeEngineClient(backend: "Cpu", capacity: 4, seed: 1, vegetablePopulationCap: 4);
+        var report = validator.ImportSpecies(draft with { InitialCount = 0 });
+        if (report.CompatibilityWarnings.Count > 0)
+            throw new InvalidDataException(string.Join("; ", report.CompatibilityWarnings));
+        var cut = validator.Snapshot();
+        if (!cut.NativeCycle.HasValue || cut.Population != 0)
+            throw new InvalidOperationException("The isolated classic DNA check was not available.");
+    }
+
+    internal static string ComposeClassicRpn(string survivalProgram, params IWorkshopGene[] genes)
+    {
+        // Template source is trusted, but cards must each own their output and
+        // leave the single program terminator to the composer.
+        var slots = new HashSet<WorkshopGeneSlot>();
+        var blocks = new List<string>(genes.Length);
+        CheckBlock(survivalProgram);
+        foreach (var gene in genes)
+        {
+            if (!slots.Add(gene.Slot))
+                throw new InvalidOperationException($"Two Workshop cards write {gene.Slot}.");
+            var block = gene.RenderClassicRpn();
+            CheckBlock(block);
+            blocks.Add(block);
+        }
+        return $"""
+            {survivalProgram}
+
+            {string.Join("\n\n", blocks)}
+            end
+            """;
+
+        static void CheckBlock(string block)
+        {
+            foreach (var line in block.Split('\n'))
+            {
+                var comment = line.IndexOf('\'');
+                var code = comment < 0 ? line : line[..comment];
+                if (code.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                    .Contains("end", StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Only the Workshop composer may end the DNA program.");
+            }
+        }
+    }
+}
+
+internal enum WorkshopGeneSlot { Reproduction }
+
+internal interface IWorkshopGene
+{
+    WorkshopGeneSlot Slot { get; }
+    string RenderClassicRpn();
+}
+
+internal sealed record DivideWhenFullGene(int EnergyThreshold, int OffspringSharePercent) : IWorkshopGene
+{
+    public WorkshopGeneSlot Slot => WorkshopGeneSlot.Reproduction;
+
+    public string RenderClassicRpn()
+    {
+        var threshold = EnergyThreshold.ToString(CultureInfo.InvariantCulture);
+        var share = OffspringSharePercent.ToString(CultureInfo.InvariantCulture);
+        return $"""
+            ' Share stored energy and body with an offspring.
+            cond
+              *.nrg {threshold} >
+            start
+              {share} .repro store
+            stop
+            """;
     }
 }

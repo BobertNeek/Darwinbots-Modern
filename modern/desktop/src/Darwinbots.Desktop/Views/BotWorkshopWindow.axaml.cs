@@ -70,15 +70,17 @@ public sealed partial class BotWorkshopWindow : Window
     {
         ThrustReadout.Text = $"Swimming effort: {ThrustSlider.Value:N0}";
         EnergyReadout.Text = $"Energy at release: {EnergySlider.Value:N0}";
-        SplitReadout.Text = $"Energy before splitting: {SplitSlider.Value:N0}";
+        SplitReadout.Text = $"Try dividing above {SplitSlider.Value:N0} energy";
         SplitHint.Text = EnergySlider.Value > SplitSlider.Value
-            ? "Starts above the split threshold, so it may reproduce almost immediately."
-            : "A split gives part of the parent’s energy to its offspring.";
+            ? "It starts above this amount, so it can try to divide right away if there’s room."
+            : "It can try to divide when its energy goes above this amount.";
+        OffspringShareReadout.Text = $"Give to offspring: {OffspringShareSlider.Value:N0}%";
         DnaPreview.Text = ReadRecipe("Preview").Build().Dna;
     }
 
     private WorkshopFounderRecipe ReadRecipe(string name) =>
-        new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value);
+        new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value,
+            (int)OffspringShareSlider.Value);
 
     private void UseStartingRecipeClicked(object? sender, RoutedEventArgs e)
     {
@@ -94,6 +96,7 @@ public sealed partial class BotWorkshopWindow : Window
         ThrustSlider.Value = recipe.Thrust;
         EnergySlider.Value = recipe.StartingEnergy;
         SplitSlider.Value = recipe.SplitThreshold;
+        OffspringShareSlider.Value = recipe.OffspringSharePercent;
         FounderName.Text = name;
         UpdatePreview();
         FounderName.Focus();
@@ -109,8 +112,18 @@ public sealed partial class BotWorkshopWindow : Window
         {
             ReleaseButton.IsEnabled = CancelButton.IsEnabled = DraftActions.IsEnabled = false;
             ErrorText.Text = string.Empty;
+            ToolTip.SetTip(ErrorText, null);
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
-            ResultMessage = await _release(recipe.Build(), recipe);
+            var draft = recipe.Build();
+            try { BotWorkshop.ValidateGeneratedDna(draft); }
+            catch (Exception error)
+            {
+                ErrorText.Text = "Couldn’t validate the DNA. The draft hasn’t been added.";
+                ToolTip.SetTip(ErrorText, error.Message);
+                return;
+            }
+
+            ResultMessage = await _release(draft, recipe);
             Close(true);
         }
         catch (ArgumentException)

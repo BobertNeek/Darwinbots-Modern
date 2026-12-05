@@ -6,9 +6,10 @@ using Darwinbots.Desktop.Core;
 
 namespace Darwinbots.Desktop.Services;
 
-internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold)
+internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold,
+    int OffspringSharePercent = BotWorkshop.DefaultOffspringSharePercent)
 {
-    public SpeciesImport Build() => BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold);
+    public SpeciesImport Build() => BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold, OffspringSharePercent);
 }
 
 internal sealed record WorkshopDraftList(IReadOnlyList<WorkshopFounderRecipe> Recipes, int Unreadable);
@@ -17,7 +18,8 @@ internal sealed record WorkshopDraftList(IReadOnlyList<WorkshopFounderRecipe> Re
 internal sealed class WorkshopDraftLibrary(string directory)
 {
     private const string Kind = "darwinbots.workshop-draft";
-    private const int Version = 1;
+    private const int LegacyVersion = 1;
+    private const int OffspringShareVersion = 2;
     private const int MaxBytes = 1024;
     private const string Suffix = ".workshop-draft.json";
     private static readonly JsonSerializerOptions Json = new()
@@ -33,8 +35,12 @@ internal sealed class WorkshopDraftLibrary(string directory)
         var validated = Check(recipe);
         var key = Key(validated.Name);
         var path = Path.Combine(directory, key + Suffix);
-        var draft = new DraftFile(Kind, Version, validated.Name, StyleName(validated.Style),
-            validated.Thrust, validated.StartingEnergy, validated.SplitThreshold, ProgramFingerprint(validated));
+        // Keep version 1 and its bytes for the historical 35% program.
+        var customShare = validated.OffspringSharePercent != BotWorkshop.DefaultOffspringSharePercent;
+        var draft = new DraftFile(Kind, customShare ? OffspringShareVersion : LegacyVersion,
+            validated.Name, StyleName(validated.Style), validated.Thrust, validated.StartingEnergy,
+            validated.SplitThreshold, ProgramFingerprint(validated),
+            customShare ? JsonSerializer.SerializeToElement(validated.OffspringSharePercent) : default);
         var contents = JsonSerializer.SerializeToUtf8Bytes(draft, Json);
         if (contents.Length > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
@@ -100,8 +106,16 @@ internal sealed class WorkshopDraftLibrary(string directory)
         if (read > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
         var draft = JsonSerializer.Deserialize<DraftFile>(bytes.AsSpan(0, read), Json)
             ?? throw new InvalidDataException("Missing Workshop draft.");
-        if (draft.Kind != Kind || draft.Version != Version)
-            throw new InvalidDataException("Unsupported Workshop draft version.");
+        if (draft.Kind != Kind)
+            throw new InvalidDataException("Unsupported Workshop draft format.");
+        var share = draft.Version switch
+        {
+            LegacyVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Undefined =>
+                BotWorkshop.DefaultOffspringSharePercent,
+            OffspringShareVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
+                && draft.OffspringSharePercent.TryGetInt32(out var value) && value != BotWorkshop.DefaultOffspringSharePercent => value,
+            _ => throw new InvalidDataException("Unsupported Workshop draft version or offspring share."),
+        };
         var style = draft.Style switch
         {
             "grazer" => FounderStyle.Grazer,
@@ -109,7 +123,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
             "sun-cell" => FounderStyle.SunCell,
             _ => throw new InvalidDataException("Unsupported Workshop behavior."),
         };
-        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold));
+        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold, share));
         if (Path.GetFileName(path) != Key(recipe.Name) + Suffix
             || draft.ProgramSha256 != ProgramFingerprint(recipe))
             throw new InvalidDataException("The Workshop draft no longer matches its saved program.");
@@ -149,5 +163,6 @@ internal sealed class WorkshopDraftLibrary(string directory)
     }
 
     private sealed record DraftFile(string Kind, int Version, string Name, string Style, int Thrust,
-        int StartingEnergy, int SplitThreshold, string ProgramSha256);
+        int StartingEnergy, int SplitThreshold, string ProgramSha256,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement OffspringSharePercent = default);
 }
