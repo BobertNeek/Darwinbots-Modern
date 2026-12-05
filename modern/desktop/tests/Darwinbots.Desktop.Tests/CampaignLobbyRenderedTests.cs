@@ -44,19 +44,17 @@ public sealed class CampaignLobbyRenderedTests
                 lobby.UpdateLayout();
                 var list = Named<ListBox>(lobby, "MissionList");
                 Assert.Equal(3, list.ItemCount);
+                var startMission = Named<Button>(lobby, "StartMission");
                 Assert.Equal("The Nursery", Named<TextBlock>(lobby, "MissionTitle").Text);
+                Assert.True(startMission.IsEnabled);
                 Assert.Same(list.SelectedItem, lobby.FocusManager!.GetFocusedElement());
 
                 RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Cannibal Problem", Named<TextBlock>(lobby, "MissionTitle").Text);
+                Assert.True(startMission.IsEnabled);
                 RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Armored Leviathan", Named<TextBlock>(lobby, "MissionTitle").Text);
-                var installedManifest = Path.Combine(AppContext.BaseDirectory, "Campaign", "m1", "leviathan", "mission.json");
-                if (!File.Exists(installedManifest))
-                {
-                    Assert.False(Named<Button>(lobby, "StartMission").IsEnabled);
-                    Assert.Equal("Awaiting scenario qualification.", Named<TextBlock>(lobby, "MissionStatus").Text);
-                }
+                Assert.True(startMission.IsEnabled);
 
                 if (Environment.GetEnvironmentVariable("DARWINBOTS_GUI_AUDIT_DIR") is { Length: > 0 } directory)
                 {

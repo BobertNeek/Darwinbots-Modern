@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "leviathan",
+  "qualification": "qualified",
+  "checkpoint": "pond.db3s",
+  "sha256": "bd430b0397967b654e7e7f8c6882ffdd8b4697fd094ba64ffacfa97f31975d50",
+  "objective": "Drain the armored cell and keep your own bot alive. You have 60 cycles.",
+  "restrictions": "Start with one Workshop design. The armor and poison both work normally."
+}

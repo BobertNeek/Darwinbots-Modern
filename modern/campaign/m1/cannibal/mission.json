@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "cannibal",
+  "qualification": "qualified",
+  "checkpoint": "pond.db3s",
+  "sha256": "b74302ffdd7581e2f1b548f1685ab0a864d37bc1638f2f8b824dd2f29e8f856d",
+  "objective": "Spot your offspring and keep it safe. Then land a hit and get energy back from a stranger while a rival tries to feed.",
+  "restrictions": "Use the same Workshop design in both trials. Each trial gives you up to 20 cycles."
+}

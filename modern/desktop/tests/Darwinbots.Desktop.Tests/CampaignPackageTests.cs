@@ -1,7 +1,10 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.ViewModels;
 using Darwinbots.Desktop.Views;
@@ -11,29 +14,49 @@ namespace Darwinbots.Desktop.Tests;
 
 public sealed class CampaignPackageTests
 {
-    [Fact]
-    public async Task PackagedNurseryAcceptsAStarterAndStopsAtTheCycleBudget()
+    [Theory]
+    [InlineData("nursery", 0UL, 240UL, "did_not_swim_into_moving_light")]
+    [InlineData("cannibal", 7UL, 27UL, "no_stranger_hit")]
+    [InlineData("leviathan", 6UL, 66UL, "deadline")]
+    public async Task PackagedMissionAcceptsAnIdleStarterAndEnforcesItsBudget(
+        string id, ulong startingTick, ulong deadline, string lossReason)
     {
-        var package = Path.Combine(AppContext.BaseDirectory, "Campaign", "m1", "nursery");
+        var package = Path.Combine(AppContext.BaseDirectory, "Campaign", "m1", id);
         using var manifest = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(package, "mission.json")));
         var mission = manifest.RootElement;
+        Assert.Equal(id, mission.GetProperty("id").GetString());
         Assert.Equal("qualified", mission.GetProperty("qualification").GetString());
-        Assert.Equal("nursery.db3s", mission.GetProperty("checkpoint").GetString());
-        var checkpoint = await File.ReadAllBytesAsync(Path.Combine(package, "nursery.db3s"));
+        var name = id == "nursery" ? "nursery.db3s" : "pond.db3s";
+        Assert.Equal(name, mission.GetProperty("checkpoint").GetString());
+        var checkpoint = await File.ReadAllBytesAsync(Path.Combine(package, name));
         await using var session = new SimulationSession(new NativeEngineClient(new WorldSetupOptions { Backend = "Cpu" }));
 
-        await session.LoadNurseryAttemptAsync(checkpoint, mission.GetProperty("sha256").GetString()!, "start stop end");
+        await session.LoadCampaignAttemptAsync(id, checkpoint, mission.GetProperty("sha256").GetString()!, "start stop end");
         var started = session.LatestSnapshot;
-        Assert.Equal(0UL, started.Tick);
-        Assert.Equal("running", started.CampaignProgress?.Status);
-        Assert.Equal(4400, Assert.Single(started.Organisms).Energy);
+        Assert.Equal(startingTick, started.Tick);
+        var progress = Assert.IsType<CampaignProgress>(started.CampaignProgress);
+        Assert.Equal(id, progress.Scenario);
+        Assert.Equal("running", progress.Status);
+        if (id == "nursery") Assert.Equal(4400, Assert.Single(started.Organisms).Energy);
 
         await session.StepAsync(300);
+        if (id == "cannibal")
+        {
+            var intermission = session.LatestSnapshot;
+            Assert.Equal(deadline, intermission.Tick);
+            Assert.True(intermission.CampaignProgress?.IsBetweenTrials);
+            Assert.True(intermission.CampaignProgress?.ProtectedOffspring);
+            await session.ContinueCampaignAttemptAsync();
+            Assert.Equal(startingTick, session.LatestSnapshot.Tick);
+            Assert.Equal("stranger", session.LatestSnapshot.CampaignProgress?.Cannibal?.Arm);
+            await session.StepAsync(300);
+        }
+
         var finished = session.LatestSnapshot;
-        Assert.Equal(240UL, finished.Tick);
-        var progress = Assert.IsType<CampaignProgress>(finished.CampaignProgress);
-        Assert.Equal("lost", progress.Status);
-        Assert.Equal("did_not_swim_into_moving_light", progress.Reason);
+        Assert.Equal(deadline, finished.Tick);
+        var outcome = Assert.IsType<CampaignProgress>(finished.CampaignProgress);
+        Assert.Equal("lost", outcome.Status);
+        Assert.Equal(lossReason, outcome.Reason);
     }
 
     [Fact]
@@ -91,14 +114,22 @@ public sealed class CampaignPackageTests
 
                     var openCampaign = typeof(MainWindow)
                         .GetMethod("OpenCampaignAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                    Task StartMission()
+                    async Task StartMission()
                     {
                         var opening = Assert.IsAssignableFrom<Task>(openCampaign.Invoke(window, [directory.FullName, null]));
                         var lobby = Assert.Single(window.OwnedWindows.OfType<CampaignLobbyWindow>());
                         var start = Assert.IsType<Button>(lobby.FindControl<Button>("StartMission"));
                         Assert.True(start.IsEnabled);
+                        await Until(() =>
+                        {
+                            lobby.UpdateLayout();
+                            var center = new Point(start.Bounds.Width / 2, start.Bounds.Height / 2);
+                            return start.TranslatePoint(center, lobby) is { } location
+                                && lobby.InputHitTest(location) is Visual hit
+                                && (ReferenceEquals(hit, start) || start.IsVisualAncestorOf(hit));
+                        });
                         RenderedSliderInput.Click(lobby, start);
-                        return opening.WaitAsync(TimeSpan.FromSeconds(10));
+                        await opening.WaitAsync(TimeSpan.FromSeconds(10));
                     }
 
                     var starting = StartMission();
