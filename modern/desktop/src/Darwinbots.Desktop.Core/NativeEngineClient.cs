@@ -1741,19 +1741,25 @@ public sealed partial class NativeEngineClient : IEngineClient
 
     public void Load(byte[] save) => LoadWithNativeSeed(save, 0);
 
-    internal void LoadNurseryAttempt(byte[] checkpoint, string sha256, string dna)
+    internal void LoadCampaignAttempt(string scenario, byte[] checkpoint, string sha256, string dna)
     {
         var command = new
         {
-            type = "load_nursery_attempt",
+            type = "load_campaign_attempt",
+            scenario,
             checkpoint = Array.ConvertAll(checkpoint, value => (int)value),
             sha256,
             dna,
         };
-        ExecuteBatch(new { version = 1, commands = new[] { command } }, "start the Nursery");
-        var loaded = Snapshot();
-        CacheWorldDimensions(loaded);
-        UpdateRestartClockPolicy(loaded.LocalMode);
+        ExecuteBatch(new { version = 1, commands = new[] { command } }, "start campaign mission");
+        RefreshLoadedWorld();
+    }
+
+    internal void ContinueCampaignAttempt()
+    {
+        ExecuteBatch(new { version = 1, commands = new[] { new { type = "continue_campaign_attempt" } } },
+            "start the feeding trial");
+        RefreshLoadedWorld();
     }
 
     public void LoadWithNativeSeed(byte[] save, int seed) => Load(save, seed, recovering: false);
@@ -1773,6 +1779,11 @@ public sealed partial class NativeEngineClient : IEngineClient
             ? NativeMethods.EngineLoad(_engine, save, (nuint)save.Length)
             : NativeMethods.EngineLoadWithNativeSeed(_engine, save, (nuint)save.Length, seed);
         ThrowIfFailed(status, "load simulation", classifyRejectedRecovery: recovering);
+        RefreshLoadedWorld();
+    }
+
+    private void RefreshLoadedWorld()
+    {
         var loaded = Snapshot();
         CacheWorldDimensions(loaded);
         UpdateRestartClockPolicy(loaded.LocalMode);

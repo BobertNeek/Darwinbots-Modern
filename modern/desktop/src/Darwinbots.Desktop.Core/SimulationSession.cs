@@ -1081,11 +1081,21 @@ public sealed class SimulationSession : IAsyncDisposable
         LoadCoreAsync(save, resolveSource, cancellationToken, nativeSeed, recovering: false);
 
     public Task LoadNurseryAttemptAsync(byte[] checkpoint, string sha256, string dna,
-        CancellationToken cancellationToken = default) => Enqueue(engine =>
+        CancellationToken cancellationToken = default) =>
+        LoadCampaignAttemptAsync("nursery", checkpoint, sha256, dna, cancellationToken);
+
+    public Task LoadCampaignAttemptAsync(string scenario, byte[] checkpoint, string sha256, string dna,
+        CancellationToken cancellationToken = default) =>
+        LoadCampaignWorldAsync(native => native.LoadCampaignAttempt(scenario, checkpoint, sha256, dna), cancellationToken);
+
+    public Task ContinueCampaignAttemptAsync(CancellationToken cancellationToken = default) =>
+        LoadCampaignWorldAsync(native => native.ContinueCampaignAttempt(), cancellationToken);
+
+    private Task LoadCampaignWorldAsync(Action<NativeEngineClient> load, CancellationToken cancellationToken) => Enqueue(engine =>
     {
         if (engine is not NativeEngineClient native)
-            throw new InvalidOperationException("The Nursery requires the native CPU engine.");
-        native.LoadNurseryAttempt(checkpoint, sha256, dna);
+            throw new InvalidOperationException("Campaign missions require the native CPU engine.");
+        load(native);
         ResetLoadedWorld();
     }, cancellationToken);
 

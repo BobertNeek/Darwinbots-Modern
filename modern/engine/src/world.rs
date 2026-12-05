@@ -62,8 +62,9 @@ mod native_io;
 #[path = "world/native_reproduction.rs"]
 mod native_reproduction;
 
-#[path = "world/live_nursery.rs"]
-mod live_nursery;
+#[path = "world/live_campaign.rs"]
+mod live_campaign;
+pub(crate) use live_campaign::CampaignScenario;
 
 #[path = "world/dna_ancestry.rs"]
 mod dna_ancestry;
@@ -2604,7 +2605,7 @@ pub struct Engine {
     #[serde(skip, default)]
     snapshot_publication_count: u64,
     #[serde(skip)]
-    live_nursery: Option<live_nursery::LiveNurseryAttempt>,
+    live_campaign: Option<live_campaign::LiveCampaignAttempt>,
 }
 
 struct CycleCheckpoint {
@@ -2848,7 +2849,7 @@ impl Engine {
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
             snapshot_publication_count: 0,
-            live_nursery: None,
+            live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
             native_console_gene_capture: None,
             native_buckets: native_collisions::NativeBuckets::default(),
@@ -3082,7 +3083,7 @@ impl Engine {
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
             snapshot_publication_count: 0,
-            live_nursery: None,
+            live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
             native_console_gene_capture: None,
             native_buckets: native_collisions::NativeBuckets::default(),
@@ -6217,7 +6218,7 @@ impl Engine {
         native_redraw: NativeRedrawCadence,
     ) -> Result<(), EngineError> {
         for index in 0..count {
-            if self.nursery_finished() {
+            if self.campaign_paused() {
                 break;
             }
             let previous_tick = self.tick;
@@ -6246,10 +6247,9 @@ impl Engine {
         cancelled_repopulation_lineages: Option<&[u64]>,
         native_redraw: NativeRedrawCadence,
     ) -> Result<Option<crate::CycleTrace>, EngineError> {
-        if self.nursery_finished() {
+        if self.campaign_paused() {
             return Ok(trace_enabled.then(|| CycleRecorder::enabled(self.tick).finish()).flatten());
         }
-        let nursery_observing = self.live_nursery.is_some();
         // A headless or batched caller may continue without the desktop's
         // explicit post-recording restart command.
         self.finish_pending_ordinary_restart(publish)?;
@@ -6267,6 +6267,14 @@ impl Engine {
             trace.phase(CyclePhase::Pause);
             return Ok(trace.finish());
         }
+        let campaign_before = match self.capture_campaign_before_tick() {
+            Ok(before) => before,
+            Err(reason) => {
+                self.invalidate_campaign(&reason);
+                return Ok(trace_enabled.then(|| CycleRecorder::enabled(self.tick).finish()).flatten());
+            }
+        };
+        let campaign_observing = campaign_before.is_some();
         let checkpoint = ((matches!(self.physics, RuntimePhysics::Gpu(_))
             && !self.config.allow_cpu_fallback)
             || self.has_file_transfers())
@@ -6277,8 +6285,8 @@ impl Engine {
         self.update_dynamic_cost_state();
         match self
             .tick_internal(
-                publish || nursery_observing,
-                trace_enabled || nursery_observing,
+                publish || campaign_observing,
+                trace_enabled || campaign_observing,
                 &mut transfers,
                 next_native_cycle,
                 cancelled_repopulation_lineages,
@@ -6290,8 +6298,8 @@ impl Engine {
                 Ok(trace)
             }) {
             Ok(trace) => {
-                if nursery_observing && let Some(sample) = &trace {
-                    self.observe_nursery_commit(sample);
+                if let Some(before) = campaign_before {
+                    self.observe_campaign_commit(before, trace.as_ref());
                 }
                 Ok(if trace_enabled { trace } else { None })
             }
@@ -6812,7 +6820,7 @@ impl Engine {
             pending_gpu_render_instances: self.pending_gpu_render_instances.clone(),
             pending_gpu_collision_pairs: self.pending_gpu_collision_pairs.clone(),
             snapshot_publication_count: self.snapshot_publication_count,
-            live_nursery: self.live_nursery.clone(),
+            live_campaign: self.live_campaign.clone(),
         }))
     }
 

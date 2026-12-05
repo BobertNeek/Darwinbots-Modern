@@ -1,5 +1,7 @@
 mod backend;
 mod biology;
+pub mod campaign_cannibal;
+pub mod campaign_leviathan;
 mod config;
 mod corpse;
 mod dna;

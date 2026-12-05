@@ -3572,6 +3572,13 @@ public sealed partial class MainWindow : Window
     private void Run_Click(object? sender, RoutedEventArgs e)
     {
         if (_savingLastExit || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        var campaign = _session?.LatestSnapshot.CampaignProgress;
+        if (campaign?.IsBetweenTrials == true)
+        {
+            _ = ContinueCampaignAsync();
+            return;
+        }
+        if (campaign?.IsFinished == true) return;
         _recordNativeConsolePlay = false;
         _runTimer.Start();
         _viewModel.Status = "RUNNING";
