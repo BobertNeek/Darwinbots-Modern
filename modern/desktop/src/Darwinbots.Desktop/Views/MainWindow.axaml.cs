@@ -1079,7 +1079,11 @@ public sealed partial class MainWindow : Window
         // An older modal completion can arrive after a newer RGB command. Its
         // status belongs to the closed dialog, not the player's current action.
         if (tracksRgb && revision != _rgbCommandVersion) return;
-        _viewModel.Status = result.Status;
+        // Latest recovery already published its diagnostic status and compact
+        // message together. Republishing the same status would erase that message.
+        if (command != LegacyCommandId.RecordingRecoverLatestAutosave || !result.Succeeded
+            || _viewModel.Status != result.Status)
+            _viewModel.Status = result.Status;
         RefreshLegacyMenuStates();
     }
 
@@ -2963,13 +2967,20 @@ public sealed partial class MainWindow : Window
             var recovery = await LoadRecoverableAutosaveAsync(path, cancellationToken, repairLiveRecipe: true);
             if (recovery.VerifiedPath is null) _diagnostics.ClearRecoveryArtifact();
             _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovery.VerifiedPath);
-            _viewModel.Status = recovery.VerifiedPath is not null
+            var status = recovery.VerifiedPath is not null
                 ? $"RECOVERED · {Path.GetFileName(recovery.VerifiedPath)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
+            string? playSummary = null;
             if (intent == AutosaveRecoveryIntent.Latest && recovery.UsedFallback)
-                _viewModel.Status += " · LATEST AUTOSAVE COULD NOT OPEN";
-            if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
+            {
+                status += " · LATEST AUTOSAVE COULD NOT OPEN";
+                playSummary = recovery.VerifiedPath is null
+                    ? "Latest failed to open. Pond recovered."
+                    : "Latest failed to open. Opened another save.";
+            }
+            if (_lastStartRecipeUnavailable) status += " · LAST START SETTINGS COULD NOT BE UPDATED";
+            _viewModel.PublishStatus(status, playSummary);
             ClearRecoveryPanel();
-            return LegacyCommandResult.Success(_viewModel.Status);
+            return LegacyCommandResult.Success(status);
         }
         catch (OperationCanceledException)
         {
