@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Core.LegacyMenus;
+using Darwinbots.Desktop.ViewModels;
 
 namespace Darwinbots.Desktop.Views;
 
@@ -43,6 +44,33 @@ public sealed partial class MainWindow
         RunButton.Content = play ? "Play" : "RUN";
         PauseButton.Content = play ? "Pause" : "PAUSE";
         UpdateCompactPlaybackAvailability(play);
+        RefreshEvolutionNextAction();
+    }
+
+    private void BindEvolutionNextAction()
+    {
+        if (!_setup.PreferPondView) return;
+        _viewModel.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(MainWindowViewModel.Status) or nameof(MainWindowViewModel.SelectedId)
+                or nameof(MainWindowViewModel.EvolutionCell))
+                RefreshEvolutionNextAction();
+        };
+    }
+
+    private void RefreshEvolutionNextAction()
+    {
+        // This is a paused next action, not a challenge or a score. Only our
+        // existing same-pond Workshop identity can make it about this founder.
+        var show = _controlsReady && _setup.PreferPondView && LabDetailsToggle.IsChecked != true
+            && !_runTimer.IsEnabled && !_tickInFlight && _viewModel.Status != PausingStatus
+            && !_loadingSimulation && !_safeModeRecoveryWorld && !RecoveryPanel.IsVisible
+            && _session?.LatestSnapshot is { NativeCycle: not null } snapshot
+            && _workshopRecipeWorld == WorkshopWorldCut.From(_worldLoadGeneration, snapshot)
+            && _viewModel.SelectedOrganism is { Offspring: 0 } actor
+            && WorkshopFounderIdentity.From(actor) is { } founder
+            && _workshopRecipes.ContainsKey(founder);
+        EvolutionNextAction.IsVisible = show;
     }
 
     private void FindOffspring_Click(object? sender, RoutedEventArgs e)
