@@ -10,6 +10,8 @@ internal readonly record struct RetinalInspectionSample(ulong Tick, int NativeCy
 {
     public VisionSnapshot? Vision => Actor.HasNativeRetinalSample && Actor.Vision is { FocusEye: < 9, Eyes.Length: 9 }
         ? Actor.Vision : null;
+    public VisionSnapshot? VisibleVision =>
+        Actor.NativeCanSee != false && Actor.NativeCanExecuteDna != false ? Vision : null;
 
     // A normal native tick increments before DNA. Retained flags from a
     // skipped tick, a newly released cell, or an older save are not current.

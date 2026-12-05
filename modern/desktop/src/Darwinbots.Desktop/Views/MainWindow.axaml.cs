@@ -4608,6 +4608,7 @@ public sealed partial class MainWindow : Window
             _shapeDimensions = ShapeCreationDimensions.Default;
             _shapesWindow?.SetDimensions(_shapeDimensions);
             _worldLoadGeneration++;
+            _toolWindows.Close(RetinalInspectorKey);
             _nativeConsoleObservers.Clear();
             _recordNativeConsolePlay = false;
             _nativeRobotInfoWindow?.InvalidateShortDescription();

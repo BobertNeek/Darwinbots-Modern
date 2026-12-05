@@ -69,6 +69,8 @@ public sealed class WorldViewport : Control
     private WorldFeatureSelection? _selectedFeature;
     private NativeTeleporterDrag? _nativeTeleporterDrag;
     private OrganismKey? _followKey;
+    private bool _retinalInspectionActive;
+    private bool _trackRetinalSelection;
     private OrganismKey? _dragKey;
     private float[]? _dragPosition;
     private Point? _dragOrigin;
@@ -160,6 +162,15 @@ public sealed class WorldViewport : Control
         && actor is { Exists: true, IsHidden: false, IsCorpse: false }
             ? new(_snapshot.Tick, cycle, actor) : null;
 
+    internal void SetRetinalInspection(bool active, bool trackSelection)
+    {
+        _retinalInspectionActive = active;
+        _trackRetinalSelection = active && trackSelection;
+        if (_trackRetinalSelection && ReadRetinalInspection() is { } inspection)
+            CenterOn(inspection.Actor);
+        InvalidateVisual();
+    }
+
     public bool HasBackgroundImage => _backgroundImage is not null;
     public WorldOverlayProjection OverlayProjection => WorldOverlayProjection.Create(
         _selectedKey is { } selected && _organismsByKey.TryGetValue(selected, out var organism)
@@ -179,7 +190,8 @@ public sealed class WorldViewport : Control
     public double InputHitRadius => 14.0 / RenderScale;
     public double Zoom => _zoom;
     public Vector Pan => _pan;
-    public bool IsFollowing => _followKey is not null;
+    public bool IsFollowing => _trackRetinalSelection
+        ? ReadRetinalInspection() is not null : _followKey is not null;
     public bool ZoomLocked
     {
         get => _zoomLocked;
@@ -228,6 +240,8 @@ public sealed class WorldViewport : Control
     internal void SetRobotFocus(OrganismKey? key)
     {
         _selectedKey = key is { } value && Contains(_snapshot, value) ? key : null;
+        if (_trackRetinalSelection && ReadRetinalInspection() is { } inspection)
+            CenterOn(inspection.Actor);
         InvalidateVisual();
     }
 
@@ -275,17 +289,14 @@ public sealed class WorldViewport : Control
         if (_selectedKey is { } selected && !Contains(snapshot, selected))
             _selectedKey = null;
         _selectedKeys.RemoveWhere(key => !Contains(snapshot, key));
-        if (_followKey is { } followed && snapshot.Organisms.FirstOrDefault(value => KeyOf(value) == followed) is { } organism)
-        {
-            var scaleX = ScaleX;
-            var scaleY = ScaleY;
-            _pan = new Vector(Bounds.Width / 2 - organism.Position[0] * scaleX * _zoom,
-                Bounds.Height / 2 - organism.Position[1] * scaleY * _zoom);
-        }
-        else if (_followKey is not null)
-        {
+        if (_followKey is { } remembered && !_organismsByKey.ContainsKey(remembered))
             _followKey = null;
+        if (_trackRetinalSelection)
+        {
+            if (ReadRetinalInspection() is { } inspection) CenterOn(inspection.Actor);
         }
+        else if (_followKey is { } followed && _organismsByKey.TryGetValue(followed, out var organism))
+            CenterOn(organism);
         _pan = ClampPan(_pan);
         InvalidateVisual();
     }
@@ -304,14 +315,15 @@ public sealed class WorldViewport : Control
     {
         _followKey = key;
         if (key is { } followed && _snapshot.Organisms.FirstOrDefault(value => KeyOf(value) == followed) is { } organism)
-        {
-            var scaleX = ScaleX;
-            var scaleY = ScaleY;
-            _pan = new Vector(Bounds.Width / 2 - organism.Position[0] * scaleX * _zoom,
-                Bounds.Height / 2 - organism.Position[1] * scaleY * _zoom);
-            _pan = ClampPan(_pan);
-        }
+            CenterOn(organism);
         InvalidateVisual();
+    }
+
+    private void CenterOn(OrganismSnapshot organism)
+    {
+        _pan = ClampPan(new Vector(
+            Bounds.Width / 2 - organism.Position[0] * ScaleX * _zoom,
+            Bounds.Height / 2 - organism.Position[1] * ScaleY * _zoom));
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -391,9 +403,10 @@ public sealed class WorldViewport : Control
         foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
         if (_focusRim is { } focus) DrawSelectionRim(context, focus);
         foreach (var contact in _frameContacts) contact.Draw(context);
+        if (_retinalInspectionActive || ShowSelectionDiagnostics)
+            DrawSelectedVision(context, scaleX, scaleY);
         if (ShowSelectionDiagnostics)
         {
-            DrawSelectedVision(context, scaleX, scaleY);
             DrawMovementVectors(context, scaleX, scaleY, overlay);
             DrawResourceGauges(context, scaleX, scaleY, overlay);
         }
@@ -576,6 +589,12 @@ public sealed class WorldViewport : Control
     private void DrawSelectedVision(DrawingContext context, double scaleX, double scaleY)
     {
         if (!ShowSelectedVision) return;
+        if (_retinalInspectionActive)
+        {
+            if (ReadRetinalInspection() is { } sample && sample.VisibleVision is { } vision)
+                DrawRetinalEyes(context, vision, ScreenPoint(sample.Actor.Position, scaleX, scaleY), scaleX * _zoom, scaleY * _zoom);
+            return;
+        }
         if (_selectedKey is not { } selected
             || _snapshot.Organisms.FirstOrDefault(organism => KeyOf(organism) == selected) is not { } organism)
         {
@@ -601,6 +620,46 @@ public sealed class WorldViewport : Control
                 Math.Max(18.0, Math.Min(Bounds.Width, Bounds.Height) * 0.46));
             DrawVisionSector(context, center, screenRange, sector);
         }
+    }
+
+    private static readonly ImmutableSolidColorBrush LiveEyeTint = new(0x334AB0CA);
+    private static readonly Pen IdleEyeEdge = new(new SolidColorBrush(Color.FromUInt32(0xff8ac4d2)), 1, DashStyle.Dash);
+    private static readonly ImmutablePen DetectedEyeEdge = new(0xff8ac4d2, 1.25);
+    private static readonly ImmutablePen FocusEyeEdge = new(0xffffd592, 2);
+    private static readonly Pen FocusEyeRay = new(new SolidColorBrush(Color.FromUInt32(0xffffd592)), 1.5, DashStyle.Dash);
+
+    private static void DrawRetinalEyes(DrawingContext context, VisionSnapshot vision, Point origin,
+        double scaleX, double scaleY)
+    {
+        for (var i = 0; i < vision.Eyes.Length; i++)
+            if (i != vision.FocusEye) DrawEye(vision.Eyes[i], false);
+
+        var focus = vision.Eyes[vision.FocusEye];
+        DrawEye(focus, true);
+        if (focus.Range > 0)
+            context.DrawLine(FocusEyeRay, origin, Project(focus.Range, focus.CenterRadians));
+
+        void DrawEye(EyeSnapshot eye, bool focused)
+        {
+            if (eye.Range <= 0 || eye.HalfWidthRadians <= 0) return;
+            var start = eye.CenterRadians - eye.HalfWidthRadians;
+            var sweep = 2.0 * eye.HalfWidthRadians;
+            var steps = Math.Max(3, (int)Math.Ceiling(sweep / (Math.PI / 16)));
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.BeginFigure(origin, true);
+                for (var step = 0; step <= steps; step++)
+                    path.LineTo(Project(eye.Range, start + sweep * step / steps));
+                path.EndFigure(true);
+            }
+            var detected = eye.Value > 0;
+            IPen edge = focused ? FocusEyeEdge : detected ? DetectedEyeEdge : IdleEyeEdge;
+            context.DrawGeometry(detected ? LiveEyeTint : null, edge, geometry);
+        }
+
+        Point Project(double range, double bearing) =>
+            new(origin.X + range * Math.Cos(bearing) * scaleX, origin.Y - range * Math.Sin(bearing) * scaleY);
     }
 
     private static void DrawVisionSector(

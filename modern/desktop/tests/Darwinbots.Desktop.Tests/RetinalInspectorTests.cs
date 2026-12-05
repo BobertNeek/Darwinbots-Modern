@@ -20,8 +20,10 @@ namespace Darwinbots.Desktop.Tests;
 
 public sealed class RetinalInspectorTests
 {
-    [Fact]
-    public async Task RightClickOpensNativeReadoutAndFollowsClicksWithoutTouchingTheClock()
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public async Task RightClickTracksNativeReadoutWithoutTouchingTheClock(double scale)
     {
         var setup = new WorldSetupOptions
         {
@@ -63,6 +65,7 @@ public sealed class RetinalInspectorTests
             try
             {
                 DesktopTestApplication.UseSession(main, session);
+                main.SetRenderScaling(scale);
                 main.Show();
                 main.UpdateLayout();
                 var world = Assert.IsType<WorldViewport>(main.FindControl<WorldViewport>("Viewport"));
@@ -76,7 +79,18 @@ public sealed class RetinalInspectorTests
                 inspect.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 menu.Close();
                 var pane = Assert.Single(main.OwnedWindows, window => window.Title == "Eyes and genes");
+                pane.SetRenderScaling(scale);
                 pane.UpdateLayout();
+                Assert.True(world.IsFollowing);
+                Assert.Equal(before.Zoom, world.Zoom);
+                Assert.NotEqual(before.Pan, world.Pan);
+                var firstPan = world.Pan;
+                var track = Named<CheckBox>("TrackRetinalCell");
+                Assert.True(track.Focus());
+                RenderedSliderInput.Press(pane, Key.Space, PhysicalKey.Space);
+                Assert.False(world.IsFollowing);
+                RenderedSliderInput.Press(pane, Key.Space, PhysicalKey.Space);
+                Assert.True(world.IsFollowing);
                 Assert.Contains($"Cell {firstKey.Slot}:{firstKey.Generation}", Text("RetinalSubject"));
                 Assert.True(Named<Control>("RetinalConeDiagram").IsVisible);
                 for (var i = 0; i < 9; i++)
@@ -87,13 +101,8 @@ public sealed class RetinalInspectorTests
                 Assert.True(Named<RadioButton>($"RetinalEye{first.Vision.FocusEye + 1}").IsChecked);
                 Assert.Equal("Gene 1 · Active", Text("RetinalGeneRow1"));
                 Assert.Equal("Gene 2 · Off", Text("RetinalGeneRow2"));
-                if (Environment.GetEnvironmentVariable("DB2_RETINAL_INSPECTOR_PNG") is { Length: > 0 } path)
-                {
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    using var frame = pane.CaptureRenderedFrame() ?? throw new InvalidOperationException("No inspector frame.");
-                    using var output = File.Create(path);
-                    frame.Save(output, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-                }
+                Capture(pane, "eyes");
+                Capture(main, "pond");
                 var eye = Named<RadioButton>("RetinalEye2");
                 eye.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Contains("width 38.6", Text("RetinalEyeReading")
@@ -102,12 +111,36 @@ public sealed class RetinalInspectorTests
                     .Replace(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, ".", StringComparison.Ordinal));
                 AssertActualConePaint(Named<Control>("RetinalConeDiagram"), first.Vision);
 
+                var tabs = Named<TabControl>("RetinalTabs");
+                tabs.SelectedIndex = 1;
+                pane.UpdateLayout();
+                Assert.Equal(first.Energy.ToString("N0"), Text("RetinalResourceEnergy"));
+                Assert.Equal(first.Body.ToString("N0"), Text("RetinalResourceBody"));
+                Assert.Equal(first.Poison.ToString("N0"), Text("RetinalResourcePoison"));
+                var justAbove = first with { Waste = 0, PermanentWaste = 402 };
+                world.SetSnapshot(actual with { Organisms = [justAbove, second] });
+                await Until(() => Text("RetinalResourceWaste") == "402");
+                Assert.False(Named<TextBlock>("RetinalWasteWarning").IsVisible);
+                world.SetSnapshot(actual with { Organisms = [justAbove with { PermanentWaste = 403 }, second] });
+                await Until(() => Named<TextBlock>("RetinalWasteWarning").IsVisible);
+                Assert.Contains("Alzheimer’s risk", Text("RetinalWasteWarning"));
+                Capture(pane, "resources");
+                world.SetSnapshot(actual);
+                tabs.SelectedIndex = 0;
+                pane.UpdateLayout();
+
                 ClickWorld(second, MouseButton.Left);
                 await Until(() => Text("RetinalSubject").Contains($"Cell {secondKey.Slot}:{secondKey.Generation}",
                     StringComparison.Ordinal));
                 Assert.Equal("Gene 1 · Active", Text("RetinalGeneRow1"));
                 Assert.Equal(string.Empty, Text("RetinalGeneRow2"));
-                Assert.Equal(before, (world.Zoom, world.Pan, world.IsFollowing));
+                Assert.Equal(before.Zoom, world.Zoom);
+                Assert.NotEqual(firstPan, world.Pan);
+                Assert.True(world.IsFollowing);
+                var secondPan = world.Pan;
+                var moved = second with { Position = [second.Position[0] + 400, second.Position[1]] };
+                world.SetSnapshot(actual with { Organisms = [first, moved] });
+                Assert.NotEqual(secondPan, world.Pan);
                 Assert.Equal(actual.Tick, session.LatestSnapshot.Tick);
                 Assert.Equal(frozen, await session.SaveAsync());
 
@@ -117,6 +150,7 @@ public sealed class RetinalInspectorTests
                 world.SetSnapshot(actual with { Organisms = [first, replacement] });
                 world.SelectKey(secondKey);
                 await Until(() => Text("RetinalSubject") == "Click a live cell in the pond to inspect it.");
+                Assert.False(world.IsFollowing);
                 Assert.False(Named<Control>("RetinalConeDiagram").IsVisible);
                 Assert.Equal(string.Empty, Text("RetinalGeneRow1"));
 
@@ -197,6 +231,8 @@ public sealed class RetinalInspectorTests
                 await Until(() => Text("RetinalEyeReading").Contains("readings may be retained", StringComparison.Ordinal));
                 Assert.True(Named<Control>("RetinalConeDiagram").IsVisible);
                 Assert.Equal("Gene 1 · Active", Text("RetinalGeneRow1"));
+                pane.Close();
+                Assert.False(world.IsFollowing);
 
                 OrganismSnapshot SelectNative(EngineSnapshot frame)
                 {
@@ -214,10 +250,23 @@ public sealed class RetinalInspectorTests
                     var sx = world.Bounds.Width / actual.WorldSize[0];
                     var sy = world.Bounds.Height / actual.WorldSize[1];
                     if (world.FixedRatio) sx = sy = Math.Min(sx, sy);
-                    var inView = new Point(bot.Position[0] * sx, bot.Position[1] * sy);
+                    var inView = new Point(bot.Position[0] * sx * world.Zoom + world.Pan.X,
+                        bot.Position[1] * sy * world.Zoom + world.Pan.Y);
                     var point = world.TranslatePoint(inView, main)!.Value;
                     main.MouseDown(point, button, RawInputModifiers.None);
                     main.MouseUp(point, button, RawInputModifiers.None);
+                }
+
+                void Capture(Window window, string suffix)
+                {
+                    if (Environment.GetEnvironmentVariable("DB2_RETINAL_INSPECTOR_PNG") is not { Length: > 0 } path)
+                        return;
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No inspector frame.");
+                    var stem = Path.GetFileNameWithoutExtension(path);
+                    var receipt = Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, $"{stem}-{suffix}-{scale:0.0}.png");
+                    using var output = File.Create(receipt);
+                    frame.Save(output, new PngBitmapEncoderOptions());
                 }
             }
             finally
