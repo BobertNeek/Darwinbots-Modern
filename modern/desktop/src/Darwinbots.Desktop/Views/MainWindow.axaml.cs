@@ -4225,7 +4225,8 @@ public sealed partial class MainWindow : Window
         var generation = _worldLoadGeneration;
         var result = await WithPausedSimulationFileDialogAsync(async session =>
         {
-            var workshop = new BotWorkshopWindow(async draft =>
+            var startingRecipe = FindSelectedWorkshopRecipe(session.LatestSnapshot, generation);
+            var workshop = new BotWorkshopWindow(async (draft, recipe) =>
             {
                 await _advanceGate.WaitAsync();
                 try
@@ -4239,10 +4240,13 @@ public sealed partial class MainWindow : Window
                         .Select(cell => new OrganismKey(cell.Slot, cell.Generation)).ToHashSet();
                     var report = await session.ImportSpeciesAsync(draft);
                     RegisterInsertionSpecies(draft);
-                    var founder = session.LatestSnapshot.Organisms.FirstOrDefault(cell =>
+                    var released = session.LatestSnapshot;
+                    var founder = released.Organisms.FirstOrDefault(cell =>
                         cell.Exists && !cell.IsCorpse && !existing.Contains(new(cell.Slot, cell.Generation)));
                     if (founder is not null)
                     {
+                        if (report.CompatibilityWarnings.Count == 0)
+                            RememberWorkshopRecipe(generation, released, founder, recipe);
                         var key = new OrganismKey(founder.Slot, founder.Generation);
                         await Dispatcher.Yield(DispatcherPriority.Background);
                         if (generation == _worldLoadGeneration && OwnsSimulationFileCommand(session))
@@ -4257,7 +4261,7 @@ public sealed partial class MainWindow : Window
                         : $"Released {draft.Name} · {string.Join(" · ", report.CompatibilityWarnings)}";
                 }
                 finally { _advanceGate.Release(); }
-            });
+            }, startingRecipe);
             return await workshop.ShowDialog<bool>(this)
                 ? LegacyCommandResult.Success(workshop.ResultMessage)
                 : LegacyCommandResult.Cancel();

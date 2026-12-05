@@ -9,6 +9,13 @@
     </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="18,4,18,8" Spacing="8">
+        <StackPanel x:Name="StartingRecipePanel" IsVisible="False" Spacing="4">
+          <TextBlock x:Name="StartingRecipeSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
+          <TextBlock Text="This makes a new draft. It won’t change the selected cell or copy its later DNA changes."
+                     TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+          <Button x:Name="UseStartingRecipeButton" Content="Use its starting recipe" Click="UseStartingRecipeClicked"
+                  AutomationProperties.Name="Use the selected founder’s starting recipe"/>
+        </StackPanel>
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
           <StackPanel Spacing="4">
             <TextBlock Text="Name" FontWeight="SemiBold"/>

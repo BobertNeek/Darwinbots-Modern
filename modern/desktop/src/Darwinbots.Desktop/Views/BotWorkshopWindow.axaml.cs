@@ -5,11 +5,17 @@ using Darwinbots.Desktop.Core;
 
 namespace Darwinbots.Desktop.Views;
 
+internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold)
+{
+    public SpeciesImport Build() => BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold);
+}
+
 public sealed partial class BotWorkshopWindow : Window
 {
     private bool _ready;
     private string _suggestedName = string.Empty;
-    private Func<SpeciesImport, Task<string>>? _release;
+    private readonly Func<SpeciesImport, WorkshopFounderRecipe, Task<string>>? _release;
+    private readonly WorkshopFounderRecipe? _startingRecipe;
 
     public BotWorkshopWindow()
     {
@@ -18,10 +24,22 @@ public sealed partial class BotWorkshopWindow : Window
         StyleSelector.SelectedIndex = 0;
     }
 
-    public BotWorkshopWindow(Func<SpeciesImport, Task<string>> release, string action = "Release into pond") : this()
+    public BotWorkshopWindow(Func<SpeciesImport, Task<string>> release, string action = "Release into pond")
+        : this((draft, _) => release(draft), null)
+    {
+        ReleaseButton.Content = action;
+    }
+
+    internal BotWorkshopWindow(Func<SpeciesImport, WorkshopFounderRecipe, Task<string>> release,
+        WorkshopFounderRecipe? startingRecipe) : this()
     {
         _release = release;
-        ReleaseButton.Content = action;
+        _startingRecipe = startingRecipe;
+        if (startingRecipe is not null)
+        {
+            StartingRecipeSource.Text = $"Selected founder: {startingRecipe.Name}";
+            StartingRecipePanel.IsVisible = true;
+        }
     }
 
     public string ResultMessage { get; private set; } = string.Empty;
@@ -59,11 +77,26 @@ public sealed partial class BotWorkshopWindow : Window
         SplitHint.Text = EnergySlider.Value > SplitSlider.Value
             ? "Starts above the split threshold, so it may reproduce almost immediately."
             : "A split gives part of the parent’s energy to its offspring.";
-        DnaPreview.Text = Build("Preview").Dna;
+        DnaPreview.Text = ReadRecipe("Preview").Build().Dna;
     }
 
-    private SpeciesImport Build(string name) => BotWorkshop.Build(name, Style,
-        (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value);
+    private WorkshopFounderRecipe ReadRecipe(string name) =>
+        new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value);
+
+    private void UseStartingRecipeClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_startingRecipe is not { } recipe || !ReleaseButton.IsEnabled) return;
+        // StyleChanged sets a style default for division; restore the recorded knobs after it.
+        StyleSelector.SelectedIndex = (int)recipe.Style;
+        ThrustSlider.Value = recipe.Thrust;
+        EnergySlider.Value = recipe.StartingEnergy;
+        SplitSlider.Value = recipe.SplitThreshold;
+        var suggestion = $"{recipe.Name} copy";
+        FounderName.Text = suggestion.Length <= 36 ? suggestion : string.Empty;
+        UpdatePreview();
+        FounderName.Focus();
+        FounderName.SelectAll();
+    }
 
     private void CancelClicked(object? sender, RoutedEventArgs e) => Close(false);
 
@@ -74,7 +107,8 @@ public sealed partial class BotWorkshopWindow : Window
         {
             ReleaseButton.IsEnabled = CancelButton.IsEnabled = false;
             ErrorText.Text = string.Empty;
-            ResultMessage = await _release(Build(FounderName.Text?.Trim() ?? ""));
+            var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
+            ResultMessage = await _release(recipe.Build(), recipe);
             Close(true);
         }
         catch (ArgumentException)

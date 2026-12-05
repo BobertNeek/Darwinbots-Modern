@@ -1,7 +1,12 @@
 using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.Media.Imaging;
+using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 using Darwinbots.Desktop.ViewModels;
@@ -81,6 +86,149 @@ public sealed class BotWorkshopRenderedTests
                 profile.Delete(recursive: true);
             }
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartingRecipeMakesASeparateDraftWithoutChangingTheLivingFounder()
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var profile = Directory.CreateTempSubdirectory("db2-workshop-recipe-");
+            var world = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 484, WorldWidth = 1400, WorldHeight = 900,
+                PopulationCapacity = 40, VegetablePopulationCap = 40, FixedBotRadii = true,
+                Species = [new("Starter", "start stop", false, 0xff45a3c0, 1, 4_000, 0, false, 0)
+                {
+                    Placement = new(SpeciesPlacementMode.Fixed, 700, 450),
+                }],
+            };
+            var window = new MainWindow([], world, NativeEngineClientFactory.Instance,
+                new AvaloniaDesktopStorageService(profile.FullName))
+                { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+            var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+            try
+            {
+                window.Show();
+                await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
+                var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
+                    .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
+                var stock = Assert.Single(session.LatestSnapshot.Organisms);
+                var stockKey = new OrganismKey(stock.Slot, stock.Generation);
+                var launcher = Named<Button>(window, "BuildFounderButton");
+
+                // Start with a real selected stock cell. It was not made in the live Workshop.
+                var viewport = Named<WorldViewport>(window, "Viewport");
+                window.UpdateLayout();
+                var center = viewport.TranslatePoint(new Point(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2), window)!.Value;
+                Assert.Same(viewport, window.InputHitTest(center));
+                window.MouseDown(center, MouseButton.Left, RawInputModifiers.None);
+                window.MouseUp(center, MouseButton.Left, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(stockKey, model.SelectedKey);
+                var initial = OpenWorkshop();
+                Assert.False(Named<StackPanel>(initial, "StartingRecipePanel").IsEffectivelyVisible);
+                Named<ComboBox>(initial, "StyleSelector").SelectedIndex = (int)FounderStyle.Roamer;
+                Named<TextBox>(initial, "FounderName").Text = "Amber skipper";
+                Named<Slider>(initial, "ThrustSlider").Value = 45;
+                Named<Slider>(initial, "EnergySlider").Value = 7_500;
+                Named<Slider>(initial, "SplitSlider").Value = 9_500;
+                var originalPreview = Named<TextBox>(initial, "DnaPreview").Text;
+                RenderedSliderInput.Click(initial, Named<Button>(initial, "ReleaseButton"));
+                await Until(() => model.Status.StartsWith("Released Amber skipper.", StringComparison.Ordinal));
+                var source = Assert.IsType<OrganismSnapshot>(model.SelectedOrganism);
+                var sourceKey = new OrganismKey(source.Slot, source.Generation);
+                Assert.NotEqual(stockKey, sourceKey);
+                Assert.Equal(2, session.LatestSnapshot.Population);
+                var originalDna = await session.ReadRobotDnaAsync(sourceKey);
+
+                // A deliberate fixture-only native edit models a later change. The draft
+                // must still use the recorded starting program, not this altered live cell.
+                await session.ReplaceDnaAsync(source.Slot, source.Generation, "start 7 .aimdx store stop");
+                var changedDna = await session.ReadRobotDnaAsync(sourceKey);
+                Assert.NotEqual(originalDna, changedDna);
+                var unchangedWorld = await session.SaveAsync();
+                var unchangedTick = session.LatestSnapshot.Tick;
+                var copy = OpenWorkshop();
+                Assert.Equal((int)FounderStyle.Grazer, Named<ComboBox>(copy, "StyleSelector").SelectedIndex);
+                var use = Named<Button>(copy, "UseStartingRecipeButton");
+                Assert.True(use.IsEffectivelyVisible);
+                Assert.Equal("Selected founder: Amber skipper", Named<TextBlock>(copy, "StartingRecipeSource").Text);
+                Assert.Equal("Use the selected founder’s starting recipe", AutomationProperties.GetName(use));
+                Capture(copy, "01-recipe-offer.png");
+                for (var i = 0; i < 20 && !ReferenceEquals(copy.FocusManager?.GetFocusedElement(), use); ++i)
+                    RenderedSliderInput.Press(copy, Key.Tab, PhysicalKey.Tab);
+                Assert.Same(use, copy.FocusManager?.GetFocusedElement());
+                RenderedSliderInput.Press(copy, Key.Space, PhysicalKey.Space);
+                var name = Named<TextBox>(copy, "FounderName");
+                Assert.Same(name, copy.FocusManager?.GetFocusedElement());
+                Assert.Equal("Amber skipper copy", name.Text);
+                Assert.Equal((int)FounderStyle.Roamer, Named<ComboBox>(copy, "StyleSelector").SelectedIndex);
+                Assert.Equal(45, Named<Slider>(copy, "ThrustSlider").Value);
+                Assert.Equal(7_500, Named<Slider>(copy, "EnergySlider").Value);
+                Assert.Equal(9_500, Named<Slider>(copy, "SplitSlider").Value);
+                Assert.Equal(originalPreview, Named<TextBox>(copy, "DnaPreview").Text);
+                Assert.Equal(unchangedWorld, await session.SaveAsync());
+                Capture(copy, "02-copied-draft.png");
+
+                // Editing the draft is also inert until the normal Release action.
+                Named<Slider>(copy, "ThrustSlider").Value = 55;
+                RenderedSliderInput.Press(copy, Key.Escape, PhysicalKey.Escape);
+                await Until(() => !copy.IsVisible);
+                Assert.Equal(sourceKey, model.SelectedKey);
+                Assert.Equal(unchangedTick, session.LatestSnapshot.Tick);
+                Assert.Equal(unchangedWorld, await session.SaveAsync());
+                Assert.Equal(changedDna, await session.ReadRobotDnaAsync(sourceKey));
+
+                var again = OpenWorkshop();
+                RenderedSliderInput.Click(again, Named<Button>(again, "UseStartingRecipeButton"));
+                again.KeyTextInput("Fresh skipper");
+                Assert.Equal("Fresh skipper", Named<TextBox>(again, "FounderName").Text);
+                RenderedSliderInput.Click(again, Named<Button>(again, "ReleaseButton"));
+                await Until(() => model.Status.StartsWith("Released Fresh skipper.", StringComparison.Ordinal));
+                var newFounder = Assert.IsType<OrganismSnapshot>(model.SelectedOrganism);
+                var newKey = new OrganismKey(newFounder.Slot, newFounder.Generation);
+                Assert.NotEqual(sourceKey, newKey);
+                Assert.Equal(3, session.LatestSnapshot.Population);
+                Assert.Contains(session.LatestSnapshot.Species, species => species.Name == "Fresh skipper");
+                Assert.Equal(7_500, newFounder.Energy);
+                Assert.Equal(originalDna, await session.ReadRobotDnaAsync(newKey));
+                Assert.Equal(changedDna, await session.ReadRobotDnaAsync(sourceKey));
+                Capture(window, "03-separate-live-founder.png");
+
+                // Returning to the unrelated stock cell cannot recycle either earlier recipe.
+                model.Select(stockKey);
+                var unrelated = OpenWorkshop();
+                Assert.False(Named<StackPanel>(unrelated, "StartingRecipePanel").IsEffectivelyVisible);
+                RenderedSliderInput.Click(unrelated, Named<Button>(unrelated, "CancelButton"));
+                Assert.Equal(3, session.LatestSnapshot.Population);
+
+                BotWorkshopWindow OpenWorkshop()
+                {
+                    RenderedSliderInput.Click(window, launcher);
+                    return Assert.Single(window.OwnedWindows.OfType<BotWorkshopWindow>(), dialog => dialog.IsVisible);
+                }
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray()) owned.Close();
+                typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, true);
+                window.Close();
+                profile.Delete(recursive: true);
+            }
+        }, CancellationToken.None);
+    }
+
+    private static void Capture(Window window, string file)
+    {
+        if (Environment.GetEnvironmentVariable("DB2_WORKSHOP_RECIPE_SHOTS") is not { Length: > 0 } directory) return;
+        Directory.CreateDirectory(directory);
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No workshop frame.");
+        using var output = File.Create(Path.Combine(directory, file));
+        frame.Save(output, new PngBitmapEncoderOptions());
     }
 
     [Theory]
