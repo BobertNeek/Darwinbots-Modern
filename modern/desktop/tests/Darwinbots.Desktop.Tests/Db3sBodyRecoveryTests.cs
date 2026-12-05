@@ -76,7 +76,7 @@ public sealed class Db3sBodyRecoveryTests
                     }
                     else
                     {
-                        Assert.Equal($"RECOVERED · {Path.GetFileName(good)}", result.Status);
+                        Assert.Equal($"RECOVERED · {Path.GetFileName(good)} · LATEST AUTOSAVE COULD NOT OPEN", result.Status);
                         Assert.Equal(3ul, session.LatestSnapshot.Tick);
                     }
                     if (superseded is not null) Assert.True((await superseded).Canceled);
