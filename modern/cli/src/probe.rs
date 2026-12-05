@@ -204,7 +204,7 @@ fn file_name(path: &Path) -> String {
         .to_owned()
 }
 
-fn grid_positions(count: usize, width: f32, height: f32) -> Vec<[f32; 2]> {
+pub(crate) fn grid_positions(count: usize, width: f32, height: f32) -> Vec<[f32; 2]> {
     let columns = (count as f64).sqrt().ceil().max(1.0) as usize;
     let rows = count.div_ceil(columns).max(1);
     (0..count)

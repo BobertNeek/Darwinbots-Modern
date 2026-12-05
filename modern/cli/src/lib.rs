@@ -1,3 +1,4 @@
+mod db3s_benchmark;
 mod dna_source;
 mod native_comparison;
 mod probe;
@@ -92,6 +93,29 @@ enum Command {
         /// Validate invariants and fingerprint the final snapshot outside the timed interval.
         #[arg(long)]
         verify: bool,
+    },
+    /// Replay fixed 200, 1000 and 5000 bot DB3S workloads headlessly.
+    BenchDb3s {
+        /// Directory containing mixed-200.db3s, mixed-1000.db3s and mixed-5000.db3s.
+        #[arg(long)]
+        fixtures: PathBuf,
+        /// Measured ticks per sample.
+        #[arg(long, default_value_t = 16, value_parser = clap::value_parser!(u32).range(1..))]
+        ticks: u32,
+        /// Untimed ticks after restoring the checkpoint for each sample.
+        #[arg(long, default_value_t = 0)]
+        warmup_ticks: u32,
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=32))]
+        repeats: u32,
+        #[arg(long, value_enum, default_value_t = db3s_benchmark::Backend::Cpu)]
+        backend: db3s_benchmark::Backend,
+    },
+    /// Create the three mixed stock DNA checkpoints used by bench-db3s.
+    BenchDb3sFixtures {
+        #[arg(long)]
+        directory: PathBuf,
+        #[arg(long, default_value = "Installer/bots")]
+        bots_directory: PathBuf,
     },
     Stress {
         #[arg(long)]
@@ -288,6 +312,27 @@ where
                     "hierarchy_vision": hierarchy_vision_receipt(&engine),
                     "phase_ms": engine.last_phase_timings(),
                 }),
+            )?;
+        }
+        Command::BenchDb3s {
+            fixtures,
+            ticks,
+            warmup_ticks,
+            repeats,
+            backend,
+        } => {
+            serde_json::to_writer(
+                &mut output,
+                &db3s_benchmark::run(&fixtures, ticks, warmup_ticks, repeats, backend)?,
+            )?;
+        }
+        Command::BenchDb3sFixtures {
+            directory,
+            bots_directory,
+        } => {
+            serde_json::to_writer(
+                &mut output,
+                &db3s_benchmark::write_fixtures(&directory, &bots_directory)?,
             )?;
         }
         Command::Stress {

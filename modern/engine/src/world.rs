@@ -14782,6 +14782,11 @@ impl Engine {
         self.capabilities.fallback_reason = Some(error.to_string());
     }
 
+    pub(crate) fn set_checkpoint_backend(&mut self, backend: BackendPreference) {
+        self.config.backend = backend;
+        self.config.allow_cpu_fallback = false;
+    }
+
     pub(crate) fn restore(mut engine: Self) -> Result<Self, EngineError> {
         if engine.trash_compactor.is_some_and(|compactor| {
             !compactor.speed.is_finite()

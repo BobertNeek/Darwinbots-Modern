@@ -1,5 +1,20 @@
 # Native GPU throughput gate
 
+## Mixed DB3S workloads
+
+From the repository root, generate the three seeded stock workloads and benchmark them in a release build.
+
+```sh
+cargo run --locked --release -p darwinbots-cli -- bench-db3s-fixtures --directory target/mixed-bench
+cargo run --locked --release -p darwinbots-cli -- bench-db3s --fixtures target/mixed-bench --backend cpu
+```
+
+The generator pairs stock algae and animals in checkpoints starting at 200, 1,000, and 5,000 living bots. Keep the same DB3S files for comparisons. Each sample restores its checkpoint and times the first 16 committed ticks by default, capturing the initial wave of combat and reproduction. Use `--warmup-ticks`, `--ticks`, and `--repeats` to change the sampling window. The JSON includes per-sample throughput, births, shots, and a final snapshot fingerprint. It excludes fixture loading, JSON serialization, and drawing from the timed window.
+
+`--backend gpu-resident` exits with an explicit unavailable result on builds without a resident DB3S executor. The following procedure measures the current hybrid GPU path.
+
+## Hybrid GPU throughput
+
 Use the same **release build**, machine, seed, bot program, worker-thread settings and population for CPU and GPU. The desktop and this benchmark both use the ordered native simulator. Time the entire tick loop, not device dispatch time alone.
 
 ```sh

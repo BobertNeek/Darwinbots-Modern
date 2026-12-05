@@ -1,4 +1,4 @@
-use crate::{Engine, EngineError};
+use crate::{BackendPreference, Engine, EngineError};
 
 pub struct SaveFile;
 
@@ -94,6 +94,14 @@ impl SaveFile {
         Self::decode_with_native_seed(bytes, 0)
     }
 
+    /// Restore a modern checkpoint using the requested backend, without CPU fallback.
+    pub fn decode_db3s_with_backend(
+        bytes: &[u8],
+        backend: BackendPreference,
+    ) -> Result<Engine, EngineError> {
+        Self::decode_db3s(bytes, Some(backend))
+    }
+
     pub(crate) fn decode_with_native_seed(
         bytes: &[u8],
         native_seed: i32,
@@ -106,6 +114,13 @@ impl SaveFile {
                 return Engine::from_native_sim_with_seed(bytes, native_seed);
             }
         }
+        Self::decode_db3s(bytes, None)
+    }
+
+    fn decode_db3s(
+        bytes: &[u8],
+        backend: Option<BackendPreference>,
+    ) -> Result<Engine, EngineError> {
         if bytes.len() < 10 || &bytes[..4] != Self::MAGIC {
             return Err(EngineError::InvalidSave("missing DB3S header".to_owned()));
         }
@@ -116,7 +131,7 @@ impl SaveFile {
                 "payload length does not match header".to_owned(),
             ));
         }
-        let engine = match version {
+        let mut engine = match version {
             2 => Engine::from_db3s_v2_payload(serde_json::from_slice(&bytes[10..])?)?,
             3 | Self::VERSION => {
                 Engine::from_db3s_v3_payload(serde_json::from_slice(&bytes[10..])?)?
@@ -127,6 +142,9 @@ impl SaveFile {
                 )));
             }
         };
+        if let Some(backend) = backend {
+            engine.set_checkpoint_backend(backend);
+        }
         Engine::restore(engine)
     }
 }
