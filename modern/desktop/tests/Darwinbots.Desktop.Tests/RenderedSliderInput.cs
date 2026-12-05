@@ -32,6 +32,11 @@ internal static class RenderedSliderInput
         Dispatcher.UIThread.RunJobs();
     }
 
+    // A pressed Fluent button animates its visual scale about the center. For
+    // assertions about layout, transform the child bounds via its parent instead.
+    public static Point LayoutOrigin(Window window, Control control) =>
+        control.GetVisualParent()!.TranslatePoint(control.Bounds.TopLeft, window)!.Value;
+
     public static void Reveal(Window window, Control control)
     {
         window.UpdateLayout();

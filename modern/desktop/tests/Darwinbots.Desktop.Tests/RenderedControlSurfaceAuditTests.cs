@@ -1391,7 +1391,7 @@ public sealed class RenderedControlSurfaceAuditTests
                 // Navigate with real pointer and keyboard actions. No drawer, proxy click
                 // or lateral panning back to the clock is necessary.
                 var runButton = Named<Button>(window, "RunButton");
-                var initialRun = runButton.TranslatePoint(default, window);
+                var initialRun = RenderedSliderInput.LayoutOrigin(window, runButton);
                 var tools = new[]
                 {
                     ("JumpObserve", "GraphsButton"), ("JumpTuning", "ToolbarSlot09"),
@@ -1413,7 +1413,7 @@ public sealed class RenderedControlSurfaceAuditTests
                     Assert.Same(target, window.FocusManager.GetFocusedElement());
                     var x = target.TranslatePoint(default, scroller)!.Value.X;
                     Assert.InRange(x, -1, scroller.Viewport.Width - target.Bounds.Width + 1);
-                    Assert.Equal(initialRun, runButton.TranslatePoint(default, window));
+                    Assert.Equal(initialRun, RenderedSliderInput.LayoutOrigin(window, runButton));
                     if (jumpName != "JumpWorld") Assert.True(scroller.Offset.X > 0);
                     else Assert.InRange(scroller.Offset.X, 0, 1);
                     if (jumpName != "JumpSpecimens") continue;
