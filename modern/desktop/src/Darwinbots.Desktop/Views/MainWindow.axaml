@@ -472,6 +472,8 @@
           <TextBlock Classes="section" Text="EVENT LOG" />
           <ScrollViewer x:Name="EventLogScroller" Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="8">
+            <TextBlock x:Name="FrameProfileReadout" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                       ToolTip.Tip="Last pond frame. Tick command time per committed cycle, native snapshot JSON and managed copy, and Avalonia drawing commands." />
             <TextBlock TextWrapping="Wrap" Text="SYSTEM   Modern engine initialized" />
             <TextBlock TextWrapping="Wrap" Text="{Binding LifecycleSummary}" Foreground="#2D826F" />
             <TextBlock TextWrapping="Wrap" Text="{Binding CombatSummary}" Foreground="#A65A23" />

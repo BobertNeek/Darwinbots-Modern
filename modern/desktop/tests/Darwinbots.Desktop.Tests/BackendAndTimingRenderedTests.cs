@@ -15,6 +15,42 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class BackendAndTimingRenderedTests
 {
     [Fact]
+    public async Task SteppingInThePondReportsTickTransferAndActualDrawDurations()
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var options = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 49, PreferPondView = true,
+                Species = [new("Cell", "start stop end", false, 0xffa6d398, 4, 4_000, 0, false, 0)],
+            };
+            var window = new MainWindow([], options, NativeEngineClientFactory.Instance, new AuditStorageService())
+                { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+            try
+            {
+                window.Show();
+                var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                await WaitFor(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal), () => model.Status);
+                RenderedSliderInput.ShowLabDetails(window);
+                var readout = Set<TextBlock>(window, "FrameProfileReadout");
+                Assert.True(readout.IsEffectivelyVisible);
+                Capture(window, "frame-profile-startup-720.png");
+                await WaitFor(() => readout.Text?.StartsWith("Sim tick —", StringComparison.Ordinal) == true,
+                    () => readout.Text ?? "No frame profile");
+
+                var before = model.Tick;
+                RenderedSliderInput.Click(window, Set<Button>(window, "StepButton"));
+                await WaitFor(() => model.Tick > before, () => model.Status);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await WaitFor(() => readout.Text is { } text && !text.Contains('—'), () => readout.Text ?? "No frame profile");
+                Assert.Matches(@"^Sim tick \d+[.,]\d{2} ms · FFI transfer \d+[.,]\d{2} ms · Avalonia draw \d+[.,]\d{2} ms$", readout.Text!);
+                Capture(window, "frame-profile-stepped-720.png");
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LaunchFromSetupMakesTickRateAndGpuOptInLegible()
     {
         await DesktopTestApplication.Session.Dispatch(async () =>

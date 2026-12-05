@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -42,6 +43,7 @@ public sealed class WorldViewport : Control
     private Size _reticleSize;
     private StreamGeometry? _reticleMarks;
     private EngineSnapshot _snapshot = EngineSnapshot.Empty;
+    private EngineSnapshot? _lastProfiledSnapshot;
     private IReadOnlyList<OrganismSnapshot> _visibleOrganisms = [];
     private Dictionary<OrganismKey, OrganismSnapshot> _organismsByKey = [];
     private static readonly Pen DarkReticle = new(new SolidColorBrush(Color.FromArgb(68, 154, 199, 202)), 0.8);
@@ -112,6 +114,7 @@ public sealed class WorldViewport : Control
     public event Action<HighlightedRobotDrag>? HighlightedRobotDragMoved;
     public Func<IReadOnlyCollection<OrganismKey>>? HighlightedRobotKeys { get; set; }
     public event Action<float[]?>? PlayerBotPointerChanged;
+    internal event Action<EngineSnapshot, double>? FrameDrawMeasured;
     public Func<bool>? IsPlayerBotEnabled { get; set; }
     public Func<bool>? CanAimPlayerBot { get; set; }
 
@@ -313,6 +316,21 @@ public sealed class WorldViewport : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        var snapshot = _snapshot;
+        if (FrameDrawMeasured is not { } measured || ReferenceEquals(_lastProfiledSnapshot, snapshot))
+        {
+            DrawFrame(context);
+            return;
+        }
+
+        var start = Stopwatch.GetTimestamp();
+        DrawFrame(context);
+        _lastProfiledSnapshot = snapshot;
+        measured(snapshot, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+
+    private void DrawFrame(DrawingContext context)
+    {
         var overlay = OverlayProjection;
         const uint defaultArenaArgb = 0xfff9f8f2;
         var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue

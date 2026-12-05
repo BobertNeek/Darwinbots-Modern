@@ -243,6 +243,7 @@ public sealed partial class MainWindow : Window
         _graphRecording.NativeSettingsChanged += PersistGraphRecordingSettings;
         _zerobotProgression = null;
         InitializeComponent();
+        Viewport.FrameDrawMeasured += DisplayFrameProfile;
         LegacyToolbarScroller.AddHandler(PointerWheelChangedEvent, ScrollCompactLabTools, RoutingStrategies.Tunnel);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
         Viewport.NativeOldColors = _nativeOldColors;

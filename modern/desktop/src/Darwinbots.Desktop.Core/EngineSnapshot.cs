@@ -389,6 +389,8 @@ public sealed record EngineSnapshot(
     public bool NativeF1Enabled { get; init; }
     // Set by the desktop session for scheduled or explicit viewport frames.
     public bool? ViewportFrame { get; init; }
+    public double? SimTickMilliseconds { get; init; }
+    public double? FfiTransferMilliseconds { get; init; }
     public NativeScenePaletteSnapshot? NativeScenePalette { get; init; }
     public IReadOnlyList<RenderInstanceSnapshot> RenderInstances { get; init; } = [];
     public IReadOnlyList<SpeciesSnapshot> Species { get; init; } = [];

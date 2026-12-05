@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -1772,6 +1773,7 @@ public sealed partial class NativeEngineClient : IEngineClient
     {
         EnsureAlive();
         var buffer = new NativeBuffer();
+        var start = Stopwatch.GetTimestamp();
         ThrowIfFailed(NativeMethods.EngineSnapshotJson(_engine, ref buffer), "read snapshot");
         try
         {
@@ -1781,7 +1783,8 @@ public sealed partial class NativeEngineClient : IEngineClient
             }
             var bytes = new byte[checked((int)buffer.Length)];
             Marshal.Copy(buffer.Data, bytes, 0, bytes.Length);
-            return NativeSnapshotParser.Parse(bytes, Backend);
+            var transferMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            return NativeSnapshotParser.Parse(bytes, Backend) with { FfiTransferMilliseconds = transferMilliseconds };
         }
         finally
         {

@@ -1145,7 +1145,10 @@ public sealed class SimulationSession : IAsyncDisposable
 
             try
             {
+                var started = command.MeasureTicks ? Stopwatch.GetTimestamp() : 0;
                 command.Action(_engine);
+                var tickCommandMilliseconds = command.MeasureTicks
+                    ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : (double?)null;
                 if (!command.PublishSnapshot)
                 {
                     command.Completion.TrySetResult();
@@ -1169,9 +1172,13 @@ public sealed class SimulationSession : IAsyncDisposable
                 var advanced = command.MeasureTicks && _lastPublishedTick is { } previous && snapshot.Tick >= previous
                     ? snapshot.Tick - previous
                     : 0;
+                var tickMilliseconds = advanced > 0 ? tickCommandMilliseconds / advanced
+                    : command.CompletesNativeStep && LatestSnapshot.Tick == snapshot.Tick
+                        ? LatestSnapshot.SimTickMilliseconds : null;
                 snapshot = snapshot with
                 {
                     ComputeCapabilities = _computeCapabilities,
+                    SimTickMilliseconds = tickMilliseconds,
                     TicksPerSecond = elapsed <= 0 ? snapshot.TicksPerSecond
                         : _deferSnapshotPublication && !command.MeasureTicks ? LatestSnapshot.TicksPerSecond
                         : advanced / elapsed,
