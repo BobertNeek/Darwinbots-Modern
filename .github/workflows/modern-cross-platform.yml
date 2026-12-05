@@ -190,7 +190,9 @@ jobs:
           echo 'Darwinbots did not open a usable setup window.' >&2
           exit 1
           BASH
-      - uses: actions/upload-artifact@v4
+      - name: Upload verified desktop package
+        if: github.ref_name != 'codex/commercial-m1' && github.head_ref != 'codex/commercial-m1'
+        uses: actions/upload-artifact@v4
         with:
           name: darwinbots-${{ matrix.rid }}
           path: artifacts/${{ matrix.rid }}

@@ -1,10 +1,12 @@
 using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
@@ -122,7 +124,7 @@ public sealed class WorkshopGeneRackRenderedTests
                         Capture(workshop, preview, Path.Combine(directory, $"rack-{scale:0.0}-preview.png"));
                     }
 
-                    RenderedSliderInput.Click(workshop, Named<Button>(workshop, "SaveWorkshopDraftButton"));
+                    ClickDraftAction(workshop, "SaveWorkshopDraftButton");
                     await Until(() => Named<TextBlock>(workshop, "WorkshopDraftStatus").Text?.StartsWith("Saved", StringComparison.Ordinal) == true);
                     var file = Assert.Single(Directory.GetFiles(Path.Combine(profile.FullName, "WorkshopDrafts"), "*.workshop-draft.json"));
                     using (var json = JsonDocument.Parse(await File.ReadAllTextAsync(file)))
@@ -131,7 +133,7 @@ public sealed class WorkshopGeneRackRenderedTests
                     RenderedSliderInput.Click(workshop, Named<Button>(workshop, "CancelButton"));
 
                     var reopened = OpenWorkshop();
-                    RenderedSliderInput.Click(reopened, Named<Button>(reopened, "LoadWorkshopDraftButton"));
+                    ClickDraftAction(reopened, "LoadWorkshopDraftButton");
                     await Until(() => reopened.OwnedWindows.Any(dialog => dialog.IsVisible));
                     var chooser = Assert.Single(reopened.OwnedWindows.Where(dialog => dialog.IsVisible));
                     var load = Assert.Single(chooser.GetVisualDescendants().OfType<Button>(),
@@ -159,6 +161,46 @@ public sealed class WorkshopGeneRackRenderedTests
             }, CancellationToken.None);
         }
         finally { profile.Delete(recursive: true); }
+    }
+
+    private static void ClickDraftAction(BotWorkshopWindow window, string name)
+    {
+        var scroll = Named<ScrollViewer>(window, "WorkshopContentsScroll");
+        var action = Named<Button>(window, name);
+        window.UpdateLayout();
+
+        // The draft actions live near the top of this pane. Scroll in its empty left margin
+        // after editing the rack so the pinned header cannot intercept the button's center.
+        if (scroll.Offset.Y > 1)
+        {
+            var point = scroll.TranslatePoint(new Point(8, scroll.Viewport.Height / 2), window)!.Value;
+            var wheelTarget = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+            Assert.True(ReferenceEquals(scroll, wheelTarget) || scroll.IsVisualAncestorOf(wheelTarget));
+            window.MouseMove(point);
+            for (var turn = 0; turn < 24 && scroll.Offset.Y > 1; turn++)
+            {
+                window.MouseWheel(point, new Vector(0, 6), RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            Assert.InRange(scroll.Offset.Y, 0, 1);
+        }
+
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        var viewport = new Rect(RenderedSliderInput.LayoutOrigin(window, scroll), scroll.Viewport);
+        var bounds = new Rect(RenderedSliderInput.LayoutOrigin(window, action), action.Bounds.Size);
+        Assert.True(viewport.Contains(bounds.TopLeft) && viewport.Contains(bounds.BottomRight),
+            $"{name} bounds {bounds} are outside scroll viewport {viewport}.");
+        var position = bounds.Center;
+        var hit = window.InputHitTest(position) as Visual;
+        var ancestry = hit is null ? "<none>" : string.Join(" / ",
+            hit.GetVisualAncestors().Prepend(hit).Select(visual =>
+                visual is Control control ? $"{control.GetType().Name}#{control.Name}" : visual.GetType().Name));
+        Assert.True(ReferenceEquals(action, hit) || hit is not null && action.IsVisualAncestorOf(hit),
+            $"{name} bounds {bounds}, scroll viewport {viewport}, offset {scroll.Offset}: hit {ancestry} at {position}.");
+        window.MouseDown(position, MouseButton.Left, RawInputModifiers.None);
+        window.MouseUp(position, MouseButton.Left, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void ToggleCard(Window window, string key)

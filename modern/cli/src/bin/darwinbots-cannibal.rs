@@ -292,18 +292,34 @@ mod tests {
     fn live_batch_pauses_between_arms_and_reopen_clears_the_score() {
         use darwinbots_engine::ffi::{
             DbBuffer, DbStatus, db_buffer_free, db_engine_command_batch, db_engine_snapshot_json,
+            db_last_error_json,
         };
 
-        let raw = fixture(73);
-        let sha256 = darwinbots_engine::nursery::checkpoint_digest(&raw);
-        let mut world = SaveFile::decode(&raw).unwrap();
+        // Authoring a new draft is valid, but the campaign-intake test must use the shipped seal.
+        let raw = include_bytes!("../../../campaign/m1/cannibal/pond.db3s").as_slice();
+        let sha256 = darwinbots_engine::nursery::checkpoint_digest(raw);
+        let mut world = SaveFile::decode(raw).unwrap();
         let starting_tick = world.snapshot().tick;
         let send = |world: &mut Engine, command: Value| {
             let input = serde_json::to_vec(&json!({"version": 1, "commands": [command]})).unwrap();
-            let mut buffer = DbBuffer::default();
-            let status = db_engine_command_batch(world, input.as_ptr(), input.len(), &mut buffer);
-            db_buffer_free(&mut buffer);
-            status
+            let mut response = DbBuffer::default();
+            let status = db_engine_command_batch(world, input.as_ptr(), input.len(), &mut response);
+            let error = if status == DbStatus::Ok {
+                None
+            } else {
+                let mut detail = DbBuffer::default();
+                let json_status = db_last_error_json(&mut detail);
+                let message = if json_status == DbStatus::Ok {
+                    let bytes = unsafe { std::slice::from_raw_parts(detail.data, detail.len) };
+                    String::from_utf8_lossy(bytes).into_owned()
+                } else {
+                    format!("could not read the structured FFI error: {json_status:?}")
+                };
+                db_buffer_free(&mut detail);
+                Some((status, message))
+            };
+            db_buffer_free(&mut response);
+            error.map_or(Ok(()), Err)
         };
         let progress = |world: &Engine| {
             let mut buffer = DbBuffer::default();
@@ -313,34 +329,41 @@ mod tests {
             db_buffer_free(&mut buffer);
             snapshot["campaign_progress"].clone()
         };
+        let start = json!({
+            "type": "load_campaign_attempt",
+            "scenario": "cannibal",
+            "checkpoint": raw,
+            "sha256": sha256,
+            "dna": INERT,
+        });
+        let mut rejected = start.clone();
+        rejected["sha256"] = json!("0".repeat(64));
+        let (status, detail) = send(&mut world, rejected).expect_err("unsealed submission");
+        assert_eq!(status, DbStatus::EngineError);
+        let detail: Value = serde_json::from_str(&detail).expect("structured FFI error");
+        assert_eq!(detail["code"], "invalid_save_data");
         assert_eq!(
-            send(
-                &mut world,
-                json!({
-                    "type": "load_campaign_attempt",
-                    "scenario": "cannibal",
-                    "checkpoint": raw,
-                    "sha256": sha256,
-                    "dna": INERT,
-                })
-            ),
-            DbStatus::Ok
+            detail["message"],
+            "save data is invalid: Cannibal checkpoint SHA-256 mismatch"
         );
+        assert!(progress(&world).is_null());
+
+        send(&mut world, start).expect("load the sealed Cannibal checkpoint");
         let next = json!({"type": "continue_campaign_attempt"});
-        assert_ne!(send(&mut world, next.clone()), DbStatus::Ok);
+        send(&mut world, next.clone()).expect_err("cannot continue before the kin trial");
         assert_eq!(world.snapshot().tick, starting_tick);
         let tick = json!({"type": "tick", "count": 100});
-        assert_eq!(send(&mut world, tick.clone()), DbStatus::Ok);
+        send(&mut world, tick.clone()).expect("score the kin trial");
         assert_eq!(world.snapshot().tick, starting_tick + u64::from(MAX_TICKS));
         assert_eq!(progress(&world)["status"], "intermission");
         assert_eq!(progress(&world)["protected_offspring"], true);
-        assert_eq!(send(&mut world, tick.clone()), DbStatus::Ok);
+        send(&mut world, tick.clone()).expect("stay at intermission");
         assert_eq!(world.snapshot().tick, starting_tick + u64::from(MAX_TICKS));
 
-        assert_eq!(send(&mut world, next), DbStatus::Ok);
+        send(&mut world, next).expect("open the stranger trial");
         assert_eq!(world.snapshot().tick, starting_tick);
         assert_eq!(progress(&world)["cannibal"]["arm"], "stranger");
-        assert_eq!(send(&mut world, tick), DbStatus::Ok);
+        send(&mut world, tick).expect("score the stranger trial");
         assert_eq!(progress(&world)["status"], "lost");
         assert_eq!(progress(&world)["reason"], "no_stranger_hit");
 
