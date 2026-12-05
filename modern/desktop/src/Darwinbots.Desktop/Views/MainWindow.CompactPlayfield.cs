@@ -72,7 +72,7 @@ public sealed partial class MainWindow
             && WorkshopFounderIdentity.From(actor) is { } founder
             && _workshopRecipes.ContainsKey(founder);
         EvolutionNextAction.IsVisible = show;
-        RefreshWorkshopFounderReturn();
+        RefreshWorkshopEvolutionActions();
     }
 
     private WorkshopFounderIdentity? WorkshopFounderReturnTarget()
@@ -87,8 +87,11 @@ public sealed partial class MainWindow
         return founder;
     }
 
-    private void RefreshWorkshopFounderReturn() =>
+    private void RefreshWorkshopEvolutionActions()
+    {
         FindMyFounderButton.IsVisible = WorkshopFounderReturnTarget() is not null;
+        RefreshWorkshopFamilyAction();
+    }
 
     private void FindMyFounder_Click(object? sender, RoutedEventArgs e)
     {
@@ -96,7 +99,7 @@ public sealed partial class MainWindow
         // must never follow a new owner of the same slot or a reopened archive.
         if (WorkshopFounderReturnTarget() is not { } founder)
         {
-            RefreshWorkshopFounderReturn();
+            RefreshWorkshopEvolutionActions();
             return;
         }
         if (ReferenceEquals(FocusManager?.GetFocusedElement(), FindMyFounderButton))

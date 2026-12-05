@@ -11,9 +11,10 @@ namespace Darwinbots.Desktop.Views;
 
 internal sealed class ParentDnaComparisonWindow : Window
 {
-    public ParentDnaComparisonWindow(DnaParentComparison comparison)
+    public ParentDnaComparisonWindow(DnaParentComparison comparison, string? workshopStartingRecipe = null)
     {
-        Title = "Compare DNA with parent";
+        var workshopFamily = workshopStartingRecipe is not null && comparison.Pair is not null;
+        Title = workshopFamily ? "Your founder’s family DNA" : "Compare DNA with parent";
         Width = 545;
         Height = 365;
         MinWidth = 350;
@@ -28,7 +29,7 @@ internal sealed class ParentDnaComparisonWindow : Window
         close.Click += (_, _) => Close();
         var heading = new TextBlock
         {
-            Text = "Compare DNA with parent", FontSize = 19, FontWeight = FontWeight.SemiBold,
+            Text = Title, FontSize = 19, FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 8),
         };
         AutomationProperties.SetHeadingLevel(heading, 1);
@@ -48,6 +49,21 @@ internal sealed class ParentDnaComparisonWindow : Window
         });
         if (comparison.Pair is { } pair)
         {
+            if (workshopFamily)
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Name = "WorkshopFamilyWhatMatches", TextWrapping = TextWrapping.Wrap,
+                    Text = pair.Difference.Kind == DnaDifferenceKind.Same
+                        ? "This offspring has the same DNA instructions as your founder. No DNA differences were found in this pair."
+                        : "This offspring’s DNA differs from your founder’s. The comparison does not show when those differences appeared.",
+                });
+                body.Children.Add(new TextBlock
+                {
+                    Name = "WorkshopFamilyStartingRecipe", TextWrapping = TextWrapping.Wrap,
+                    Text = $"Workshop starting recipe: {workshopStartingRecipe}. Those settings describe how your founder started, not how the offspring behaves.",
+                });
+            }
             if (pair.Difference.Kind == DnaDifferenceKind.TooLarge)
                 body.Children.Add(new TextBlock
                 {
