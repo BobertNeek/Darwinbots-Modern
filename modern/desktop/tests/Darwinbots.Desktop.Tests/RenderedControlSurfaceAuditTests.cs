@@ -1486,7 +1486,13 @@ public sealed class RenderedControlSurfaceAuditTests
             Click(window, Named<Button>(window, "BackendButton"));
             Click(window, Named<Button>(window, "ImportButton"));
             Click(window, Named<Button>(window, "SaveButton"));
+            // These commands serialize around the shared file dialog. A second
+            // immediate click can be correctly rejected while Save is in flight.
+            await WaitFor(() => viewModel.Status == "SAVED" && storage.SavedSimulation is not null,
+                () => $"Save did not finish before Load: {viewModel.Status}");
             Click(window, Named<Button>(window, "LoadButton"));
+            await WaitFor(() => viewModel.Status == "LOADED" && engine.Calls.Contains("Load"),
+                () => $"Load did not finish: {viewModel.Status}");
 
             ToggleAndAssert(window, Named<CheckBox>(window, "ToroidalWorldToggle"));
             ToggleAndAssert(window, Named<CheckBox>(window, "RenderWasteToggle"));

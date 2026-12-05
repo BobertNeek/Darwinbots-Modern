@@ -69,9 +69,13 @@ public sealed class CompactToolbarScrollTests
 
                 RenderedSliderInput.Click(window, worldJump);
                 Assert.InRange(scroll.Offset.X, 0, 1);
-                Assert.Equal(!compact, FullyVisible(reset));
                 if (compact)
                 {
+                    // Buttons can fit differently on each platform. Require real
+                    // overflow at this width, not that Reset straddles the clip.
+                    Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+                    Assert.False(FullyVisible(Find<Button>("GraphsButton")));
+
                     // A user can linger on World before moving the mouse. Keep
                     // its real tooltip open instead of racing the hover timer.
                     ToolTip.SetIsOpen(worldJump, true);
@@ -83,7 +87,11 @@ public sealed class CompactToolbarScrollTests
                     Assert.True(target == scroll || scroll.IsVisualAncestorOf(target),
                         $"The open World hint covers the tool shelf: {target}.");
                 }
-                else Assert.Equal(PlacementMode.Pointer, ToolTip.GetPlacement(worldJump));
+                else
+                {
+                    Assert.True(FullyVisible(reset));
+                    Assert.Equal(PlacementMode.Pointer, ToolTip.GetPlacement(worldJump));
+                }
                 Wheel(new(0, -1));
                 Assert.Equal(compact, scroll.Offset.X > 0);
                 Assert.True(FullyVisible(reset), "The ordinary mouse wheel did not uncover the complete Reset button.");
