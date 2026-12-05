@@ -35,9 +35,9 @@ internal static class CampaignCatalog
         ("nursery", "The Nursery", "Build a cell that can turn light into a growing family.",
             "Establish a self-sustaining family in the illuminated pond."),
         ("cannibal", "The Cannibal Problem", "Teach a hunter to recognize its own offspring.",
-            "Protect your family while competing for food."),
-        ("leviathan", "The Armored Leviathan", "Find a way past a competitor’s heavy armor.",
-            "Defeat the armored strain with body shots or a feeding tie."),
+            "Spare your offspring, then feed on a stranger while a rival competes for it."),
+        ("leviathan", "The Armored Leviathan", "Feed past an opponent’s heavy shell and poison.",
+            "Use a feeding tie to drain the armored strain and survive."),
     ];
 
     public static IReadOnlyList<CampaignMission> Read(string directory) =>

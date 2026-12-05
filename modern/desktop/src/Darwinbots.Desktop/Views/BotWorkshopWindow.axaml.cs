@@ -44,7 +44,7 @@ public sealed partial class BotWorkshopWindow : Window
 
     internal void UseMissionStarter(string? restrictions)
     {
-        WorkshopTitle.Text = "Program the Nursery starter";
+        WorkshopTitle.Text = "Program the mission starter";
         WorkshopBrief.Text = restrictions ?? "The starter keeps the pond’s opening energy and chloroplasts.";
         StartingEnergyPanel.IsVisible = false;
         SplitHint.IsVisible = false;
