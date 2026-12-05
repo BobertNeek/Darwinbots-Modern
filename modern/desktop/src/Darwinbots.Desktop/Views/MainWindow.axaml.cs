@@ -963,7 +963,7 @@ public sealed partial class MainWindow : Window
                 _session is not null && RecoveryArtifactPath() is not null,
                 false,
                 _session is null ? "Start a simulation first." : "No autosave recovery artifact is available."),
-            RecoverLatestAutosaveAsync);
+            token => RecoverAutosaveAsync(AutosaveRecoveryIntent.Latest, token));
         handlers[LegacyCommandId.RecordingSnapshotLiving] = Handler(
             EngineState,
             async _ => await SaveLivingSnapshotAsync());
@@ -2929,18 +2929,24 @@ public sealed partial class MainWindow : Window
         return LegacyCommandResult.Success("SAFEMODE BACKUP OPEN");
     }
 
-    private string? RecoveryArtifactPath()
-    {
-        if (_diagnostics.RecoveryArtifactPath is { } remembered && _storage.CanUseRecoveryArtifact(remembered))
-            return remembered;
-        return _storage.FindLatestAutosave() ?? _storage.FindLastStart();
-    }
+    private enum AutosaveRecoveryIntent { Latest, AttachedFault }
 
-    private async Task<LegacyCommandResult> RecoverLatestAutosaveAsync(CancellationToken cancellationToken = default)
+    private string? RememberedRecoveryArtifactPath() =>
+        _diagnostics.RecoveryArtifactPath is { } remembered && _storage.CanUseRecoveryArtifact(remembered)
+            ? remembered : null;
+
+    private string? RecoveryArtifactPath() =>
+        RememberedRecoveryArtifactPath() ?? _storage.FindLatestAutosave() ?? _storage.FindLastStart();
+
+    private string? LatestRecoveryArtifactPath() =>
+        _storage.FindLatestAutosave() ?? RememberedRecoveryArtifactPath() ?? _storage.FindLastStart();
+
+    private async Task<LegacyCommandResult> RecoverAutosaveAsync(AutosaveRecoveryIntent intent,
+        CancellationToken cancellationToken = default)
     {
         if (_session is not { } session)
             return LegacyCommandResult.Failure("ENGINE IS NOT READY");
-        var path = RecoveryArtifactPath();
+        var path = intent == AutosaveRecoveryIntent.Latest ? LatestRecoveryArtifactPath() : RecoveryArtifactPath();
         if (path is null)
             return LegacyCommandResult.Failure("NO AUTOSAVE RECOVERY ARTIFACT");
 
@@ -2954,11 +2960,13 @@ public sealed partial class MainWindow : Window
                 return LegacyCommandResult.Success(_viewModel.Status);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var recovered = await LoadRecoverableAutosaveAsync(path, cancellationToken, repairLiveRecipe: true);
-            if (recovered is null) _diagnostics.ClearRecoveryArtifact();
-            _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovered);
-            _viewModel.Status = recovered is not null
-                ? $"RECOVERED · {Path.GetFileName(recovered)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
+            var recovery = await LoadRecoverableAutosaveAsync(path, cancellationToken, repairLiveRecipe: true);
+            if (recovery.VerifiedPath is null) _diagnostics.ClearRecoveryArtifact();
+            _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovery.VerifiedPath);
+            _viewModel.Status = recovery.VerifiedPath is not null
+                ? $"RECOVERED · {Path.GetFileName(recovery.VerifiedPath)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
+            if (intent == AutosaveRecoveryIntent.Latest && recovery.UsedFallback)
+                _viewModel.Status += " · LATEST AUTOSAVE COULD NOT OPEN";
             if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             ClearRecoveryPanel();
             return LegacyCommandResult.Success(_viewModel.Status);
@@ -3045,7 +3053,7 @@ public sealed partial class MainWindow : Window
 
     private async void RecoveryRecover_Click(object? sender, RoutedEventArgs e)
     {
-        await RecoverLatestAutosaveAsync();
+        await RecoverAutosaveAsync(AutosaveRecoveryIntent.AttachedFault);
     }
 
     private void RecoveryIgnore_Click(object? sender, RoutedEventArgs e)
@@ -3175,7 +3183,7 @@ public sealed partial class MainWindow : Window
             {
                 if (_setup.IsAutosaveRecovery)
                 {
-                    recoveredAutosave = await LoadRecoverableAutosaveAsync(savePath);
+                    recoveredAutosave = (await LoadRecoverableAutosaveAsync(savePath)).VerifiedPath;
                     fallbackAutosave = recoveredAutosave != savePath;
                     _setup = _setup with { LoadSavePath = recoveredAutosave };
                     startupRecipe = startupRecipe with { LoadSavePath = recoveredAutosave };
@@ -4477,7 +4485,10 @@ public sealed partial class MainWindow : Window
             return sourcePath;
         }, resumeRestartMode);
 
-    private async Task<string?> LoadRecoverableAutosaveAsync(string preferred, CancellationToken cancellationToken = default, bool repairLiveRecipe = false)
+    private readonly record struct RecoveredAutosave(string? VerifiedPath, bool UsedFallback);
+
+    private async Task<RecoveredAutosave> LoadRecoverableAutosaveAsync(string preferred,
+        CancellationToken cancellationToken = default, bool repairLiveRecipe = false)
     {
         if (_windowClosed || _savingLastExit || _navigationInFlight || _session is not { } owner)
             throw new OperationCanceledException();
@@ -4495,10 +4506,11 @@ public sealed partial class MainWindow : Window
                 throw new OperationCanceledException();
         }
 
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var usedFallback = false;
         var opened = await LoadSimulationCoreAsync(async session =>
         {
-            var paths = _storage.EnumerateAutosaveRecoveryCandidates().Prepend(preferred)
-                .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var paths = _storage.EnumerateAutosaveRecoveryCandidates().Prepend(preferred).Distinct(comparer);
             string? firstFailure = null;
             foreach (var path in paths)
             {
@@ -4525,7 +4537,9 @@ public sealed partial class MainWindow : Window
                     continue;
                 }
                 // Native has now accepted exactly these bytes. A vanished source
-                // or failed protection must not turn that success into another load.
+                // or failed protection must not turn that success into another load
+                // or make an alternate verified copy look like a rejected input.
+                usedFallback = !comparer.Equals(path, preferred);
                 var verified = acknowledgement is null ? path
                     : await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement, path);
                 if (repairLiveRecipe && !string.Equals(verified, path, OperatingSystem.IsWindows()
@@ -4538,7 +4552,7 @@ public sealed partial class MainWindow : Window
             }
             throw new InvalidDataException($"No usable autosave. {firstFailure}");
         }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);
-        return opened is { } committed ? committed.SourcePath : throw new OperationCanceledException();
+        return opened is { } committed ? new(committed.SourcePath, usedFallback) : throw new OperationCanceledException();
 
         static string FormatFailure(string path, Exception error) => $"'{Path.GetFileName(path)}': {error.Message}";
     }
