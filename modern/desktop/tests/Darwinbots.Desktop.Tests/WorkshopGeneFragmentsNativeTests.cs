@@ -86,4 +86,94 @@ public sealed class WorkshopGeneFragmentsNativeTests
             Assert.Contains(firing.Shots, packet => packet.Owner == key && packet.Kind == shotKind);
         }
     }
+
+    [Theory]
+    [InlineData(-180)]
+    [InlineData(180)]
+    public void CruiseSteersTowardEachPeripheralTarget(int verticalOffset)
+    {
+        using var engine = new NativeEngineClient(new WorldSetupOptions
+        {
+            Backend = "Cpu", Seed = 761, WorldWidth = 1400, WorldHeight = 900,
+            MutationSettings = MutationSettingsUpdate.Default with { Enabled = false },
+        });
+        const string fixedDna = "start 1 .fixpos store stop";
+        var target = new SpeciesImport("Target", fixedDna + " end", false, 0xff57b6df, 1, 12_000, 0, false, 0);
+        var swimmer = new SpeciesImport("Swimmer", "start 0 .setaim store 1 .fixpos store stop end",
+            false, 0xffa6d398, 1, 12_000, 0, false, 0);
+        engine.ImportSpeciesBatch([target with { InitialCount = 0 }, swimmer with { InitialCount = 0 }]);
+        engine.InsertSpeciesAt(target, [860, 450 + verticalOffset]);
+        engine.InsertSpeciesAt(swimmer, [500, 450]);
+        engine.Tick(3);
+
+        var ready = engine.Snapshot();
+        var actor = Find(ready, "Swimmer");
+        var neighbor = Find(ready, "Target");
+        Assert.Equal(0, actor.Vision.Eyes[4].Value);
+        Assert.Contains(actor.Vision.Eyes, eye => eye.Value > 0);
+        var before = HeadingError(actor, neighbor);
+        var cruise = new CruisingGene(12, 50).CompileClassicRpn();
+        engine.ReplaceDna(actor.Slot, actor.Generation, fixedDna + "\n" + cruise + "\nend");
+        engine.Tick(1);
+
+        var turned = engine.Snapshot();
+        var after = HeadingError(Find(turned, "Swimmer"), Find(turned, "Target"));
+        Assert.True(after < before - 0.15, $"Heading error changed from {before:F2} to {after:F2} radians.");
+    }
+
+    [Theory]
+    [InlineData(WorkshopTieMode.Drain, false, true)]
+    [InlineData(WorkshopTieMode.Drain, true, false)]
+    [InlineData(WorkshopTieMode.Share, true, true)]
+    [InlineData(WorkshopTieMode.Share, false, false)]
+    public void TieCardTransfersEnergyOnlyToItsIntendedNeighbor(
+        WorkshopTieMode mode, bool kin, bool expectsTie)
+    {
+        const int signal = 1_897;
+        const string holdPosition = "start 0 .setaim store 1 .fixpos store stop";
+        var targetDna = kin ? $"{holdPosition}\nstart {signal} .out1 store stop end" : holdPosition + " end";
+        using var engine = new NativeEngineClient(new WorldSetupOptions
+        {
+            Backend = "Cpu", Seed = 761, WorldWidth = 1400, WorldHeight = 900,
+            MutationSettings = MutationSettingsUpdate.Default with { Enabled = false },
+        });
+        var actorSpecies = new SpeciesImport("Builder", holdPosition + " end", false, 0xffa6d398, 1, 12_000, 0, false, 0);
+        var targetSpecies = new SpeciesImport("Neighbor", targetDna, false, 0xff57b6df, 1, 12_000, 0, false, 0);
+        engine.ImportSpeciesBatch([targetSpecies with { InitialCount = 0 }, actorSpecies with { InitialCount = 0 }]);
+        engine.InsertSpeciesAt(targetSpecies, [740, 450]);
+        engine.InsertSpeciesAt(actorSpecies, [500, 450]);
+        engine.Tick(3);
+
+        var ready = engine.Snapshot();
+        var actor = Find(ready, "Builder");
+        Assert.True(actor.Vision.Eyes[4].Value > 0);
+        var tie = new TieLeechGene(100, mode).CompileClassicRpn(new FamilyRecognitionGene(signal));
+        engine.ReplaceDna(actor.Slot, actor.Generation, holdPosition + "\n" + tie + "\nend");
+        engine.Tick(3);
+        var early = engine.Snapshot();
+        Assert.Equal(expectsTie ? 1 : 0, early.Ties.Count);
+        Assert.True(Find(early, "Neighbor").Energy <= Find(ready, "Neighbor").Energy);
+
+        engine.Tick(24);
+        var hardened = engine.Snapshot();
+        engine.Tick(3);
+        var after = engine.Snapshot();
+        Assert.Equal(expectsTie ? 1 : 0, after.Ties.Count);
+        var neighborGain = Find(after, "Neighbor").Energy - Find(hardened, "Neighbor").Energy;
+        if (!expectsTie)
+            Assert.InRange(neighborGain, -200, 0);
+        else if (mode == WorkshopTieMode.Share)
+            Assert.True(neighborGain > 100, $"Neighbor energy gain was {neighborGain}.");
+        else
+            Assert.True(neighborGain < -200, $"Neighbor energy gain was {neighborGain}.");
+    }
+
+    private static OrganismSnapshot Find(EngineSnapshot snapshot, string name) =>
+        Assert.Single(snapshot.Organisms, bot => snapshot.Species[(int)bot.Species].Name == name);
+
+    private static double HeadingError(OrganismSnapshot observer, OrganismSnapshot target)
+    {
+        var bearing = Math.Atan2(observer.Position[1] - target.Position[1], target.Position[0] - observer.Position[0]);
+        return Math.Abs(Math.IEEERemainder(bearing - observer.Aim / 200.0, Math.Tau));
+    }
 }
