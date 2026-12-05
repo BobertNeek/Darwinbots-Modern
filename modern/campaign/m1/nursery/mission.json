@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "nursery",
+  "qualification": "qualified",
+  "checkpoint": "nursery.db3s",
+  "sha256": "15c57568f75dc50f130fbe9d9a4faf606b18a0bc63bc4b1ff49ad3657784cec8",
+  "objective": "Swim east into the moving light. Gather 35 solar energy before your first offspring, then keep three family members alive for 12 cycles. You have 240 cycles.",
+  "restrictions": "Build a genome with at most 59 DNA blocks, including End. No shots or feeding ties."
+}

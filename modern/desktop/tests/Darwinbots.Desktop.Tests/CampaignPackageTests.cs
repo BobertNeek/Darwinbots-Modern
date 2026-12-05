@@ -12,6 +12,31 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class CampaignPackageTests
 {
     [Fact]
+    public async Task PackagedNurseryAcceptsAStarterAndStopsAtTheCycleBudget()
+    {
+        var package = Path.Combine(AppContext.BaseDirectory, "Campaign", "m1", "nursery");
+        using var manifest = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(package, "mission.json")));
+        var mission = manifest.RootElement;
+        Assert.Equal("qualified", mission.GetProperty("qualification").GetString());
+        Assert.Equal("nursery.db3s", mission.GetProperty("checkpoint").GetString());
+        var checkpoint = await File.ReadAllBytesAsync(Path.Combine(package, "nursery.db3s"));
+        await using var session = new SimulationSession(new NativeEngineClient(new WorldSetupOptions { Backend = "Cpu" }));
+
+        await session.LoadNurseryAttemptAsync(checkpoint, mission.GetProperty("sha256").GetString()!, "start stop end");
+        var started = session.LatestSnapshot;
+        Assert.Equal(0UL, started.Tick);
+        Assert.Equal("running", started.CampaignProgress?.Status);
+        Assert.Equal(4400, Assert.Single(started.Organisms).Energy);
+
+        await session.StepAsync(300);
+        var finished = session.LatestSnapshot;
+        Assert.Equal(240UL, finished.Tick);
+        var progress = Assert.IsType<CampaignProgress>(finished.CampaignProgress);
+        Assert.Equal("lost", progress.Status);
+        Assert.Equal("did_not_swim_into_moving_light", progress.Reason);
+    }
+
+    [Fact]
     public async Task CampaignStartChecksTheDigestAndNativeAdmissionBeforeReplacingThePond()
     {
         var directory = Directory.CreateTempSubdirectory("db2-campaign-package-");
