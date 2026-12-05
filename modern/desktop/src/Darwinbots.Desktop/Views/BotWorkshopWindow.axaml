@@ -31,6 +31,16 @@
             </ComboBox>
           </StackPanel>
         </Grid>
+        <StackPanel x:Name="DraftActions" IsVisible="False" Spacing="3">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SaveWorkshopDraftButton" Content="Save draft" Click="SaveWorkshopDraftClicked"
+                    ToolTip.Tip="Save these starting settings without adding a founder."/>
+            <Button x:Name="LoadWorkshopDraftButton" Content="Load draft…" Click="LoadWorkshopDraftClicked"
+                    ToolTip.Tip="Open a saved set of starting settings without adding a founder."/>
+          </StackPanel>
+          <TextBlock x:Name="WorkshopDraftStatus" IsVisible="False" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
         <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
         <StackPanel x:Name="ThrustPanel" Spacing="2">
           <TextBlock x:Name="ThrustReadout" FontWeight="SemiBold"/>

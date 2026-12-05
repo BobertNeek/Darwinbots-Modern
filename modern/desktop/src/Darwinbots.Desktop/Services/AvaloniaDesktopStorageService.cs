@@ -1077,6 +1077,8 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     internal Task SaveAlwaysShowButtonLabelsAsync(bool enabled) =>
         WriteProfileFileAsync(ButtonLabelsPreferencePath(), enabled ? "true"u8.ToArray() : "false"u8.ToArray());
 
+    internal string WorkshopDraftDirectory() => Path.Combine(ProfileDirectory(), "WorkshopDrafts");
+
     private string ButtonLabelsPreferencePath() => Path.Combine(ProfileDirectory(), "ui-button-labels.txt");
 
     public bool? LoadGraphClosePreference() => LoadGlobalBooleanPreference(GraphClosePreferenceKey, 50);
