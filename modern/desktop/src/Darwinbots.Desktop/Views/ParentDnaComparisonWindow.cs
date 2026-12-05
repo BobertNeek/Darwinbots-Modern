@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -31,32 +32,107 @@ internal sealed class ParentDnaComparisonWindow : Window
             Margin = new Thickness(0, 0, 0, 8),
         };
         AutomationProperties.SetHeadingLevel(heading, 1);
-        var details = new TextBox
+        var body = new StackPanel { Spacing = 8 };
+        var resultHeadline = Headline(comparison);
+        var headline = new TextBlock
         {
-            Name = "ParentDnaComparisonDetails", Text = Describe(comparison), IsReadOnly = true,
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            Name = "ParentDnaPlainResult", Text = resultHeadline,
+            FontSize = 21, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Focusable = true,
         };
-        ScrollViewer.SetHorizontalScrollBarVisibility(details, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        ScrollViewer.SetVerticalScrollBarVisibility(details, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-        AutomationProperties.SetName(details, "DNA comparison result");
+        AutomationProperties.SetHeadingLevel(headline, 2);
+        AutomationProperties.SetName(headline, resultHeadline);
+        body.Children.Add(headline);
+        body.Children.Add(new TextBlock
+        {
+            Name = "ParentDnaWhoAndWhen", Text = Explain(comparison), TextWrapping = TextWrapping.Wrap,
+        });
+        if (comparison.Pair is { } pair)
+        {
+            if (pair.Difference.Kind == DnaDifferenceKind.TooLarge)
+                body.Children.Add(new TextBlock
+                {
+                    Text = "The full comparison is too large to show here.", TextWrapping = TextWrapping.Wrap,
+                });
+            body.Children.Add(new TextBlock
+            {
+                Name = "ParentDnaInterpretationLimit",
+                Text = "This compares their DNA now, not at birth. It doesn’t tell you how either cell behaves.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+            var details = new TextBox
+            {
+                Name = "ParentDnaComparisonDetails", Text = Describe(pair), IsReadOnly = true,
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 158, IsVisible = false,
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(details, ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollBarVisibility(details, ScrollBarVisibility.Auto);
+            AutomationProperties.SetName(details, "DNA comparison result");
+            var showDetails = new CheckBox
+            {
+                Name = "ShowParentDnaDetails", Content = "Show DNA details", IsChecked = false,
+            };
+            AutomationProperties.SetName(showDetails, "Show DNA details");
+            showDetails.IsCheckedChanged += (_, _) => details.IsVisible = showDetails.IsChecked == true;
+            body.Children.Add(showDetails);
+            body.Children.Add(details);
+        }
+
+        var scroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = body,
+        };
         DockPanel.SetDock(heading, Dock.Top);
         DockPanel.SetDock(close, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(16), Children = { heading, close, details } };
-        Opened += (_, _) => details.Focus(NavigationMethod.Tab);
+        Content = new DockPanel { Margin = new Thickness(16), Children = { heading, close, scroll } };
+        Opened += (_, _) => headline.Focus(NavigationMethod.Tab);
     }
 
-    internal static string Describe(DnaParentComparison comparison)
+    private static string Headline(DnaParentComparison comparison)
     {
         if (comparison.Pair is not { } pair)
             return comparison.Status switch
             {
-                DnaParentComparisonStatus.NoParent => "This cell has no recorded parent.",
-                DnaParentComparisonStatus.CellUnavailable => "This cell is no longer available. Select a living cell and try again.",
-                DnaParentComparisonStatus.ParentUnavailable =>
-                    "No living parent can be confirmed for this cell. DNA from its birth isn’t available here.",
-                _ => "Parent DNA comparison isn’t available for this world.",
+                DnaParentComparisonStatus.NoParent => "No parent recorded",
+                DnaParentComparisonStatus.CellUnavailable => "This cell is no longer available",
+                DnaParentComparisonStatus.ParentUnavailable => "Couldn’t confirm a living parent",
+                _ => "DNA comparison unavailable",
             };
 
+        return pair.Difference switch
+        {
+            { Kind: DnaDifferenceKind.Same } => "Their DNA code matches",
+            { Kind: DnaDifferenceKind.TooLarge } => "Their DNA code differs",
+            { TotalChanges: 1, Rows: { Count: 1 } rows } => rows[0].Operation switch
+            {
+                DnaChangeOperation.Added => "One extra piece of DNA in this cell",
+                DnaChangeOperation.Removed => "One fewer piece of DNA in this cell",
+                _ => "One piece of DNA is different",
+            },
+            { TotalChanges: 1 } => "One piece of DNA is different",
+            { TotalChanges: > 1 } difference => $"{difference.TotalChanges:N0} pieces of DNA are different",
+            _ => "Their DNA code differs",
+        };
+    }
+
+    private static string Explain(DnaParentComparison comparison)
+    {
+        if (comparison.Pair is { } pair)
+            return $"Cell #{pair.Child.AbsoluteId} and its parent #{pair.Parent.AbsoluteId} at cycle {pair.Cycle:N0}.";
+
+        return comparison.Status switch
+        {
+            DnaParentComparisonStatus.NoParent => "The game has no parent on record for this cell.",
+            DnaParentComparisonStatus.CellUnavailable => "Select a living cell and try again.",
+            DnaParentComparisonStatus.ParentUnavailable =>
+                "The game needs both cells to compare their DNA. It can’t look up DNA from birth here.",
+            _ => "The game couldn’t compare this cell’s DNA with its parent in this world.",
+        };
+    }
+
+    private static string Describe(LiveDnaParentPair pair)
+    {
         var lines = new List<string>
         {
             $"Compared with the live parent at cycle {pair.Cycle:N0}, not at birth.",

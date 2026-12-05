@@ -40,14 +40,18 @@ public sealed class ParentDnaComparisonRenderedTests
                 Paint(window);
                 var before = await session.SaveAsync();
                 var comparison = await Open(window);
-                var reading = Result(comparison);
+                AssertPlainResult(comparison, "One extra piece of DNA in this cell", 0);
+                Capture(comparison, "parent-dna-added.png");
+                var reading = ShowTechnicalDetails(comparison);
                 Assert.Equal("DNA comparison result", AutomationProperties.GetName(reading));
-                Assert.Contains("not at birth", reading.Text, StringComparison.Ordinal);
                 Assert.Contains("1 DNA block difference.", reading.Text, StringComparison.Ordinal);
                 Assert.Contains("Added in selected cell, block 5: mod", reading.Text, StringComparison.Ordinal);
                 Assert.DoesNotContain("Removed", reading.Text, StringComparison.Ordinal);
                 Assert.Equal(before, await session.SaveAsync());
-                Capture(comparison, "parent-dna-added.png");
+                Capture(comparison, "parent-dna-added-details.png");
+                Press(comparison, Key.Space, PhysicalKey.Space);
+                Paint(comparison);
+                Assert.False(reading.IsEffectivelyVisible);
                 Press(comparison, Key.Escape, PhysicalKey.Escape);
                 await Until(() => !comparison.IsVisible);
 
@@ -56,9 +60,13 @@ public sealed class ParentDnaComparisonRenderedTests
                 focus = grandchild;
                 ArrangeFollowedSnapshot(window, session.LatestSnapshot);
                 var match = await Open(window);
-                Assert.Contains("Their DNA instructions match at this cycle.", Result(match).Text, StringComparison.Ordinal);
+                match.Width = match.MinWidth;
+                match.Height = match.MinHeight;
+                Paint(match);
+                AssertPlainResult(match, "Their DNA code matches", 0);
+                Capture(match, "parent-dna-match-minimum.png");
+                Assert.Contains("Their DNA instructions match at this cycle.", ShowTechnicalDetails(match).Text, StringComparison.Ordinal);
                 Assert.Equal(before, await session.SaveAsync());
-                Capture(match, "parent-dna-match.png");
 
                 // Application calls this same refresh/invalidation on a successful world replacement.
                 worldGeneration++;
@@ -68,8 +76,12 @@ public sealed class ParentDnaComparisonRenderedTests
                 ArrangeFollowedSnapshot(window, session.LatestSnapshot);
                 await session.RemoveAsync(parent.Key.Slot, parent.Key.Generation);
                 var noParent = await Open(window);
-                Assert.Contains("No living parent can be confirmed for this cell", Result(noParent).Text, StringComparison.Ordinal);
-                Assert.DoesNotContain("block 5", Result(noParent).Text, StringComparison.Ordinal);
+                Assert.Equal("Couldn’t confirm a living parent", GetText(noParent, "ParentDnaPlainResult").Text);
+                Assert.Contains("needs both cells", GetText(noParent, "ParentDnaWhoAndWhen").Text, StringComparison.Ordinal);
+                Assert.Empty(noParent.GetVisualDescendants().OfType<CheckBox>()
+                    .Where(control => control.Name == "ShowParentDnaDetails"));
+                Assert.Empty(noParent.GetVisualDescendants().OfType<TextBox>()
+                    .Where(control => control.Name == "ParentDnaComparisonDetails"));
                 Capture(noParent, "parent-dna-unavailable.png");
                 Press(noParent, Key.Escape, PhysicalKey.Escape);
                 await Until(() => !noParent.IsVisible);
@@ -82,14 +94,14 @@ public sealed class ParentDnaComparisonRenderedTests
             if (Environment.GetEnvironmentVariable("DARWINBOTS_PARENT_DNA_SEED37_FIXTURES") is { Length: > 0 } fixtures)
             {
                 await ReplayCut(Path.Combine(fixtures, "cycle112.db3s"), 81, 112,
-                    "Added in selected cell, block 33: mod", "pond-seed37-insertion.png");
+                    "One extra piece of DNA in this cell", "Added in selected cell, block 33: mod", "pond-seed37-insertion");
                 await ReplayCut(Path.Combine(fixtures, "cycle319.db3s"), 142, 319,
-                    "Their DNA instructions match at this cycle.", "pond-seed37-inherited.png");
+                    "Their DNA code matches", "Their DNA instructions match at this cycle.", "pond-seed37-inherited");
             }
         }, CancellationToken.None);
     }
 
-    private static async Task ReplayCut(string path, ulong id, int cycle, string message, string capture)
+    private static async Task ReplayCut(string path, ulong id, int cycle, string headline, string message, string capture)
     {
         var original = await File.ReadAllBytesAsync(path);
         var engine = new NativeEngineClient(backend: "Cpu", capacity: 256, seed: 37);
@@ -106,11 +118,15 @@ public sealed class ParentDnaComparisonRenderedTests
             window.Show();
             Paint(window);
             var dialog = await Open(window);
-            Assert.Contains($"cycle {cycle}, not at birth", Result(dialog).Text, StringComparison.Ordinal);
-            Assert.Contains(message, Result(dialog).Text, StringComparison.Ordinal);
+            AssertPlainResult(dialog, headline, cycle);
+            Assert.Contains($"Cell #{id}", GetText(dialog, "ParentDnaWhoAndWhen").Text, StringComparison.Ordinal);
+            Capture(dialog, $"{capture}.png");
+            var reading = ShowTechnicalDetails(dialog);
+            Assert.Contains($"cycle {cycle}, not at birth", reading.Text, StringComparison.Ordinal);
+            Assert.Contains(message, reading.Text, StringComparison.Ordinal);
             Assert.Equal(original, await session.SaveAsync());
             Assert.Equal(original, await File.ReadAllBytesAsync(path));
-            Capture(dialog, capture);
+            Capture(dialog, $"{capture}-details.png");
             Press(dialog, Key.Escape, PhysicalKey.Escape);
             await Until(() => !dialog.IsVisible);
         }
@@ -127,8 +143,52 @@ public sealed class ParentDnaComparisonRenderedTests
         typeof(RobotDetailsWindow).GetMethod("SetFollowedSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(window, [snapshot, null, refreshDna]);
 
+    private static TextBlock GetText(Window window, string name) =>
+        Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), element => element.Name == name);
+
     private static TextBox Result(Window window) =>
         Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), element => element.Name == "ParentDnaComparisonDetails");
+
+    private static void AssertPlainResult(Window dialog, string expected, int cycle)
+    {
+        var headline = GetText(dialog, "ParentDnaPlainResult");
+        var who = GetText(dialog, "ParentDnaWhoAndWhen");
+        var limit = GetText(dialog, "ParentDnaInterpretationLimit");
+        var close = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.Name == "CloseParentDnaComparison");
+        foreach (var control in new Control[] { headline, who, limit, close })
+        {
+            Assert.True(control.IsEffectivelyVisible);
+            var location = Assert.IsType<Point>(control.TranslatePoint(default, dialog));
+            Assert.True(location.X >= 0 && location.Y >= 0);
+            Assert.True(location.X + control.Bounds.Width <= dialog.ClientSize.Width);
+            Assert.True(location.Y + control.Bounds.Height <= dialog.ClientSize.Height);
+        }
+        Assert.Equal(expected, headline.Text);
+        Assert.Equal(expected, AutomationProperties.GetName(headline));
+        Assert.Same(headline, dialog.FocusManager?.GetFocusedElement());
+        Assert.Contains($"at cycle {cycle}", who.Text, StringComparison.Ordinal);
+        Assert.Contains("now, not at birth", limit.Text, StringComparison.Ordinal);
+        Assert.Contains("doesn’t tell you how either cell behaves", limit.Text, StringComparison.Ordinal);
+        Assert.False(Result(dialog).IsEffectivelyVisible);
+    }
+
+    private static TextBox ShowTechnicalDetails(Window dialog)
+    {
+        var show = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>(), element => element.Name == "ShowParentDnaDetails");
+        Assert.False(show.IsChecked == true);
+        Assert.True(show.IsEffectivelyVisible);
+        Assert.Equal("Show DNA details", AutomationProperties.GetName(show));
+        for (var i = 0; i < 15 && !ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), show); ++i)
+            Press(dialog, Key.Tab, PhysicalKey.Tab);
+        Assert.Same(show, dialog.FocusManager?.GetFocusedElement());
+        Press(dialog, Key.Space, PhysicalKey.Space);
+        Paint(dialog);
+        Assert.True(show.IsChecked == true);
+        var reading = Result(dialog);
+        Assert.True(reading.IsEffectivelyVisible);
+        Assert.True(reading.IsReadOnly);
+        return reading;
+    }
 
     private static async Task<Window> Open(RobotDetailsWindow owner)
     {
@@ -143,8 +203,7 @@ public sealed class ParentDnaComparisonRenderedTests
         await Until(() => owner.OwnedWindows.Any(window => window is { IsVisible: true, Title: "Compare DNA with parent" }));
         var dialog = Assert.Single(owner.OwnedWindows, window => window is { IsVisible: true, Title: "Compare DNA with parent" });
         Paint(dialog);
-        Assert.True(Result(dialog).IsEffectivelyVisible);
-        Assert.True(Result(dialog).IsReadOnly);
+        Assert.True(GetText(dialog, "ParentDnaPlainResult").IsEffectivelyVisible);
         return dialog;
     }
 
