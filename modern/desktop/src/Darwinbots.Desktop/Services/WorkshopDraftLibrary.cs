@@ -96,7 +96,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
             FileOptions.Asynchronous);
         var bytes = new byte[MaxBytes + 1];
-        var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwIfEndOfStream: false);
+        var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false);
         if (read > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
         var draft = JsonSerializer.Deserialize<DraftFile>(bytes.AsSpan(0, read), Json)
             ?? throw new InvalidDataException("Missing Workshop draft.");
