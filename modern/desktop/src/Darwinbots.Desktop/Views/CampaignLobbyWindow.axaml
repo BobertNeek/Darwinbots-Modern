@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:desktop="using:Darwinbots.Desktop"
+        x:Class="Darwinbots.Desktop.Views.CampaignLobbyWindow"
+        Title="Campaign" CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" WindowDecorations="None"
+        Background="#F2252C2B" Foreground="#F0F3EE"
+        FontFamily="{x:Static desktop:DesktopFonts.Body}" FontSize="14">
+  <Window.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="12,10"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="BorderThickness" Value="3,0,0,0"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBoxItem:selected">
+      <Setter Property="BorderBrush" Value="#A6D398"/>
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#34483A"/>
+    </Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#415945"/>
+    </Style>
+    <Style Selector="ListBoxItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#A6D398"/>
+      <Setter Property="BorderThickness" Value="3,1,1,1"/>
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="#56605B" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+    <Grid RowDefinitions="48,*,Auto">
+      <Border BorderBrush="#56605B" BorderThickness="0,0,0,1" Padding="16,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Campaign" FontFamily="{x:Static desktop:DesktopFonts.Heading}" FontSize="24"
+                     VerticalAlignment="Center"/>
+          <Button x:Name="BackToPond" Grid.Column="1" Content="Back to pond" Click="BackToPond_Click"
+                  IsCancel="True" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+      <Grid x:Name="MissionBody" Grid.Row="1" ColumnDefinitions="220,*" RowDefinitions="*,0">
+        <ListBox x:Name="MissionList" AutomationProperties.Name="Campaign missions"
+                 Background="#202725" SelectionChanged="MissionList_SelectionChanged"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+        <Border x:Name="BriefPane" Grid.Column="1" BorderBrush="#56605B" BorderThickness="1,0,0,0">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12" Margin="16">
+              <TextBlock x:Name="MissionTitle" FontFamily="{x:Static desktop:DesktopFonts.Heading}"
+                         FontSize="24" TextWrapping="Wrap"/>
+              <TextBlock x:Name="MissionBrief" Foreground="#B0B9B2" TextWrapping="Wrap"/>
+              <TextBlock Text="Objective" FontFamily="{x:Static desktop:DesktopFonts.Heading}" FontSize="12"/>
+              <TextBlock x:Name="MissionObjective" TextWrapping="Wrap"/>
+              <TextBlock x:Name="RestrictionsHeading" Text="Limits"
+                         FontFamily="{x:Static desktop:DesktopFonts.Heading}" FontSize="12"/>
+              <TextBlock x:Name="RestrictionsText" Foreground="#B0B9B2" TextWrapping="Wrap"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+      <Border Grid.Row="2" BorderBrush="#56605B" BorderThickness="0,1,0,0" Padding="16,8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock x:Name="MissionStatus" Foreground="#B0B9B2" FontSize="13"
+                     AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Button x:Name="StartMission" Grid.Column="1" Content="Start mission" Click="StartMission_Click"
+                  Background="#A6D398" Foreground="#202725" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

@@ -20,7 +20,7 @@ public sealed class ControlSurfaceBindingTests
         var surfaces = new[]
         {
             // Includes finding the Workshop founder and comparing its offspring DNA.
-            new Surface("MainWindow.axaml", typeof(MainWindow), 70),
+            new Surface("MainWindow.axaml", typeof(MainWindow), 71),
             // Compact setup adds one shared culture/settings tab handler; the original 23 still apply.
             new Surface("SetupWindow.axaml", typeof(SetupWindow), 25),
             new Surface("AdvancedSettingsWindow.axaml", typeof(AdvancedSettingsWindow), 4),
@@ -28,6 +28,7 @@ public sealed class ControlSurfaceBindingTests
             new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 3),
             // Includes selecting the starting recipe and saving/loading a draft.
             new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 7),
+            new Surface("CampaignLobbyWindow.axaml", typeof(CampaignLobbyWindow), 3),
         };
 
         foreach (var surface in surfaces)
