@@ -314,6 +314,9 @@
           <TextBlock x:Name="EvolutionNextAction" IsVisible="False" FontSize="12" FontWeight="SemiBold"
                      Text="Press Play to see if your founder divides." TextWrapping="Wrap"
                      Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="CompareWorkshopFamilyDna" Content="Compare DNA with your founder" IsVisible="False"
+                  HorizontalAlignment="Left" FontSize="12" Click="CompareWorkshopFamilyDna_Click"
+                  AutomationProperties.HelpText="See how this offspring’s DNA compares with your living founder’s DNA now."/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
           <Button x:Name="FindOffspringButton" Content="{Binding FindOffspringLabel}"
