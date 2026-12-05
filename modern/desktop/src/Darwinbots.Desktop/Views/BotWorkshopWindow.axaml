@@ -1,6 +1,19 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Darwinbots.Desktop.Controls"
+        xmlns:desktop="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Bot workshop"
         Width="510" Height="480" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="ToggleButton.rackDisclosure">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="4,3"/>
+    </Style>
+    <Style Selector="ToggleButton.rackDisclosure:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+  </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource WindowBrush}">
     <StackPanel Margin="18,16,18,8" Spacing="4">
       <TextBlock Text="Build a founder" FontSize="23" FontWeight="SemiBold"/>
@@ -59,8 +72,8 @@
           <StackPanel Spacing="4">
             <TextBlock Text="Divide When Full" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock x:Name="SplitReadout" FontWeight="SemiBold"/>
-            <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="500" LargeChange="2000"
-                    TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+            <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="50" LargeChange="500"
+                    TickFrequency="50" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
                     AutomationProperties.Name="Energy threshold to try dividing"/>
             <TextBlock x:Name="SplitHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="OffspringShareReadout" FontWeight="SemiBold" Margin="0,3,0,0"/>
@@ -72,9 +85,10 @@
                        TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
           </StackPanel>
         </Border>
+        <controls:WorkshopGeneRack x:Name="SnapInGenes"/>
         <Expander x:Name="GeneratedDnaSection" Header="See generated DNA" IsExpanded="False" HorizontalAlignment="Stretch">
           <TextBox x:Name="DnaPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                   Height="136" FontFamily="monospace" AutomationProperties.Name="Generated DNA"/>
+                   Height="136" FontFamily="{x:Static desktop:DesktopFonts.Editor}" AutomationProperties.Name="Generated DNA"/>
         </Expander>
       </StackPanel>
     </ScrollViewer>

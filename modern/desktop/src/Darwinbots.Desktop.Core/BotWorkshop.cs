@@ -18,7 +18,11 @@ public static class BotWorkshop
         Build(name, style, thrust, startingEnergy, splitThreshold, DefaultOffspringSharePercent);
 
     public static SpeciesImport Build(string name, FounderStyle style, int thrust, int startingEnergy,
-        int splitThreshold, int offspringSharePercent)
+        int splitThreshold, int offspringSharePercent) =>
+        Build(name, style, thrust, startingEnergy, splitThreshold, offspringSharePercent, null);
+
+    public static SpeciesImport Build(string name, FounderStyle style, int thrust, int startingEnergy,
+        int splitThreshold, int offspringSharePercent, WorkshopGeneRackRecipe? snapInGenes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.Length > 36 || name.Any(char.IsControl))
@@ -94,7 +98,10 @@ public static class BotWorkshop
             _ => throw new ArgumentOutOfRangeException(nameof(style)),
         };
 
-        var dna = ComposeClassicRpn(behavior, new DivideWhenFullGene(splitThreshold, offspringSharePercent));
+        var divide = new DivideWhenFullGene(splitThreshold, offspringSharePercent);
+        var dna = snapInGenes is { IsEmpty: false } rack
+            ? ComposeClassicRpn(style == FounderStyle.SunCell ? behavior : string.Empty, rack.CompileWith(divide))
+            : ComposeClassicRpn(behavior, divide);
         var plant = style == FounderStyle.SunCell;
         var color = style switch
         {
@@ -156,7 +163,7 @@ public static class BotWorkshop
     }
 }
 
-internal enum WorkshopGeneSlot { Reproduction }
+internal enum WorkshopGeneSlot { Reproduction, FamilySignal, Cruising, Hunting, Defense, Tie }
 
 internal interface IWorkshopGene
 {

@@ -16,6 +16,7 @@ public sealed partial class BotWorkshopWindow : Window
     public BotWorkshopWindow()
     {
         InitializeComponent();
+        SnapInGenes.RecipeChanged += (_, _) => { if (_ready) UpdatePreview(); };
         _ready = true;
         StyleSelector.SelectedIndex = 0;
         Closing += (_, args) => { if (_draftOperation) args.Cancel = true; };
@@ -56,7 +57,6 @@ public sealed partial class BotWorkshopWindow : Window
             FounderName.Text = name;
         _suggestedName = name;
         DescriptionText.Text = description;
-        ThrustPanel.IsVisible = Style != FounderStyle.SunCell;
         SplitSlider.Value = BotWorkshop.SplitThreshold(Style);
         UpdatePreview();
     }
@@ -68,6 +68,7 @@ public sealed partial class BotWorkshopWindow : Window
 
     private void UpdatePreview()
     {
+        ThrustPanel.IsVisible = Style != FounderStyle.SunCell && SnapInGenes.Read().IsEmpty;
         ThrustReadout.Text = $"Swimming effort: {ThrustSlider.Value:N0}";
         EnergyReadout.Text = $"Energy at release: {EnergySlider.Value:N0}";
         SplitReadout.Text = $"Try dividing above {SplitSlider.Value:N0} energy";
@@ -78,9 +79,12 @@ public sealed partial class BotWorkshopWindow : Window
         DnaPreview.Text = ReadRecipe("Preview").Build().Dna;
     }
 
-    private WorkshopFounderRecipe ReadRecipe(string name) =>
-        new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value,
-            (int)OffspringShareSlider.Value);
+    private WorkshopFounderRecipe ReadRecipe(string name)
+    {
+        var rack = SnapInGenes.Read();
+        return new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value,
+            (int)OffspringShareSlider.Value, rack.IsEmpty ? null : rack);
+    }
 
     private void UseStartingRecipeClicked(object? sender, RoutedEventArgs e)
     {
@@ -97,6 +101,7 @@ public sealed partial class BotWorkshopWindow : Window
         EnergySlider.Value = recipe.StartingEnergy;
         SplitSlider.Value = recipe.SplitThreshold;
         OffspringShareSlider.Value = recipe.OffspringSharePercent;
+        SnapInGenes.Restore(recipe.SnapInGenes);
         FounderName.Text = name;
         UpdatePreview();
         FounderName.Focus();

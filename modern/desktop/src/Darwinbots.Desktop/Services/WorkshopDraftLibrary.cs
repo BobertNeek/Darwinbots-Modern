@@ -7,9 +7,10 @@ using Darwinbots.Desktop.Core;
 namespace Darwinbots.Desktop.Services;
 
 internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold,
-    int OffspringSharePercent = BotWorkshop.DefaultOffspringSharePercent)
+    int OffspringSharePercent = BotWorkshop.DefaultOffspringSharePercent, WorkshopGeneRackRecipe? SnapInGenes = null)
 {
-    public SpeciesImport Build() => BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold, OffspringSharePercent);
+    public SpeciesImport Build() =>
+        BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold, OffspringSharePercent, SnapInGenes);
 }
 
 internal sealed record WorkshopDraftList(IReadOnlyList<WorkshopFounderRecipe> Recipes, int Unreadable);
@@ -20,6 +21,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
     private const string Kind = "darwinbots.workshop-draft";
     private const int LegacyVersion = 1;
     private const int OffspringShareVersion = 2;
+    private const int RackVersion = 3;
     private const int MaxBytes = 1024;
     private const string Suffix = ".workshop-draft.json";
     private static readonly JsonSerializerOptions Json = new()
@@ -37,10 +39,13 @@ internal sealed class WorkshopDraftLibrary(string directory)
         var path = Path.Combine(directory, key + Suffix);
         // Keep version 1 and its bytes for the historical 35% program.
         var customShare = validated.OffspringSharePercent != BotWorkshop.DefaultOffspringSharePercent;
-        var draft = new DraftFile(Kind, customShare ? OffspringShareVersion : LegacyVersion,
+        var rack = validated.SnapInGenes is { IsEmpty: false } configured ? configured : null;
+        var version = rack is not null ? RackVersion : customShare ? OffspringShareVersion : LegacyVersion;
+        var draft = new DraftFile(Kind, version,
             validated.Name, StyleName(validated.Style), validated.Thrust, validated.StartingEnergy,
             validated.SplitThreshold, ProgramFingerprint(validated),
-            customShare ? JsonSerializer.SerializeToElement(validated.OffspringSharePercent) : default);
+            version != LegacyVersion ? JsonSerializer.SerializeToElement(validated.OffspringSharePercent) : default,
+            rack is not null ? JsonSerializer.SerializeToElement(rack, Json) : default);
         var contents = JsonSerializer.SerializeToUtf8Bytes(draft, Json);
         if (contents.Length > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
@@ -108,12 +113,20 @@ internal sealed class WorkshopDraftLibrary(string directory)
             ?? throw new InvalidDataException("Missing Workshop draft.");
         if (draft.Kind != Kind)
             throw new InvalidDataException("Unsupported Workshop draft format.");
+        var hasRack = draft.Version == RackVersion;
+        if (draft.SnapInGenes.ValueKind != (hasRack ? JsonValueKind.Object : JsonValueKind.Undefined))
+            throw new InvalidDataException("Unsupported Workshop gene rack.");
+        var rack = hasRack ? draft.SnapInGenes.Deserialize<WorkshopGeneRackRecipe>(Json) : null;
+        if (hasRack && rack is not { IsEmpty: false })
+            throw new InvalidDataException("The Workshop draft has no equipped genes.");
         var share = draft.Version switch
         {
             LegacyVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Undefined =>
                 BotWorkshop.DefaultOffspringSharePercent,
             OffspringShareVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
-                && draft.OffspringSharePercent.TryGetInt32(out var value) && value != BotWorkshop.DefaultOffspringSharePercent => value,
+                && draft.OffspringSharePercent.TryGetInt32(out var custom) && custom != BotWorkshop.DefaultOffspringSharePercent => custom,
+            RackVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
+                && draft.OffspringSharePercent.TryGetInt32(out var value) => value,
             _ => throw new InvalidDataException("Unsupported Workshop draft version or offspring share."),
         };
         var style = draft.Style switch
@@ -123,7 +136,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
             "sun-cell" => FounderStyle.SunCell,
             _ => throw new InvalidDataException("Unsupported Workshop behavior."),
         };
-        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold, share));
+        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold, share, rack));
         if (Path.GetFileName(path) != Key(recipe.Name) + Suffix
             || draft.ProgramSha256 != ProgramFingerprint(recipe))
             throw new InvalidDataException("The Workshop draft no longer matches its saved program.");
@@ -133,7 +146,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
     private static WorkshopFounderRecipe Check(WorkshopFounderRecipe recipe)
     {
         if (recipe.Name is not { } name || name != name.Trim()
-            || recipe.Thrust % 5 != 0 || recipe.StartingEnergy % 500 != 0 || recipe.SplitThreshold % 500 != 0)
+            || recipe.Thrust % 5 != 0 || recipe.StartingEnergy % 500 != 0 || recipe.SplitThreshold % 50 != 0)
             throw new InvalidDataException("Unsupported Workshop draft settings.");
         _ = recipe.Build(); // existing Workshop limits apply; nothing is loaded into the engine
         return recipe;
@@ -164,5 +177,6 @@ internal sealed class WorkshopDraftLibrary(string directory)
 
     private sealed record DraftFile(string Kind, int Version, string Name, string Style, int Thrust,
         int StartingEnergy, int SplitThreshold, string ProgramSha256,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement OffspringSharePercent = default);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement OffspringSharePercent = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SnapInGenes = default);
 }
