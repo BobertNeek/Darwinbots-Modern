@@ -152,6 +152,14 @@ public sealed class WorldViewport : Control
     public bool ShowMovementVectors { get => _showMovementVectors; set { _showMovementVectors = value; InvalidateVisual(); } }
     public bool ShowShotImpacts { get => _showShotImpacts; set { _showShotImpacts = value; InvalidateVisual(); } }
     public bool ShowResourceGauges { get => _showResourceGauges; set { _showResourceGauges = value; InvalidateVisual(); } }
+    // The inspection tool reads this only while open. Use the selected identity
+    // and retained presentation frame, never a second engine poll or a guess.
+    internal RetinalInspectionSample? ReadRetinalInspection() =>
+        _snapshot.NativeCycle is { } cycle && _selectedKey is { } key
+        && _organismsByKey.TryGetValue(key, out var actor)
+        && actor is { Exists: true, IsHidden: false, IsCorpse: false }
+            ? new(_snapshot.Tick, cycle, actor) : null;
+
     public bool HasBackgroundImage => _backgroundImage is not null;
     public WorldOverlayProjection OverlayProjection => WorldOverlayProjection.Create(
         _selectedKey is { } selected && _organismsByKey.TryGetValue(selected, out var organism)

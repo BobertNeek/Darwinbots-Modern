@@ -6,6 +6,27 @@ namespace Darwinbots.Desktop.Core.Tests;
 public sealed class NativeSnapshotParserTests
 {
     [Theory]
+    [InlineData("", null, null)]
+    [InlineData(",\"can_see\":false,\"can_execute_dna\":true", false, true)]
+    [InlineData(",\"can_see\":true,\"can_execute_dna\":false", true, false)]
+    [InlineData(",\"can_see\":null,\"can_execute_dna\":false", null, false)]
+    public void NativeRetinalAvailabilityPreservesFalseVersusUnpublishedFlags(
+        string additionalFlags, bool? seeing, bool? executingDna)
+    {
+        const string actor = "{\"id\":{\"slot\":3,\"generation\":2},\"position\":[5,8],\"velocity\":[0,0],\"flags\":{\"exists\":true";
+        var rest = "\"organisms\":[" + actor + additionalFlags + "}}]}";
+        var native = Assert.Single(NativeSnapshotParser.Parse("{\"tick\":12,\"native_cycle\":12," + rest, "CPU").Organisms);
+        Assert.Equal(seeing, native.NativeCanSee);
+        Assert.Equal(executingDna, native.NativeCanExecuteDna);
+        var modern = Assert.Single(NativeSnapshotParser.Parse("{\"tick\":12," + rest, "CPU").Organisms);
+        Assert.Null(modern.NativeCanSee);
+        Assert.Null(modern.NativeCanExecuteDna);
+        var json = System.Text.Json.JsonSerializer.Serialize(native);
+        Assert.DoesNotContain(nameof(OrganismSnapshot.NativeCanSee), json, StringComparison.Ordinal);
+        Assert.DoesNotContain(nameof(OrganismSnapshot.NativeCanExecuteDna), json, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("", null)]
     [InlineData(",\"founder_name\":null", null)]
     [InlineData(",\"founder_name\":\"Oracle, Mixed Case.TXT\"", "Oracle, Mixed Case.TXT")]

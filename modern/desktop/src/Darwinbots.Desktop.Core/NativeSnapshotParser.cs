@@ -53,7 +53,11 @@ public static class NativeSnapshotParser
             IsCorpse = organism.Flags?.Corpse ?? false,
             IsHidden = organism.Flags?.Hidden ?? false,
             Phenotype = ParsePhenotype(organism.Phenotype, preserveSkin),
-            Vision = ParseVision(organism.Vision),
+            Vision = ParseVision(organism.Vision, out var completeVision),
+            HasNativeRetinalSample = preserveSkin && completeVision &&
+                organism.Flags is { Exists: true, Corpse: false, Hidden: false, Dead: false },
+            NativeCanSee = preserveSkin ? organism.Flags?.CanSee : null,
+            NativeCanExecuteDna = preserveSkin ? organism.Flags?.CanExecuteDna : null,
             CurrentGene = organism.CurrentGene,
             ConditionCount = organism.ConditionCount,
             BirthCycle = organism.BirthCycle,
@@ -516,24 +520,33 @@ public static class NativeSnapshotParser
                 ParseSkin(phenotype.Skin, preserveSkin),
                 phenotype.AccumulatedMutations);
 
-    private static VisionSnapshot ParseVision(NativeVision? vision)
+    private static VisionSnapshot ParseVision(NativeVision? vision, out bool complete)
     {
         var defaults = VisualSnapshotDefaults.DefaultEyes();
+        complete = vision is { FocusEye: >= 0 and <= 8, Eyes.Length: 9 };
         if (vision?.Eyes is { } eyes)
         {
             for (var index = 0; index < Math.Min(defaults.Length, eyes.Length); index++)
             {
                 var eye = eyes[index];
+                complete = complete && eye is { Direction: not null, Width: not null, Value: not null,
+                    CenterRadians: float center, HalfWidthRadians: float half, Range: float range }
+                    && float.IsFinite(center) && float.IsFinite(half) && float.IsFinite(range)
+                    && half is >= 0f and <= MathF.PI && range >= 0f;
+                if (eye is null) continue;
+                // Preserve the old partial-row projection; truthful presence is separate.
                 defaults[index] = new EyeSnapshot(
-                    eye.Direction,
-                    eye.Width,
-                    eye.CenterRadians,
-                    eye.HalfWidthRadians,
-                    eye.Range,
-                    eye.Value);
+                    eye.Direction ?? 0,
+                    eye.Width ?? 0,
+                    eye.CenterRadians ?? 0f,
+                    eye.HalfWidthRadians ?? 0f,
+                    eye.Range ?? 0f,
+                    eye.Value ?? 0);
             }
         }
-        return new VisionSnapshot((byte)Math.Clamp(vision?.FocusEye ?? 4, 0, 8), defaults);
+        // An omitted focus used to deserialize to zero if the object was present.
+        var focus = vision is null ? 4 : vision.FocusEye ?? 0;
+        return new VisionSnapshot((byte)Math.Clamp(focus, 0, 8), defaults);
     }
 
     private static SkinPointSnapshot[] ParseSkin(NativeSkinPoint[]? skin, bool preserveSkin)
@@ -1022,7 +1035,10 @@ public static class NativeSnapshotParser
 
     private sealed record NativeOrganismFlags([property: JsonPropertyName("corpse")] bool Corpse,
         [property: JsonPropertyName("hidden")] bool Hidden,
-        [property: JsonPropertyName("exists")] bool? Exists);
+        [property: JsonPropertyName("dead")] bool Dead,
+        [property: JsonPropertyName("exists")] bool? Exists,
+        [property: JsonPropertyName("can_see")] bool? CanSee,
+        [property: JsonPropertyName("can_execute_dna")] bool? CanExecuteDna);
 
     private sealed record NativeMutationProfile(
         [property: JsonPropertyName("point")] NativeMutationRate? Point,
@@ -1073,16 +1089,16 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("accumulated_mutations")] uint AccumulatedMutations);
 
     private sealed record NativeVision(
-        [property: JsonPropertyName("focus_eye")] int FocusEye,
-        [property: JsonPropertyName("eyes")] NativeEye[]? Eyes);
+        [property: JsonPropertyName("focus_eye")] int? FocusEye,
+        [property: JsonPropertyName("eyes")] NativeEye?[]? Eyes);
 
     private sealed record NativeEye(
-        [property: JsonPropertyName("direction")] int Direction,
-        [property: JsonPropertyName("width")] int Width,
-        [property: JsonPropertyName("center_radians")] float CenterRadians,
-        [property: JsonPropertyName("half_width_radians")] float HalfWidthRadians,
-        [property: JsonPropertyName("range")] float Range,
-        [property: JsonPropertyName("value")] int Value);
+        [property: JsonPropertyName("direction")] int? Direction,
+        [property: JsonPropertyName("width")] int? Width,
+        [property: JsonPropertyName("center_radians")] float? CenterRadians,
+        [property: JsonPropertyName("half_width_radians")] float? HalfWidthRadians,
+        [property: JsonPropertyName("range")] float? Range,
+        [property: JsonPropertyName("value")] int? Value);
 
     private sealed record NativeId(
         [property: JsonPropertyName("slot")] uint Slot,

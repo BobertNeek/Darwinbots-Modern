@@ -53,6 +53,14 @@ public sealed record OrganismSnapshot(
     public bool IsHidden { get; init; }
     public VisualPhenotypeSnapshot Phenotype { get; init; } = VisualPhenotypeSnapshot.Default;
     public VisionSnapshot Vision { get; init; } = VisionSnapshot.Default;
+    // True only for one complete living native wire row, not a fresh-sense timestamp.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasNativeRetinalSample { get; init; }
+    // Configuration of the displayed native actor, not proof that sensing or DNA ran.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? NativeCanSee { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? NativeCanExecuteDna { get; init; }
     public uint CurrentGene { get; init; }
     public uint ConditionCount { get; init; }
     public bool[] ActivationBitmap { get; init; } = [];

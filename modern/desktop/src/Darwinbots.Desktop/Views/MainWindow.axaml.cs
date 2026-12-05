@@ -1116,6 +1116,7 @@ public sealed partial class MainWindow : Window
             };
             menu.Items.Add(item);
         }
+        menu.Items.Insert(1, CreateRetinalInspectorMenuItem(menu));
         var follow = new MenuItem { Header = "FOLLOW ROBOT" };
         follow.Click += Follow_Click;
         menu.Items.Add(follow);
