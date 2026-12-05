@@ -439,6 +439,7 @@ public sealed partial class MainWindow : Window
         DataContext = _viewModel;
         _runTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_maximumSpeed ? 1 : 16) };
         _runTimer.Tick += RunTimer_Tick;
+        BindEvolutionNextAction();
         if (setup.LoadSavePath is null && _globalSettings.Main.VideoOff)
             SetLegacyVideoOff(true);
         Opened += Window_Opened;
@@ -3099,6 +3100,7 @@ public sealed partial class MainWindow : Window
                     var previousInfoActor = _nativeRobotInfoWindow is { IsVisible: true }
                         ? _viewModel.SelectedOrganism : null;
                     _viewModel.Update(snapshot, _runtimeClock.Elapsed, _activeCostMultiplier);
+                    if (replacedByRestart) RefreshEvolutionNextAction();
                     if (_nativeRobotInfoWindow is { } info)
                     {
                         if (replacedByRestart || !snapshot.NativeCycle.HasValue)
