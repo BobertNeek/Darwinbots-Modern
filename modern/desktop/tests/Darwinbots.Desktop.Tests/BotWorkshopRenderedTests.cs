@@ -2,10 +2,14 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
@@ -147,13 +151,21 @@ public sealed class BotWorkshopRenderedTests
                 await session.ReplaceDnaAsync(source.Slot, source.Generation, "start 7 .aimdx store stop");
                 var changedDna = await session.ReadRobotDnaAsync(sourceKey);
                 Assert.NotEqual(originalDna, changedDna);
+                // The same native actor can be renamed without changing its original
+                // Workshop recipe. The offer must not claim its old name is current.
+                Assert.True(await session.RenameRobotFounderAsync(sourceKey, "Cobalt skipper"));
+                var renamed = Assert.Single(session.LatestSnapshot.Organisms,
+                    cell => cell.Slot == sourceKey.Slot && cell.Generation == sourceKey.Generation);
+                Assert.Equal(source.UniqueId, renamed.UniqueId);
+                Assert.Equal("Cobalt skipper", renamed.FounderName);
+                Assert.Equal(changedDna, await session.ReadRobotDnaAsync(sourceKey));
                 var unchangedWorld = await session.SaveAsync();
                 var unchangedTick = session.LatestSnapshot.Tick;
                 var copy = OpenWorkshop();
                 Assert.Equal((int)FounderStyle.Grazer, Named<ComboBox>(copy, "StyleSelector").SelectedIndex);
                 var use = Named<Button>(copy, "UseStartingRecipeButton");
                 Assert.True(use.IsEffectivelyVisible);
-                Assert.Equal("Selected founder: Amber skipper", Named<TextBlock>(copy, "StartingRecipeSource").Text);
+                Assert.Equal("Starting recipe: Amber skipper", Named<TextBlock>(copy, "StartingRecipeSource").Text);
                 Assert.Equal("Use the selected founder’s starting recipe", AutomationProperties.GetName(use));
                 Capture(copy, "01-recipe-offer.png");
                 for (var i = 0; i < 20 && !ReferenceEquals(copy.FocusManager?.GetFocusedElement(), use); ++i)
@@ -218,6 +230,96 @@ public sealed class BotWorkshopRenderedTests
                 profile.Delete(recursive: true);
             }
         }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(DesktopUiTheme.Light)]
+    [InlineData(DesktopUiTheme.Dark)]
+    public async Task BuildBotRemainsReadableOverTheClassicPlayfieldDuringPointerUse(DesktopUiTheme theme)
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var profile = Directory.CreateTempSubdirectory("db2-workshop-contrast-");
+            var previous = DesktopUiPreferences.Theme;
+            DesktopUiPreferences.ApplyTheme(theme);
+            var world = new WorldSetupOptions
+            {
+                Backend = "Cpu", Seed = 484, WorldWidth = 1400, WorldHeight = 900,
+                PopulationCapacity = 12,
+                GlobalSettings = new() { Main = new() { OldColors = true } },
+                Species = [new("Starter", "start stop", false, 0xff45a3c0, 1, 4_000, 0, false, 0)],
+            };
+            var window = new MainWindow([], world, NativeEngineClientFactory.Instance,
+                new AvaloniaDesktopStorageService(profile.FullName))
+                { WindowState = WindowState.Normal, Width = 720, Height = 520 };
+            try
+            {
+                window.Show();
+                var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
+                DesktopUiPreferences.ApplyTheme(theme);
+                Assert.Equal(theme == DesktopUiTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light,
+                    Application.Current!.RequestedThemeVariant);
+                Assert.True(Named<WorldViewport>(window, "Viewport").OldColors);
+
+                var launcher = Named<Button>(window, "BuildFounderButton");
+                RenderedSliderInput.Reveal(window, launcher);
+                Assert.Equal("Build a custom bot", AutomationProperties.GetName(launcher));
+                Assert.Equal("Build bot", launcher.Content);
+                var point = launcher.TranslatePoint(new Point(launcher.Bounds.Width / 2, launcher.Bounds.Height / 2), window)!.Value;
+                var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+                Assert.True(ReferenceEquals(hit, launcher) || launcher.IsVisualAncestorOf(hit));
+                window.MouseMove(new Point(5, 5), RawInputModifiers.None);
+                CheckPresenter("normal");
+                window.MouseMove(point, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(launcher.IsPointerOver);
+                CheckPresenter("hover");
+                window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(launcher.IsPressed);
+                CheckPresenter("pressed");
+                window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                var workshop = Assert.Single(window.OwnedWindows.OfType<BotWorkshopWindow>(), dialog => dialog.IsVisible);
+                RenderedSliderInput.Click(workshop, Named<Button>(workshop, "CancelButton"));
+
+                void CheckPresenter(string state)
+                {
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Dispatcher.UIThread.RunJobs();
+                    var presenter = Assert.Single(launcher.GetVisualDescendants().OfType<ContentPresenter>(),
+                        control => control.Name == "PART_ContentPresenter");
+                    var fg = Paint(presenter.Foreground ?? launcher.Foreground);
+                    var bg = Paint(presenter.Background);
+                    Assert.Equal(255, bg.A);
+                    Assert.Equal(255, fg.A);
+                    var a = Luminance(fg);
+                    var b = Luminance(bg);
+                    var contrast = (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+                    Assert.True(contrast >= 4.5, $"{theme} {state}, Build bot: {contrast:F2}:1 contrast.");
+                    Capture(window, $"04-launcher-{theme}-{state}.png");
+                }
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray()) owned.Close();
+                typeof(MainWindow).GetField("_skipLastExitCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, true);
+                window.Close();
+                DesktopUiPreferences.ApplyTheme(previous);
+                profile.Delete(recursive: true);
+            }
+        }, CancellationToken.None);
+    }
+
+    private static Color Paint(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(byte b) => b / 255d <= 0.04045 ? b / 255d / 12.92 : Math.Pow((b / 255d + 0.055) / 1.055, 2.4);
+        return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
     }
 
     private static void Capture(Window window, string file)

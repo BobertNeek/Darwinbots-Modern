@@ -37,7 +37,7 @@ public sealed partial class BotWorkshopWindow : Window
         _startingRecipe = startingRecipe;
         if (startingRecipe is not null)
         {
-            StartingRecipeSource.Text = $"Selected founder: {startingRecipe.Name}";
+            StartingRecipeSource.Text = $"Starting recipe: {startingRecipe.Name}";
             StartingRecipePanel.IsVisible = true;
         }
     }

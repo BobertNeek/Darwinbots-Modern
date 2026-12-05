@@ -22,6 +22,16 @@
       <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     </Style>
+    <!-- The playfield’s artwork must not become the text background when Fluent
+         switches the launcher’s internal presenter to hover or pressed styling. -->
+    <Style Selector="Button#BuildFounderButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ToolbarBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="Button#BuildFounderButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
     <Style Selector="TextBlock.statLabel">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
@@ -317,6 +327,7 @@
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
           <Button x:Name="BuildFounderButton" Classes="cameraTool" Content="Build bot" Click="BuildFounder_Click"
+                  Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextBrush}"
                   AutomationProperties.Name="Build a custom bot"
                   ToolTip.Tip="Choose a behavior and release a custom founder. No DNA coding needed." />
           <Button controls:ActionIcon.Glyph="ZoomIn" controls:ActionIcon.Label="Zoom in" x:Name="ZoomInButton" Classes="actionIcon cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
