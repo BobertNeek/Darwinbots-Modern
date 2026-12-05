@@ -43,20 +43,12 @@ public sealed partial class App : Application
         if (arguments.Length == 0 && storage.FindRestartContinuation() is { } continuation)
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
-            var simulation = OpenWorld(new WorldSetupOptions
+            return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
             {
                 LoadSavePath = continuation,
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
-            });
-            simulation.RestartContinuationFailed += message =>
-            {
-                var fallback = OpenSetup(message);
-                setMainWindow(fallback);
-                fallback.Show();
-                simulation.Close();
-            };
-            return simulation;
+            }), "Restart mode could not be resumed.");
         }
 
         var (requestedSave, error) = ReadStartupSaveArgument(arguments);
@@ -64,32 +56,70 @@ public sealed partial class App : Application
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
             if (FindStartupSave(requestedSave, globals.Main.MainDirectory) is { } path)
-                return OpenWorld(new WorldSetupOptions
+                return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
                 {
                     LoadSavePath = path, GlobalSettings = globals,
                     Vegetation = Db2VegetationOptions.Default with
                     {
                         StartChloroplasts = globals.Main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts,
                     },
-                });
+                }), OpenFailure(path));
             error = $"Simulation file not found: {requestedSave}";
         }
 
         return OpenSetup(error);
 
+        static string OpenFailure(string path) => $"Could not open '{Path.GetFileName(path)}'.";
+
+        MainWindow RecoverIfLoadFails(MainWindow simulation, string failure)
+        {
+            simulation.StartupRestoreFailed += error =>
+            {
+                var fallback = OpenSetup($"{failure} {error}");
+                setMainWindow(fallback);
+                fallback.Show();
+                simulation.Close();
+            };
+            return simulation;
+        }
+
         SetupWindow OpenSetup(string? startupError)
         {
+            // Capture this before Setup dismisses the first-run welcome. Old
+            // profiles/recipes are never an occasion to change the default look.
+            var firstCleanLaunch = arguments.Length == 0 && startupError is null && IsCleanFirstProfile(storage);
             var setup = new SetupWindow(storage, allowLastExitResume: arguments.Length == 0,
                 loadLastExitSettings: arguments.Length == 0, stageNativeAppearance: SetupWindow.CreateNativeAppearanceProvider());
             if (startupError is not null) setup.ShowStartupLoadError(startupError);
             setup.WorldCreated += options =>
             {
                 var simulation = OpenWorld(options, setup.InitialKeepGraphsUpdatingOnClose, setup.InitialNewSeedOnLoad, setup.InitialOldColors);
+                if (firstCleanLaunch && !setup.UsesExternalSetup && options.LoadSavePath is null
+                    && options.GlobalSettings.Main.OldColors is null)
+                    simulation.PreviewFreshWorldLook();
+                if (options.LoadSavePath is { } path)
+                    RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
+                        ? "Last saved world could not be resumed."
+                        : OpenFailure(path));
                 setMainWindow(simulation);
                 simulation.Show();
                 setup.Close();
             };
             return setup;
+        }
+    }
+
+    private static bool IsCleanFirstProfile(IDesktopStorageService storage)
+    {
+        try
+        {
+            return storage.IsFirstRun && !storage.HasLastExitSettings && storage.FindLastExitSimulation() is null
+                && storage.FindLastStart() is null && storage.FindLatestAutosave() is null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Don't let the optional first look make startup depend on profile permissions.
+            return false;
         }
     }
 
@@ -123,8 +153,12 @@ public sealed partial class App : Application
 
         if (requested.IndexOfAny(['/', '\\', ':']) < 0 && !string.IsNullOrWhiteSpace(legacyDirectory))
         {
-            var legacySave = Path.Combine(legacyDirectory, "Saves", requested);
-            if (File.Exists(legacySave)) return Path.GetFullPath(legacySave);
+            // Legacy installations use both spellings. Preserve the original preference if both exist.
+            foreach (var folder in new[] { "Saves", "saves" })
+            {
+                var legacySave = Path.Combine(legacyDirectory, folder, requested);
+                if (File.Exists(legacySave)) return Path.GetFullPath(legacySave);
+            }
         }
         return null;
     }

@@ -66,13 +66,16 @@ public sealed class SafeModeArchiveBackupTests
             Assert.Null(await storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None));
 
             var autosaves = Directory.CreateDirectory(Path.Combine(profile, "Autosaves")).FullName;
-            var older = Path.Combine(autosaves, "old.db3s");
-            var latest = Path.Combine(autosaves, "latest.db3s");
-            var checkpoint = new byte[] { 68, 66, 51, 83, 3, 0, 5, 4 };
-            await File.WriteAllBytesAsync(older, [1]);
+            var older = Path.Combine(autosaves, "autosave-20261120-045959-0000000.db3s");
+            var latest = Path.Combine(autosaves, "autosave-20261120-055959-0000000.db3s");
+            var checkpoint = CheckpointFrameTests.FramedPayload(5, 4);
+            await File.WriteAllBytesAsync(older, CheckpointFrameTests.FramedPayload(1));
             File.SetLastWriteTimeUtc(older, DateTime.UnixEpoch.AddDays(1));
             await File.WriteAllBytesAsync(latest, checkpoint);
             File.SetLastWriteTimeUtc(latest, DateTime.UnixEpoch.AddDays(2));
+
+            // Even a newer named world must never become an automatic recovery source.
+            await File.WriteAllBytesAsync(Path.Combine(autosaves, "autosave-my-colony.db3s"), [88]);
 
             var archives = await Task.WhenAll(
                 storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None),
@@ -82,8 +85,8 @@ public sealed class SafeModeArchiveBackupTests
             Assert.Equal(checkpoint, await File.ReadAllBytesAsync(expected));
             Assert.Equal(latest, storage.FindLatestAutosave());
 
-            var newer = Path.Combine(autosaves, "newer.db3s");
-            await File.WriteAllBytesAsync(newer, [9]);
+            var newer = Path.Combine(autosaves, "autosave-20261120-060001-0000000.db3s");
+            await File.WriteAllBytesAsync(newer, CheckpointFrameTests.FramedPayload(9));
             File.SetLastWriteTimeUtc(newer, DateTime.UnixEpoch.AddDays(3));
             Assert.Equal(expected, await storage.ArchiveLatestAutosaveAsync(boundary, CancellationToken.None));
             Assert.Equal(checkpoint, await File.ReadAllBytesAsync(expected));

@@ -155,7 +155,8 @@ public sealed class NativeScenePaletteRenderedTests
 
         await DesktopTestApplication.Session.Dispatch(async () =>
         {
-            var viewport = new WorldViewport { OldColors = !launchOldColors };
+            // Keep the actual legacy/portable priority test on the undressed palette.
+            var viewport = new WorldViewport { OldColors = !launchOldColors, RenderSkins = false };
             typeof(WorldViewport).GetProperty("NativeOldColors", InternalInstance)!.SetValue(viewport, launchOldColors);
             var window = new Window { Width = 180, Height = 120, Content = viewport };
             try

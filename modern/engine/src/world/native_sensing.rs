@@ -78,6 +78,19 @@ pub(super) fn robot_reference_values(
     fixing_allowed: bool,
     native: bool,
 ) -> Vec<(u16, i32)> {
+    let mut out = Vec::new();
+    fill_robot_reference(&mut out, observer, target, fixing_allowed, native, false);
+    out
+}
+fn fill_robot_reference(
+    values: &mut Vec<(u16, i32)>,
+    observer: &RobotState,
+    target: &RobotState,
+    fixing_allowed: bool,
+    native: bool,
+    bank: bool,
+) {
+    values.clear();
     let [scalar, sx, dx, dn, up] = native_reference_velocity::optical_velocity(
         target.kinematics.velocity,
         observer.heading(),
@@ -91,7 +104,7 @@ pub(super) fn robot_reference_values(
     } else {
         0
     };
-    let mut values = vec![
+    values.extend([
         (MEM_REF_TYPE as u16, 0),
         (
             MEM_REF_X as u16,
@@ -189,7 +202,7 @@ pub(super) fn robot_reference_values(
             MEM_REF_FIXED as u16,
             i32::from(robot_is_fixed(target, fixing_allowed)),
         ),
-    ];
+    ]);
     values.extend((0..7).map(|index| {
         (
             (MEM_REF_OCCURRENCE_BASE + index) as u16,
@@ -201,23 +214,84 @@ pub(super) fn robot_reference_values(
                 .unwrap_or(0),
         )
     }));
-    values.extend((0..10).map(|index| {
-        (
-            (MEM_IN_BASE + index) as u16,
-            target.program.memory.read(MEM_OUT_BASE + index),
-        )
-    }));
+    if bank {
+        let mut output = [0; 10];
+        for (a, v) in target
+            .program
+            .memory
+            .nonzero_bank(MEM_OUT_BASE as u16, (MEM_OUT_BASE + 9) as u16)
+        {
+            output[(a - MEM_OUT_BASE as u16) as usize] = v;
+        }
+        values.extend(
+            output
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| ((MEM_IN_BASE + i as i32) as u16, v)),
+        );
+    } else {
+        values.extend((0..10).map(|i| {
+            (
+                (MEM_IN_BASE + i) as u16,
+                target.program.memory.read(MEM_OUT_BASE + i),
+            )
+        }));
+    }
     if !native || (1..=1_000).contains(&address) {
         values.push((MEM_REF_MEMORY_VALUE as u16, addressed));
     }
-    values
 }
 
+/// Reuse capacity only: each contact sees the current state and publishes before its reverse arm.
+#[derive(Default)]
+pub(super) struct NativeReferencePacket {
+    words: Vec<(u16, i32)>,
+}
+impl NativeReferencePacket {
+    pub(super) fn selected() -> Option<Self> {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        // No allocation in a tick with no contacts.
+        ENABLED
+            .get_or_init(|| std::env::var("DB2_CONTACT_PUBLISH").as_deref() == Ok("packet"))
+            .then(Self::default)
+    }
+    fn order(values: &[(u16, i32)]) -> Option<&'static [usize]> {
+        use std::sync::OnceLock;
+        // Immutable register schema with/without the optional addressed memory read.
+        // Keep recognition in native order; the independent bus destinations can then publish in address order.
+        static STANDARD: OnceLock<Option<Vec<usize>>> = OnceLock::new();
+        static ADDRESSED: OnceLock<Option<Vec<usize>>> = OnceLock::new();
+        let plan = match values.len() {
+            37 => &STANDARD,
+            38 => &ADDRESSED,
+            _ => return None,
+        };
+        plan.get_or_init(|| {
+            let mut order: Vec<_> = (0..values.len()).collect();
+            order.sort_unstable_by_key(|&i| values[i].0);
+            order
+                .windows(2)
+                .all(|p| values[p[0]].0 < values[p[1]].0)
+                .then_some(order)
+        })
+        .as_deref()
+    }
+}
 impl Engine {
+    #[cfg(test)]
     pub(super) fn publish_native_contact_reference(
         &mut self,
         observer: OrganismId,
         target: OrganismId,
+    ) {
+        let mut scratch = NativeReferencePacket::selected();
+        self.publish_ordered_reference(observer, target, scratch.as_mut());
+    }
+    pub(super) fn publish_ordered_reference(
+        &mut self,
+        observer: OrganismId,
+        target: OrganismId,
+        scratch: Option<&mut NativeReferencePacket>,
     ) {
         let (Ok(source), Ok(other)) = (self.slots.get(observer), self.slots.get(target)) else {
             return;
@@ -225,11 +299,25 @@ impl Engine {
         if source.flags.corpse {
             return;
         }
-        let mut values = robot_reference_values(source, other, self.robot_fixing_allowed, true);
-        self.prepare_native_reference_values(observer, target, &mut values, false);
-        let source = self.slots.get_mut(observer).unwrap();
-        for (address, value) in values {
-            publish_integer(&mut source.program.memory, address, value);
+        let mut temporary = Vec::new();
+        let use_packet = scratch.is_some();
+        let values = scratch.map_or(&mut temporary, |s| &mut s.words);
+        fill_robot_reference(
+            values,
+            source,
+            other,
+            self.robot_fixing_allowed,
+            true,
+            use_packet,
+        );
+        self.prepare_native_reference_values(observer, target, values, false);
+        let memory = &mut self.slots.get_mut(observer).unwrap().program.memory;
+        if use_packet && let Some(order) = NativeReferencePacket::order(values) {
+            memory.restore_ordered_packet(values, order);
+        } else {
+            for &(address, value) in values.iter() {
+                publish_integer(memory, address, value);
+            }
         }
     }
 }
@@ -404,6 +492,71 @@ mod tests {
         assert_eq!(
             world.slots.get(first).unwrap().senses.focused_opponent,
             Some(second)
+        );
+    }
+
+    #[test]
+    fn reverse_contact_reads_the_first_publication_immediately_in_both_modes() {
+        for fast in [false, true] {
+            let mut packet = fast.then(NativeReferencePacket::default);
+            let mut world = world();
+            let a = bot(&mut world, [500., 500.]);
+            let b = bot(&mut world, [535., 500.]);
+            world
+                .slots
+                .get_mut(a)
+                .unwrap()
+                .program
+                .memory
+                .write(MEM_REF_NRG, 11);
+            let other = world.slots.get_mut(b).unwrap();
+            other.materials.energy = 777.;
+            other
+                .program
+                .memory
+                .write(MEM_REF_MEMORY_LOCATION, MEM_REF_NRG);
+            world.publish_ordered_reference(a, b, packet.as_mut());
+            world.publish_ordered_reference(b, a, packet.as_mut());
+            assert_eq!(
+                world.memory_at(b, MEM_REF_MEMORY_VALUE).unwrap(),
+                777,
+                "reverse arm read stale ref, fast={fast}"
+            );
+        }
+    }
+
+    #[test]
+    fn reused_contact_packet_carries_every_signed_output_but_no_prior_targets_words() {
+        let mut w = world();
+        let a = bot(&mut w, [400., 500.]);
+        let b = bot(&mut w, [470., 500.]);
+        let c = bot(&mut w, [540., 500.]);
+        let first = [-32768, -32001, -1, 0, 1, 17, 31999, 32000, 32766, 32767];
+        let next = [0, 3, 0, -32768, 0, 0, 0, 0, 0, 0];
+        for (who, words) in [(b, first), (c, next)] {
+            let memory = &mut w.slots.get_mut(who).unwrap().program.memory;
+            for (offset, value) in words.into_iter().enumerate() {
+                memory.restore_native_cell(MEM_OUT_BASE + offset as i32, value);
+            }
+            // Neighbours are outside the read-bank and may not alias either end.
+            memory.restore_native_cell(MEM_OUT_BASE - 1, -9);
+            memory.restore_native_cell(MEM_OUT_BASE + 10, 9);
+        }
+        let mut packet = NativeReferencePacket::default();
+        for (who, words) in [(b, first), (c, next), (b, first)] {
+            w.publish_ordered_reference(a, who, Some(&mut packet));
+            for (i, value) in words.into_iter().enumerate() {
+                assert_eq!(
+                    w.memory_at(a, MEM_IN_BASE + i as i32).unwrap(),
+                    i32::from(value)
+                );
+            }
+        }
+        w.publish_snapshot();
+        let save = SaveFile::encode(&w).unwrap();
+        assert_eq!(
+            save,
+            SaveFile::encode(&SaveFile::decode(&save).unwrap()).unwrap()
         );
     }
 

@@ -25,6 +25,7 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const string PausingStatus = "PAUSING…";
     private const string NewTeleporterToolKey = "new-teleporter";
     private const string TrayPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAlSURBVDhPY1BQV/1PCQYb4FNrQBYeNWDUABAeNYCaBpCPVf8DAN1j1wSVGu34AAAAAElFTkSuQmCC";
     private const string NativeRobotInfoKey = "native-robot-info";
@@ -90,6 +91,8 @@ public sealed partial class MainWindow : Window
     private readonly IReadOnlyList<string> _startupArguments;
     private readonly IReadOnlyList<StartupDnaImport> _startupBots;
     private WorldSetupOptions _setup;
+    private readonly string _startupRecipeId = Guid.NewGuid().ToString("N");
+    private bool _lastStartRecipeUnavailable;
     private float? _initialNativeGaussianSpare;
     private byte? _initialNativeSunChange;
     private NativeProcessCachesSnapshot? _initialNativeProcessCaches;
@@ -112,11 +115,14 @@ public sealed partial class MainWindow : Window
     private bool _navigationInFlight;
     private bool _editingLiveSettings;
     private int _worldLoadGeneration;
+    private int _loadingSnapshotGeneration;
     private bool _showingNativeRobotMutationRates;
     private bool _simulationFileCommandInFlight;
+    private bool _resumeAfterSimulationFileCommand;
     private readonly HashSet<RobotConsoleWindow> _nativeConsoleObservers = [];
     private bool _recordNativeConsolePlay;
     private readonly SemaphoreSlim _advanceGate = new(1, 1);
+    private readonly CancellationTokenSource _recoveryLifetime = new();
     private volatile bool _loadingSimulation;
     private RobotDetailsWindow? _nativeRobotInfoWindow;
     private GeneActivationsWindow? _geneActivationWindow;
@@ -166,6 +172,7 @@ public sealed partial class MainWindow : Window
     private HighlightedRobotDrag? _pendingHighlightedDrag;
     private bool _sendingHighlightedDrag;
     private bool _rgbMemoryMonitorEnabled;
+    private long _rgbCommandVersion;
     private RgbMemoryMonitorSettings? _rgbMemorySettings;
     private const string RgbMonitorToolKey = "rgb-memory-monitor";
     private readonly PersistentToolWindowRegistry _toolWindows;
@@ -181,7 +188,7 @@ public sealed partial class MainWindow : Window
     private TrayIcon? _trayIcon;
     private NativeMenuItem? _trayIgnoreErrorsItem;
 
-    internal event Action<string>? RestartContinuationFailed;
+    internal event Action<string>? StartupRestoreFailed;
 
     public MainWindow() : this([], new WorldSetupOptions(), NativeEngineClientFactory.Instance, AvaloniaDesktopStorageService.Instance) { }
 
@@ -236,6 +243,7 @@ public sealed partial class MainWindow : Window
         _graphRecording.NativeSettingsChanged += PersistGraphRecordingSettings;
         _zerobotProgression = null;
         InitializeComponent();
+        LegacyToolbarScroller.AddHandler(PointerWheelChangedEvent, ScrollCompactLabTools, RoutingStrategies.Tunnel);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
         Viewport.NativeOldColors = _nativeOldColors;
         Viewport.OldColors = _globalSettings.Main.OldColors == true;
@@ -250,6 +258,8 @@ public sealed partial class MainWindow : Window
             UpdateLocalModeLimitMinimums(kind);
         }
         UiPreferencesController.Register(this);
+        ButtonLabelSettings.Bind(this, _storage);
+        HistoricMenuBar.AddInterfaceSettings(() => ButtonLabelSettings.OpenAsync(this, _storage));
         var numericCultureAppliedAfterExpansion = false;
         EnergyExpander.LayoutUpdated += (_, _) =>
         {
@@ -290,7 +300,7 @@ public sealed partial class MainWindow : Window
         Viewport.ToroidalWorld = _liveEnvironment.ToroidalWorld;
         Viewport.WrapX = _liveEnvironment.WrapX;
         Viewport.WrapY = _liveEnvironment.WrapY;
-        RuntimeSpeed.SelectedIndex = _ticksPerUpdate switch { <= 1 => 0, <= 5 => 1, <= 20 => 2, _ => 3 };
+        RuntimeSpeed.LoadTicks(_ticksPerUpdate);
         _maximumSpeed = DesktopControlRules.IsMaximumSpeed(RuntimeSpeed.SelectedIndex);
         Viewport.IsPlayerBotEnabled = () => _playerBotEnabled;
         Viewport.CanAimPlayerBot = () => _playerBotEnabled && _insertion?.IsActive != true
@@ -429,6 +439,7 @@ public sealed partial class MainWindow : Window
         DataContext = _viewModel;
         _runTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_maximumSpeed ? 1 : 16) };
         _runTimer.Tick += RunTimer_Tick;
+        BindEvolutionNextAction();
         if (setup.LoadSavePath is null && _globalSettings.Main.VideoOff)
             SetLegacyVideoOff(true);
         Opened += Window_Opened;
@@ -447,11 +458,18 @@ public sealed partial class MainWindow : Window
     private void UpdateResponsiveLayout(double width)
     {
         if (width <= 0) return;
-        var compact = width < 860;
-        SpeciesPanel.IsVisible = !compact;
-        OrganismPanel.IsVisible = !compact;
-        MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "250,*,280");
-        Grid.SetColumnSpan(PlayfieldPanel, compact ? 3 : 1);
+        var compact = width < CompactRuntimeWidth;
+        RuntimeToolbarShell.Classes.Set("compactLab", compact);
+        LegacyToolbarScroller.AllowAutoHide = !compact;
+        JumpCaption.IsVisible = width >= 760;
+        var openPond = compact || (_setup.PreferPondView && LabDetailsToggle.IsChecked != true);
+        SpeciesPanel.IsVisible = !openPond;
+        OrganismPanel.IsVisible = !openPond;
+        MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(openPond ? "0,*,0" : "250,*,280");
+        Grid.SetColumnSpan(PlayfieldPanel, openPond ? 3 : 1);
+        Grid.SetColumn(RecoveryPanel, openPond ? 0 : 1);
+        Grid.SetColumnSpan(RecoveryPanel, openPond ? 3 : 1);
+        UpdateCompactPlayfield(compact);
     }
 
     private void ThemeSelector_Changed(object? sender, SelectionChangedEventArgs e)
@@ -837,7 +855,7 @@ public sealed partial class MainWindow : Window
         handlers[LegacyCommandId.ViewDisplayMovementVectors] = ViewportToggle(
             () => Viewport.ShowMovementVectors,
             value => Viewport.ShowMovementVectors = value,
-            "MOVEMENT VECTORS");
+            "MOVEMENT VECTORS", selectionDiagnostic: true);
         handlers[LegacyCommandId.ViewDisplayShotImpacts] = ViewportToggle(
             () => Viewport.ShowShotImpacts,
             value => Viewport.ShowShotImpacts = value,
@@ -845,7 +863,7 @@ public sealed partial class MainWindow : Window
         handlers[LegacyCommandId.ViewDisplayResourceGuages] = ViewportToggle(
             () => Viewport.ShowResourceGauges,
             value => Viewport.ShowResourceGauges = value,
-            "RESOURCE GAUGES");
+            "RESOURCE GAUGES", selectionDiagnostic: true);
         handlers[LegacyCommandId.ViewRgbMemoryMonitorSettings] = Handler(
             () => LegacyCommandState.Available,
             async _ => await OpenRgbMonitorSettingsAsync());
@@ -945,7 +963,7 @@ public sealed partial class MainWindow : Window
                 _session is not null && RecoveryArtifactPath() is not null,
                 false,
                 _session is null ? "Start a simulation first." : "No autosave recovery artifact is available."),
-            async _ => await RecoverLatestAutosaveAsync());
+            token => RecoverAutosaveAsync(AutosaveRecoveryIntent.Latest, token));
         handlers[LegacyCommandId.RecordingSnapshotLiving] = Handler(
             EngineState,
             async _ => await SaveLivingSnapshotAsync());
@@ -1024,14 +1042,19 @@ public sealed partial class MainWindow : Window
     private DelegateLegacyCommandHandler ViewportToggle(
         Func<bool> current,
         Action<bool> set,
-        string label) => Handler(
+        string label,
+        bool selectionDiagnostic = false) => Handler(
         () => new LegacyCommandState(true, current()),
         _ =>
         {
             var enabled = !current();
             set(enabled);
-            return Task.FromResult(LegacyCommandResult.Success($"{label} {(enabled ? "ON" : "OFF")}"));
+            return Task.FromResult(ViewportToggleResult(label, enabled, selectionDiagnostic));
         });
+
+    private LegacyCommandResult ViewportToggleResult(string label, bool enabled, bool selectionDiagnostic) =>
+        LegacyCommandResult.Success($"{label} {(enabled ? "ON" : "OFF")}" +
+            (enabled && selectionDiagnostic && !Viewport.ShowSelectionDiagnostics ? " IN LAB DETAILS" : ""));
 
     private DelegateLegacyCommandHandler EnergyGridSizeHandler(EnergyGridSize size) => Handler(
         () => new LegacyCommandState(true, Viewport.EnergyGridSize == size),
@@ -1050,13 +1073,25 @@ public sealed partial class MainWindow : Window
 
     private async Task ExecuteLegacyMenuCommandAsync(LegacyCommandId command)
     {
+        var tracksRgb = command is LegacyCommandId.ViewRgbMemoryMonitorSettings or LegacyCommandId.ViewRgbMemoryMonitor;
+        var revision = tracksRgb ? ++_rgbCommandVersion : 0;
         var result = await _legacyCommands.ExecuteAsync(command);
-        _viewModel.Status = result.Status;
+        // An older modal completion can arrive after a newer RGB command. Its
+        // status belongs to the closed dialog, not the player's current action.
+        if (tracksRgb && revision != _rgbCommandVersion) return;
+        // Latest recovery already published its diagnostic status and compact
+        // message together. Republishing the same status would erase that message.
+        if (command != LegacyCommandId.RecordingRecoverLatestAutosave || !result.Succeeded
+            || _viewModel.Status != result.Status)
+            _viewModel.Status = result.Status;
         RefreshLegacyMenuStates();
     }
 
-    private void RefreshLegacyMenuStates() =>
+    private void RefreshLegacyMenuStates()
+    {
         HistoricMenuBar.RefreshStates(_legacyCommands.GetState);
+        InspectCellButton.IsEnabled = _legacyCommands.GetState(LegacyCommandId.RobotShowInfo).Enabled;
+    }
 
     private ContextMenu BuildViewportContextMenu()
     {
@@ -1088,16 +1123,19 @@ public sealed partial class MainWindow : Window
 
     private LegacyCommandResult PauseSimulation()
     {
+        _resumeAfterSimulationFileCommand = false;
         _recordNativeConsolePlay = false;
         _runTimer.Stop();
-        return LegacyCommandResult.Success("PAUSED");
+        // Stopping the timer prevents the next batch; the current one may
+        // still complete and publish a final frame.
+        return LegacyCommandResult.Success(_tickInFlight ? PausingStatus : "PAUSED");
     }
 
     private LegacyCommandResult ToggleVisionGrid()
     {
         Viewport.ShowSelectedVision = !Viewport.ShowSelectedVision;
         ShowVisionToggle.IsChecked = Viewport.ShowSelectedVision;
-        return LegacyCommandResult.Success(Viewport.ShowSelectedVision ? "VISION GRID ON" : "VISION GRID OFF");
+        return ViewportToggleResult("VISION GRID", Viewport.ShowSelectedVision, selectionDiagnostic: true);
     }
 
     private LegacyCommandResult BeginEnvironmentPlacement(EnvironmentPlacement placement)
@@ -1357,7 +1395,7 @@ public sealed partial class MainWindow : Window
             return LegacyCommandResult.Failure("SIMULATION FILE COMMAND UNAVAILABLE");
 
         _simulationFileCommandInFlight = true;
-        var resume = _runTimer.IsEnabled;
+        _resumeAfterSimulationFileCommand = _runTimer.IsEnabled;
         var loadGeneration = _worldLoadGeneration;
         _runTimer.Stop();
         try
@@ -1371,6 +1409,8 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            var resume = _resumeAfterSimulationFileCommand;
+            _resumeAfterSimulationFileCommand = false;
             _simulationFileCommandInFlight = false;
             if (resume && loadGeneration == _worldLoadGeneration && OwnsSimulationFileCommand(session))
                 _runTimer.Start();
@@ -1383,10 +1423,17 @@ public sealed partial class MainWindow : Window
     private async Task<LegacyCommandResult> ImportOrganismCommandAsync()
     {
         if (_session is not { } session) return LegacyCommandResult.Failure("ENGINE IS NOT READY");
+        var generation = _worldLoadGeneration;
         if (await _storage.OpenOrganismAsync(this, _globalSettings.Main.MainDirectory) is not { } organismPayload)
             return LegacyCommandResult.Cancel();
+
+        await _advanceGate.WaitAsync();
         try
         {
+            // A load can reuse this session while the selected file is still being read.
+            if (generation != _worldLoadGeneration || _loadingSimulation || !OwnsSimulationFileCommand(session))
+                return LegacyCommandResult.Cancel();
+
             var imported = await session.ImportOrganismAsync(organismPayload);
             return LegacyCommandResult.Success($"IMPORTED ORGANISM · {imported:N0} BOT(S)");
         }
@@ -1395,6 +1442,7 @@ public sealed partial class MainWindow : Window
             await HandleEngineErrorAsync(error, attemptRecovery: false);
             return LegacyCommandResult.Failure(_viewModel.Status);
         }
+        finally { _advanceGate.Release(); }
     }
 
     private async Task<LegacyCommandResult> ToggleLegacyRestrictionAsync(bool fixing)
@@ -2160,13 +2208,18 @@ public sealed partial class MainWindow : Window
                     editNativeShortDescription: (owner, displayed) => EditNativeRobotDescriptionAsync(session, owner, displayed),
                     showNativeActivations: () => _session == session && session.LatestSnapshot.NativeCycle.HasValue
                         ? ShowSelectedGeneActivationsAsync(allowEmptyFocus: true)
-                        : Task.FromResult(LegacyCommandResult.Failure("SIMULATION IS UNAVAILABLE")))
+                        : Task.FromResult(LegacyCommandResult.Failure("SIMULATION IS UNAVAILABLE")),
+                    readDnaWorldGeneration: () => _session == session && !_loadingSimulation && !_windowClosed
+                        ? _worldLoadGeneration : null)
                 { Topmost = true };
                 _nativeRobotInfoWindow = viewer;
                 void FollowSelection(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
                 {
                     if (change.PropertyName == nameof(MainWindowViewModel.SelectedId) && !_loadingSimulation)
+                    {
+                        viewer.FollowParentDnaSelection(session.LatestSnapshot);
                         viewer.SynchronizePostDnaMemoryWatch();
+                    }
                 }
 
                 _viewModel.PropertyChanged += FollowSelection;
@@ -2880,18 +2933,24 @@ public sealed partial class MainWindow : Window
         return LegacyCommandResult.Success("SAFEMODE BACKUP OPEN");
     }
 
-    private string? RecoveryArtifactPath()
-    {
-        if (_diagnostics.RecoveryArtifactPath is { } remembered && File.Exists(remembered))
-            return remembered;
-        return _storage.FindLatestAutosave() ?? _storage.FindLastStart();
-    }
+    private enum AutosaveRecoveryIntent { Latest, AttachedFault }
 
-    private async Task<LegacyCommandResult> RecoverLatestAutosaveAsync()
+    private string? RememberedRecoveryArtifactPath() =>
+        _diagnostics.RecoveryArtifactPath is { } remembered && _storage.CanUseRecoveryArtifact(remembered)
+            ? remembered : null;
+
+    private string? RecoveryArtifactPath() =>
+        RememberedRecoveryArtifactPath() ?? _storage.FindLatestAutosave() ?? _storage.FindLastStart();
+
+    private async Task<LegacyCommandResult> RecoverAutosaveAsync(AutosaveRecoveryIntent intent,
+        CancellationToken cancellationToken = default)
     {
-        if (_session is null)
+        if (_session is not { } session)
             return LegacyCommandResult.Failure("ENGINE IS NOT READY");
-        var path = RecoveryArtifactPath();
+        var latest = intent == AutosaveRecoveryIntent.Latest ? _storage.FindLatestAutosaveForRecovery() : default;
+        var path = intent == AutosaveRecoveryIntent.Latest
+            ? latest.Path ?? RememberedRecoveryArtifactPath() ?? _storage.FindLastStart()
+            : RecoveryArtifactPath();
         if (path is null)
             return LegacyCommandResult.Failure("NO AUTOSAVE RECOVERY ARTIFACT");
 
@@ -2899,19 +2958,44 @@ public sealed partial class MainWindow : Window
         {
             if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
             {
+                if (_lastStartRecipeUnavailable)
+                    return LegacyCommandResult.Failure("LAST START SETTINGS COULD NOT BE UPDATED");
                 _viewModel.Status = $"LAST START SETTINGS READY · {Path.GetFileName(path)}";
                 return LegacyCommandResult.Success(_viewModel.Status);
             }
-            _runTimer.Stop();
-            await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(path), path, isSafeModeRecovery: true);
-            _viewModel.Status = $"RECOVERED · {Path.GetFileName(path)}";
+            cancellationToken.ThrowIfCancellationRequested();
+            var recovery = await LoadRecoverableAutosaveAsync(path, cancellationToken, repairLiveRecipe: true);
+            if (recovery.VerifiedPath is null) _diagnostics.ClearRecoveryArtifact();
+            _diagnostics.RecordCheckpoint(session.LatestSnapshot.Tick, recovery.VerifiedPath);
+            var status = recovery.VerifiedPath is not null
+                ? $"RECOVERED · {Path.GetFileName(recovery.VerifiedPath)}" : "RECOVERED · NO VERIFIED BACKUP FILE";
+            string? playSummary = null;
+            if (intent == AutosaveRecoveryIntent.Latest && (latest.SkippedNewer || recovery.UsedFallback))
+            {
+                status += " · LATEST AUTOSAVE COULD NOT OPEN";
+                playSummary = recovery.VerifiedPath is null
+                    ? "Latest failed to open. Pond recovered."
+                    : "Latest failed to open. Opened another save.";
+            }
+            if (_lastStartRecipeUnavailable) status += " · LAST START SETTINGS COULD NOT BE UPDATED";
+            _viewModel.PublishStatus(status, playSummary);
             ClearRecoveryPanel();
-            return LegacyCommandResult.Success(_viewModel.Status);
+            return LegacyCommandResult.Success(status);
+        }
+        catch (OperationCanceledException)
+        {
+            return LegacyCommandResult.Cancel("AUTOSAVE RECOVERY CANCELED");
         }
         catch (Exception error)
         {
-            await HandleEngineErrorAsync(error, attemptRecovery: false);
-            return LegacyCommandResult.Failure(_viewModel.Status);
+            var status = $"AUTOSAVE RECOVERY FAILED · {error.Message}";
+            if (!_windowClosed && !_savingLastExit)
+            {
+                _viewModel.Status = status;
+                ClearRecoveryPanel();
+                RefreshLegacyMenuStates();
+            }
+            return LegacyCommandResult.Failure(status);
         }
     }
 
@@ -2934,8 +3018,7 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                await _storage.SaveAutosaveAsync(await _session.SaveAsync());
-                artifact = _storage.FindLatestAutosave() ?? artifact;
+                artifact = await _storage.SaveCapturedAutosaveAsync(await _session.CaptureAutosaveAsync()) ?? artifact;
                 _diagnostics.RecordCheckpoint(tick, artifact);
             }
             catch
@@ -2952,6 +3035,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowRecoveryDecision(DiagnosticRecoveryDecision decision)
     {
+        var opening = !RecoveryPanel.IsVisible;
         RecoveryPanel.IsVisible = true;
         RecoveryTitle.Text = decision.Action switch
         {
@@ -2966,13 +3050,21 @@ public sealed partial class MainWindow : Window
             ? $"RECOVERY ARTIFACT · {Path.GetFileName(artifact)}"
             : "NO RECOVERY ARTIFACT · LAST START SETTINGS MAY STILL BE AVAILABLE";
         RecoveryRecoverButton.IsVisible = decision.Action == DiagnosticRecoveryAction.Recover;
+        if (opening && IsVisible)
+            (RecoveryRecoverButton.IsVisible ? RecoveryRecoverButton : RecoveryIgnoreButton).Focus();
     }
 
-    private void ClearRecoveryPanel() => RecoveryPanel.IsVisible = false;
+    private void ClearRecoveryPanel()
+    {
+        var focused = FocusManager?.GetFocusedElement() as Avalonia.Visual;
+        if (focused is not null && RecoveryPanel.IsVisualAncestorOf(focused))
+            Viewport.Focus();
+        RecoveryPanel.IsVisible = false;
+    }
 
     private async void RecoveryRecover_Click(object? sender, RoutedEventArgs e)
     {
-        await RecoverLatestAutosaveAsync();
+        await RecoverAutosaveAsync(AutosaveRecoveryIntent.AttachedFault);
     }
 
     private void RecoveryIgnore_Click(object? sender, RoutedEventArgs e)
@@ -2989,12 +3081,10 @@ public sealed partial class MainWindow : Window
         var presentingStartup = true;
         try
         {
-            await _storage.SaveLastStartAsync(
-                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(CreateNextWorldSetup()));
-            if (_windowClosed) return;
+            var startupRecipe = CreateNextWorldSetup();
             _diagnostics.BeginSession(_storage.FindLastStart());
             _runtimeClock.Restart();
-            var worldSetup = CreateNextWorldSetup() with
+            var worldSetup = startupRecipe with
             {
                 NativeGaussianSpare = _initialNativeGaussianSpare,
                 NativeSunChange = _initialNativeSunChange,
@@ -3009,11 +3099,13 @@ public sealed partial class MainWindow : Window
             _session.SnapshotPublished += snapshot =>
             {
                 var loading = _loadingSimulation;
+                var generation = Volatile.Read(ref _loadingSnapshotGeneration);
+                if (generation == 0) generation = Volatile.Read(ref _worldLoadGeneration);
                 var graphGeneration = _graphRecording.Generation;
                 if (!loading && snapshot.OrdinaryRestartPending) return;
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    if (_windowClosed) return;
+                    if (_windowClosed || generation < _worldLoadGeneration) return;
                     var ordinaryRestarted = snapshot.OrdinaryRestartCount > _presentedOrdinaryRestartCount;
                     if (!loading && ordinaryRestarted)
                         _runtimeClock.Restart();
@@ -3027,6 +3119,8 @@ public sealed partial class MainWindow : Window
                     var previousInfoActor = _nativeRobotInfoWindow is { IsVisible: true }
                         ? _viewModel.SelectedOrganism : null;
                     _viewModel.Update(snapshot, _runtimeClock.Elapsed, _activeCostMultiplier);
+                    if (replacedByRestart) RefreshEvolutionNextAction();
+                    else if (_setup.PreferPondView && _workshopRecipes.Count != 0) RefreshWorkshopEvolutionActions();
                     if (_nativeRobotInfoWindow is { } info)
                     {
                         if (replacedByRestart || !snapshot.NativeCycle.HasValue)
@@ -3088,13 +3182,27 @@ public sealed partial class MainWindow : Window
                         await SynchronizePlayerBotTargetsAsync();
                 });
             };
-            _viewModel.Status = "ENGINE READY — IMPORT A LEGACY BOT";
+            _viewModel.Status = _setup.LoadSavePath is not null ? "OPENING WORLD"
+                : (_setup.Species.Count > 0 || _startupBots.Count > 0) ? "CREATING WORLD"
+                : "ENGINE READY — IMPORT A LEGACY BOT";
             await _session.RefreshSnapshotAsync();
             if (_windowClosed) return;
             var compatibilityWarnings = new List<string>();
+            string? recoveredAutosave = null;
+            var fallbackAutosave = false;
             if (_setup.LoadSavePath is { } savePath)
             {
-                await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(savePath), savePath, _setup.ResumeRestartMode, _setup.IsAutosaveRecovery);
+                if (_setup.IsAutosaveRecovery)
+                {
+                    recoveredAutosave = (await LoadRecoverableAutosaveAsync(savePath)).VerifiedPath;
+                    fallbackAutosave = recoveredAutosave != savePath;
+                    _setup = _setup with { LoadSavePath = recoveredAutosave };
+                    startupRecipe = startupRecipe with { LoadSavePath = recoveredAutosave };
+                }
+                else
+                {
+                    await LoadSimulationWithSourceAsync(await File.ReadAllBytesAsync(savePath), savePath, _setup.ResumeRestartMode);
+                }
             }
             else
             {
@@ -3133,15 +3241,42 @@ public sealed partial class MainWindow : Window
             // Do not announce readiness ahead of those normal-priority UI posts.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             if (_windowClosed) return;
-            if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
-            else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
-            else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
-            else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
-            if (_setup.StartingMode is StartingMode.Zerobots or StartingMode.ZerobotsAndVegetables)
-                await ConfigureZerobotModeAsync();
+            var zerobot = _setup.StartingMode is StartingMode.Zerobots or StartingMode.ZerobotsAndVegetables;
+            if (zerobot) await ConfigureZerobotModeAsync();
             if (_windowClosed) return;
+            if (_setup.LoadSavePath is null && _session is { } newSession)
+                await ReadNewWorldSeedAsync(newSession);
+            if (_windowClosed) return;
+
+            // A new world is a recovery source only after its saves, bots and mode all loaded.
+            var recipe = System.Text.Json.JsonSerializer.SerializeToNode(startupRecipe)!.AsObject();
+            recipe["StartupId"] = _startupRecipeId;
+            // Last-start is advisory after a successful ordinary Open/Resume/New.
+            // Leave the dedicated automatic restart-continuation contract unchanged.
+            try { await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recipe)); }
+            catch (Exception error) when ((!_setup.ResumeRestartMode || _setup.IsAutosaveRecovery)
+                && error is (IOException or UnauthorizedAccessException))
+            {
+                _lastStartRecipeUnavailable = true;
+                System.Diagnostics.Trace.TraceWarning($"World is active; last-start settings could not be saved: {error.Message}");
+            }
+            if (_windowClosed) return;
+            _diagnostics.BeginSession(_lastStartRecipeUnavailable ? null : _storage.FindLastStart());
+            if (recoveredAutosave is not null)
+                _diagnostics.RecordCheckpoint(_session.LatestSnapshot.Tick, recoveredAutosave);
+            if (!zerobot)
+            {
+                if (compatibilityWarnings.Count > 0) _viewModel.Status = $"DNA COMPATIBILITY · {string.Join(" · ", compatibilityWarnings.Distinct())}";
+                else if (_startupBots.Count > 0) _viewModel.Status = $"IMPORTED {_startupBots.Count} STARTUP BOT(S)";
+                else if (_setup.Species.Count > 0) _viewModel.Status = $"WORLD READY · {_setup.Species.Count} SPECIES";
+                else if (fallbackAutosave) _viewModel.Status = recoveredAutosave is not null
+                    ? $"AUTOSAVE RECOVERED · {Path.GetFileName(recoveredAutosave)}" : "AUTOSAVE RECOVERED · NO VERIFIED BACKUP FILE";
+                else if (_setup.LoadSavePath is not null) _viewModel.Status = _setup.IsAutosaveRecovery ? "AUTOSAVE RECOVERED" : "LOADED";
+            }
+            if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
+            UpdateCompactPlaybackAvailability(IsPondView(ClientSize.Width < CompactRuntimeWidth));
             if (_setup.ResumeRestartMode)
             {
                 _runTimer.Start();
@@ -3150,12 +3285,13 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            if (!_windowClosed && _setup.ResumeRestartMode && RestartContinuationFailed is { } recover)
+            if (!_windowClosed && StartupRestoreFailed is { } recover)
             {
-                recover($"Restart mode could not be resumed. {error.Message}");
+                recover(error.Message);
                 return;
             }
-            await HandleEngineErrorAsync(error, attemptRecovery: true);
+            // Use the existing recovery artifacts, not a checkpoint of the half-initialized world.
+            await HandleEngineErrorAsync(error, attemptRecovery: false);
         }
         finally { presentingStartup = false; }
     }
@@ -3165,10 +3301,15 @@ public sealed partial class MainWindow : Window
         if (_session is null) return;
         LocalModeKindSelector.SelectedIndex = (int)LocalModeKind.Zerobot;
         _viewModel.LocalMode.SelectKind(LocalModeKind.Zerobot);
-        var config = _viewModel.LocalMode.BuildConfiguration() with
+        // Startup publishes an idle local-mode snapshot before configuration;
+        // its zero round/cycle bounds are not valid for a Zerobot search.
+        var draft = _viewModel.LocalMode.BuildConfiguration();
+        var config = draft with
         {
             Kind = LocalModeKind.Zerobot,
             MaximumPopulation = _setup.PopulationCapacity,
+            MaximumRounds = draft.MaximumRounds == 0 ? 1u : draft.MaximumRounds,
+            MaximumCycles = draft.MaximumCycles == 0 ? 15_000UL : draft.MaximumCycles,
         };
         await _session.ConfigureLocalModeAsync(config);
         _viewModel.LocalMode.MarkConfigured();
@@ -3197,11 +3338,31 @@ public sealed partial class MainWindow : Window
         WorldParametersText.Text = $"{size[0]:N0} × {size[1]:N0}\nCapacity {capacity:N0}\nVegetables {vegetables:N0}";
     }
 
+    private async Task ReadNewWorldSeedAsync(SimulationSession session)
+    {
+        ulong? seed;
+        try { seed = (await session.ReadConfigurationAsync())?.Seed; }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException
+            or JsonException or InvalidDataException or EntryPointNotFoundException)
+        {
+            // Display-only provenance is unavailable from some engines.
+            seed = null;
+        }
+        if (!_windowClosed && ReferenceEquals(_session, session)) PresentOpenedWorldSeed(seed);
+    }
+
+    private void PresentOpenedWorldSeed(ulong? seed) =>
+        OpenedWorldSeed.Text = seed is { } value
+            ? $"Seed {value.ToString(CultureInfo.InvariantCulture)}"
+            : "Seed unavailable";
+
     private async Task SynchronizeLoadedWorldAsync()
     {
         if (_session is null) return;
         await _session.ConfigureGraphSamplingAsync(_toolWindows.GraphSampling);
-        if (await _session.ReadConfigurationAsync() is not { } configuration) return;
+        var configuration = await _session.ReadConfigurationAsync();
+        PresentOpenedWorldSeed(configuration?.Seed);
+        if (configuration is null) return;
         var controlsReady = _controlsReady;
         _controlsReady = false;
         try
@@ -3423,14 +3584,14 @@ public sealed partial class MainWindow : Window
         _viewModel.Status = (await ReplaceSimulationAsync(openSetup: false)).Status;
     }
 
-    private void Speed_Changed(object? sender, SelectionChangedEventArgs e)
+    private void Speed_Changed(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (!_controlsReady) return;
         _ticksPerUpdate = DesktopControlRules.TicksForSelection(RuntimeSpeed.SelectedIndex);
         _maximumSpeed = DesktopControlRules.IsMaximumSpeed(RuntimeSpeed.SelectedIndex);
         if (_maximumSpeed) _maximumBatch = _ticksPerUpdate;
         UpdateRunTimerInterval();
-        _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/FRAME";
+        _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/UPDATE";
     }
 
     private void UpdateRunTimerInterval() =>
@@ -3480,12 +3641,18 @@ public sealed partial class MainWindow : Window
 
     private async void SwitchBackend_Click(object? sender, RoutedEventArgs e)
     {
-        if (_session is null) return;
+        if (_session is not { } session) return;
         var target = _viewModel.Backend.Equals("GPU", StringComparison.OrdinalIgnoreCase) ? "Cpu" : "Gpu";
         try
         {
-            await _session.SwitchBackendAsync(target);
-            _viewModel.Status = $"BACKEND SWITCHED TO {_session.LatestSnapshot.Backend}";
+            await session.SwitchBackendAsync(target);
+            if (_windowClosed || !ReferenceEquals(_session, session)) return;
+            var snapshot = session.LatestSnapshot;
+            _viewModel.PresentComputeBackend(snapshot);
+            _viewModel.Status = string.Equals(target, "Gpu", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(snapshot.Backend, "Gpu", StringComparison.OrdinalIgnoreCase)
+                ? "GPU NOT ACTIVE · RUNNING ON CPU"
+                : $"COMPUTE BACKEND · {_viewModel.BackendBadge}";
         }
         catch (Exception error) { await HandleEngineErrorAsync(error, attemptRecovery: true); }
     }
@@ -4072,31 +4239,100 @@ public sealed partial class MainWindow : Window
         finally { _progressionInFlight = false; }
     }
 
+    private async void BuildFounder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_session is null || _loadingSimulation || _safeModeRecoveryWorld || RecoveryPanel.IsVisible)
+        {
+            _viewModel.Status = "Open a working pond before releasing a founder.";
+            return;
+        }
+
+        var generation = _worldLoadGeneration;
+        var result = await WithPausedSimulationFileDialogAsync(async session =>
+        {
+            var startingRecipe = FindSelectedWorkshopRecipe(session.LatestSnapshot, generation);
+            var workshop = new BotWorkshopWindow(async (draft, recipe) =>
+            {
+                await _advanceGate.WaitAsync();
+                try
+                {
+                    if (generation != _worldLoadGeneration || _loadingSimulation || !OwnsSimulationFileCommand(session))
+                        throw new InvalidOperationException("The pond changed. Open the workshop again.");
+                    var snapshot = session.LatestSnapshot;
+                    if (snapshot.Species.Any(species => species.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("That name is already in the pond. Pick a different name.");
+                    var existing = snapshot.Organisms
+                        .Select(cell => new OrganismKey(cell.Slot, cell.Generation)).ToHashSet();
+                    var report = await session.ImportSpeciesAsync(draft);
+                    RegisterInsertionSpecies(draft);
+                    var released = session.LatestSnapshot;
+                    var founder = released.Organisms.FirstOrDefault(cell =>
+                        cell.Exists && !cell.IsCorpse && !existing.Contains(new(cell.Slot, cell.Generation)));
+                    if (founder is not null)
+                    {
+                        if (report.CompatibilityWarnings.Count == 0)
+                            RememberWorkshopRecipe(generation, released, founder, recipe);
+                        var key = new OrganismKey(founder.Slot, founder.Generation);
+                        await Dispatcher.Yield(DispatcherPriority.Background);
+                        if (generation == _worldLoadGeneration && OwnsSimulationFileCommand(session))
+                        {
+                            _playerBotHighlights.Clear();
+                            _viewModel.Select(key);
+                            Viewport.SelectKeys([], key);
+                        }
+                    }
+                    return report.CompatibilityWarnings.Count == 0
+                        ? $"Released {draft.Name}. Watch to see whether it starts a family."
+                        : $"Released {draft.Name} · {string.Join(" · ", report.CompatibilityWarnings)}";
+                }
+                finally { _advanceGate.Release(); }
+            }, startingRecipe);
+            workshop.UseDraftLibrary(_storage);
+            return await workshop.ShowDialog<bool>(this)
+                ? LegacyCommandResult.Success(workshop.ResultMessage)
+                : LegacyCommandResult.Cancel();
+        });
+        if (result.Succeeded) _viewModel.Status = result.Status;
+    }
+
     private async void Import_Click(object? sender, RoutedEventArgs e)
     {
-        if (_session is null) return;
+        if (_session is not { } session) return;
+        var generation = _worldLoadGeneration;
+
+        bool OwnsImportWorld() => generation == _worldLoadGeneration && !_loadingSimulation
+            && OwnsSimulationFileCommand(session);
+
         try
         {
-            foreach (var file in await _storage.OpenDnaFilesAsync(this))
+            var files = await _storage.OpenDnaFilesAsync(this);
+            if (files.Count == 0) return;
+
+            await _advanceGate.WaitAsync();
+            try
             {
-                var species = new SpeciesImport(
-                    Path.GetFileNameWithoutExtension(file.Name),
-                    file.Content,
-                    false,
-                    0xffd07a2d,
-                    1,
-                    1_000,
-                    0,
-                    false,
-                    1f) { MutationProfile = file.MutationProfile, DnaPath = file.LocalPath };
-                var report = await _session.ImportSpeciesAsync(species);
-                RegisterInsertionSpecies(species);
-                _viewModel.Status = report.CompatibilityWarnings.Count == 0
-                    ? $"IMPORTED {file.Name}"
-                    : $"DNA COMPATIBILITY · {string.Join(" · ", report.CompatibilityWarnings)}";
+                // File reads can finish after a replacement world loads into the same session.
+                if (!OwnsImportWorld()) return;
+                var requested = files.Select(file => new SpeciesImport(
+                    Path.GetFileNameWithoutExtension(file.Name), file.Content, false, 0xffd07a2d,
+                    1, 1_000, 0, false, 1f)
+                {
+                    MutationProfile = file.MutationProfile,
+                    DnaPath = file.LocalPath,
+                }).ToArray();
+                var reports = await session.ImportSpeciesBatchAsync(requested);
+                foreach (var species in requested) RegisterInsertionSpecies(species);
+                var warnings = reports.SelectMany(report => report.CompatibilityWarnings).Distinct().ToArray();
+                _viewModel.Status = warnings.Length == 0
+                    ? $"IMPORTED {files[^1].Name}"
+                    : $"DNA COMPATIBILITY · {string.Join(" · ", warnings)}";
             }
+            finally { _advanceGate.Release(); }
         }
-        catch (Exception error) { _viewModel.Status = $"IMPORT FAILED · {error.Message}"; }
+        catch (Exception error)
+        {
+            if (OwnsImportWorld()) _viewModel.Status = $"IMPORT FAILED · {error.Message}";
+        }
     }
 
     private async void Save_Click(object? sender, RoutedEventArgs e)
@@ -4125,12 +4361,19 @@ public sealed partial class MainWindow : Window
             var result = await LoadSimulationCommandAsync(fromFileMenu: false);
             if (!result.Canceled) _viewModel.Status = result.Status;
         }
-        catch (Exception error) { _viewModel.Status = $"LOAD FAILED · {error.Message}"; }
+        catch (Exception error)
+        {
+            // The compact Open button uses everyday language. The existing raw
+            // status remains available to the tooltip, accessibility, and Lab.
+            var prompt = ReferenceEquals(sender, CompactOpenWorldButton) ? "Couldn't open save. Try Open again." : null;
+            _viewModel.PublishStatus($"LOAD FAILED · {error.Message}", prompt);
+        }
     }
 
     private async void RunTimer_Tick(object? sender, EventArgs e)
     {
-        if (_session is null || _tickInFlight || !_runTimer.IsEnabled || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        if (_session is not { } session || _tickInFlight || !_runTimer.IsEnabled || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        var generation = _worldLoadGeneration;
         _tickInFlight = true;
         var adaptive = !_limitMode && (_turbo || _maximumSpeed);
         var batch = _limitMode ? 1u : adaptive ? _maximumBatch : _ticksPerUpdate;
@@ -4155,6 +4398,18 @@ public sealed partial class MainWindow : Window
                 _runTimer.Start();
             }
             _tickInFlight = false;
+            if (_viewModel.Status == PausingStatus)
+            {
+                // The session queued its last frame before completing this batch.
+                // Put the receipt behind that frame, and don't overwrite newer work.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_windowClosed && !_navigationInFlight && !_tickInFlight && !_runTimer.IsEnabled
+                        && ReferenceEquals(_session, session) && generation == _worldLoadGeneration
+                        && _viewModel.Status == PausingStatus)
+                        _viewModel.Status = "PAUSED";
+                });
+            }
         }
     }
 
@@ -4232,21 +4487,114 @@ public sealed partial class MainWindow : Window
 
     private Task LoadSimulationAsync(byte[] save) => LoadSimulationWithSourceAsync(save, null);
 
-    private async Task LoadSimulationWithSourceAsync(byte[] save, string? sourcePath, bool resumeRestartMode = false, bool isSafeModeRecovery = false, int nativeLoadSeed = 0)
+    private Task LoadSimulationWithSourceAsync(byte[] save, string? sourcePath, bool resumeRestartMode = false, int nativeLoadSeed = 0) =>
+        LoadSimulationCoreAsync(async session =>
+        {
+            await session.LoadWithNativeRestartSourcesAsync(save,
+                source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, _globalSettings.Main.MainDirectory),
+                nativeSeed: nativeLoadSeed);
+            return sourcePath;
+        }, resumeRestartMode);
+
+    private readonly record struct RecoveredAutosave(string? VerifiedPath, bool UsedFallback);
+
+    private async Task<RecoveredAutosave> LoadRecoverableAutosaveAsync(string preferred,
+        CancellationToken cancellationToken = default, bool repairLiveRecipe = false)
     {
-        _runTimer.Stop();
-        await _advanceGate.WaitAsync();
+        if (_windowClosed || _savingLastExit || _navigationInFlight || _session is not { } owner)
+            throw new OperationCanceledException();
+        var generation = _worldLoadGeneration;
+        var lifetime = _recoveryLifetime.Token;
+        using var linked = cancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken)
+            : null;
+        var token = linked?.Token ?? lifetime;
+        void RequireCurrentWorld(SimulationSession session)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_savingLastExit || _navigationInFlight || !ReferenceEquals(_session, owner)
+                || !ReferenceEquals(session, owner) || generation != _worldLoadGeneration)
+                throw new OperationCanceledException();
+        }
+
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var usedFallback = false;
+        var opened = await LoadSimulationCoreAsync(async session =>
+        {
+            var paths = _storage.EnumerateAutosaveRecoveryCandidates().Prepend(preferred).Distinct(comparer);
+            string? firstFailure = null;
+            foreach (var path in paths)
+            {
+                RequireCurrentWorld(session);
+                byte[] save;
+                try { save = await _storage.ReadAutosaveRecoveryCandidateAsync(path, token); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    firstFailure ??= FormatFailure(path, error);
+                    continue;
+                }
+
+                RequireCurrentWorld(session);
+                _runTimer.Stop();
+                AutosaveCapture? acknowledgement;
+                try
+                {
+                    acknowledgement = await session.LoadRecoveryArtifactAsync(save, source =>
+                        SetupStorageService.ResolveNativeRestartSource(source, path, _globalSettings.Main.MainDirectory), token);
+                }
+                catch (RecoveryArtifactRejectedException error)
+                {
+                    firstFailure ??= FormatFailure(path, error);
+                    continue;
+                }
+                // Native has now accepted exactly these bytes. A vanished source
+                // or failed protection must not turn that success into another load
+                // or make an alternate verified copy look like a rejected input.
+                usedFallback = !comparer.Equals(path, preferred);
+                var verified = acknowledgement is null ? path
+                    : await _storage.AcknowledgeReopenedAutosaveAsync(acknowledgement, path);
+                if (repairLiveRecipe && !string.Equals(verified, path, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    // A failed metadata write is not a failed native load. Never try a second world.
+                    _lastStartRecipeUnavailable = !await _storage.RepairLastStartRecoverySourceAsync(_startupRecipeId, path, verified);
+                }
+                return verified;
+            }
+            throw new InvalidDataException($"No usable autosave. {firstFailure}");
+        }, isSafeModeRecovery: true, beforeLoad: RequireCurrentWorld, cancellationToken: token);
+        return opened is { } committed ? new(committed.SourcePath, usedFallback) : throw new OperationCanceledException();
+
+        static string FormatFailure(string path, Exception error) => $"'{Path.GetFileName(path)}': {error.Message}";
+    }
+
+    // A committed world may have no verified backing file. A missing result means no load completed.
+    private readonly record struct OpenedSimulation(string? SourcePath);
+
+    private async Task<OpenedSimulation?> LoadSimulationCoreAsync(Func<SimulationSession, Task<string?>> load, bool resumeRestartMode = false,
+        bool isSafeModeRecovery = false, Action<SimulationSession>? beforeLoad = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!isSafeModeRecovery) _runTimer.Stop();
+        await _advanceGate.WaitAsync(cancellationToken);
         try
         {
-            if (_session is null || _savingLastExit) return;
+            if (_session is not { } session || _savingLastExit) return null;
+            beforeLoad?.Invoke(session);
             _loadingSimulation = true;
+            RefreshWorkshopEvolutionActions();
+            // Tag replacement publications from the engine thread even before
+            // native load reports success. Rejected loads do not advance the live cut.
+            Volatile.Write(ref _loadingSnapshotGeneration, _worldLoadGeneration + 1);
             InvalidateTeleporterDrag();
             _pendingHighlightedDrag = null;
             Viewport.CancelHighlightedDrag();
             _graphRecording.IsSuspended = true;
-            var mainDirectory = _globalSettings.Main.MainDirectory;
-            await _session.LoadWithNativeRestartSourcesAsync(save,
-                source => SetupStorageService.ResolveNativeRestartSource(source, sourcePath, mainDirectory), nativeSeed: nativeLoadSeed);
+            var openedPath = await load(session);
+            // A caller may cancel while native completes the replacement. Once
+            // committed, finish publishing that world rather than retrying it.
+            if (isSafeModeRecovery && _windowClosed) throw new OperationCanceledException();
+            ClearFreshWorldLook();
             SetLegacyVideoOff(false);
             _awaitingVideoFrame = false;
             if (resumeRestartMode) await _session.ResumeRestartModeAsync();
@@ -4283,15 +4631,39 @@ public sealed partial class MainWindow : Window
                 viewer.SetFocus(_viewModel.SelectedKey, _session.LatestSnapshot);
                 await UpdateGeneActivationWatchAsync(_session, viewer, true, _viewModel.SelectedKey);
             }
-            _nativeRobotInfoWindow?.SetFollowedSnapshot(_session.LatestSnapshot, refreshDna: true);
-            _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
+            if (!_windowClosed)
+            {
+                // The player can immediately select a restored robot. Do not
+                // let a queued presentation callback define when Load is ready.
+                var loaded = session.LatestSnapshot;
+                _viewModel.Update(loaded, _runtimeClock.Elapsed, _activeCostMultiplier);
+                Viewport.SetSnapshot(loaded);
+                Viewport.SelectKeys(_playerBotHighlights, _viewModel.SelectedKey);
+                _nativeRobotInfoWindow?.SetFollowedSnapshot(loaded, refreshDna: true);
+                _nativeRobotInfoWindow?.SynchronizePostDnaMemoryWatch(reset: true);
+                RefreshLegacyMenuStates();
+                PresentOpenedWorldArchive(openedPath, isSafeModeRecovery);
+            }
+            return new OpenedSimulation(openedPath);
         }
         finally
         {
+            Volatile.Write(ref _loadingSnapshotGeneration, 0);
             _loadingSimulation = false;
+            RefreshWorkshopEvolutionActions();
             _graphRecording.IsSuspended = false;
             _advanceGate.Release();
         }
+    }
+
+    private void PresentOpenedWorldArchive(string? sourcePath, bool recovered = false)
+    {
+        var fileName = Path.GetFileName(sourcePath);
+        var hasName = !string.IsNullOrWhiteSpace(fileName);
+        OpenedWorldArchive.Text = hasName ? fileName : recovered ? "Recovered world · No verified backup file" : "File name unavailable";
+        AutomationProperties.SetName(OpenedWorldArchive, $"Opened simulation: {OpenedWorldArchive.Text}");
+        OpenedArchiveDetails.IsVisible = true;
+        Title = hasName ? $"{fileName} | Darwinbots Modern" : recovered ? "Recovered world | Darwinbots Modern" : "Darwinbots Modern";
     }
 
     private Task AdvanceSimulationAsync(uint count) => AdvanceSimulationCoreAsync(count, continuous: true);
@@ -4541,9 +4913,9 @@ public sealed partial class MainWindow : Window
         try
         {
             var checkpointTick = _session.LatestSnapshot.Tick;
-            await _storage.SaveAutosaveAsync(await _session.SaveAsync());
+            var path = await _storage.SaveCapturedAutosaveAsync(await _session.CaptureAutosaveAsync());
             _lastAutomaticSaveTick = checkpointTick;
-            _diagnostics.RecordCheckpoint(checkpointTick, _storage.FindLatestAutosave());
+            _diagnostics.RecordCheckpoint(checkpointTick, path);
         }
         catch (Exception error) { _viewModel.Status = $"AUTOSAVE ERROR · {error.Message}"; }
     }
@@ -4663,6 +5035,8 @@ public sealed partial class MainWindow : Window
     private async void Window_Closed(object? sender, EventArgs e)
     {
         _windowClosed = true;
+        _recoveryLifetime.Cancel();
+        _recoveryLifetime.Dispose();
         CloseNativeTeleporterEditor();
         InvalidateTeleporterDrag();
         _runTimer.Stop();

@@ -4,6 +4,8 @@ public sealed class SeededSpawnPlacement(ulong seed)
 {
     private ulong _state = seed == 0 ? 0x9e3779b97f4a7c15UL : seed;
 
+    internal SeededSpawnPlacement Fork() => new(_state);
+
     public float[][] Next(int count, float worldWidth, float worldHeight)
     {
         if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));

@@ -42,8 +42,8 @@ internal sealed class LiveQuitSettingsWindow : Window
 {
     public LiveQuitSettingsWindow(bool hasLastExitSettings)
     {
-        Title = "Warning!";
-        Width = 410;
+        Title = "Quit Darwinbots";
+        Width = hasLastExitSettings ? 520 : 460;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -51,8 +51,13 @@ internal sealed class LiveQuitSettingsWindow : Window
         var question = new TextBlock
         {
             Text = hasLastExitSettings
-                ? "Would you like to save changes to the settings? Press Cancel to return to the program."
-                : "Are you sure you want to quit?",
+                ? "Save these settings for future worlds?"
+                : "Quit Darwinbots?",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+        };
+        var worldSaveHelp = new TextBlock
+        {
+            Text = "When you quit, Darwinbots will try to save this world separately. To continue it next time, choose Resume last simulation in the File menu. This does not update your named saves.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
         };
         var actions = new StackPanel
@@ -61,18 +66,18 @@ internal sealed class LiveQuitSettingsWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8,
         };
-        var yes = new Button { Content = "Yes", IsDefault = true };
+        var yes = new Button { Content = hasLastExitSettings ? "Save settings and quit" : "Quit", IsDefault = true };
         yes.Click += (_, _) => Close(LiveQuitChoice.SaveSettings);
-        var no = new Button { Content = "No", IsCancel = !hasLastExitSettings };
+        var no = new Button { Content = hasLastExitSettings ? "Keep old settings and quit" : "Keep playing", IsCancel = !hasLastExitSettings };
         no.Click += (_, _) => Close(hasLastExitSettings ? LiveQuitChoice.KeepSettings : LiveQuitChoice.Cancel);
         actions.Children.Add(yes);
         actions.Children.Add(no);
         if (hasLastExitSettings)
         {
-            var cancel = new Button { Content = "Cancel", IsCancel = true };
+            var cancel = new Button { Content = "Keep playing", IsCancel = true };
             cancel.Click += (_, _) => Close(LiveQuitChoice.Cancel);
             actions.Children.Add(cancel);
         }
-        Content = new StackPanel { Margin = new Thickness(20), Spacing = 20, Children = { question, actions } };
+        Content = new StackPanel { Margin = new Thickness(20), Spacing = 16, Children = { question, worldSaveHelp, actions } };
     }
 }

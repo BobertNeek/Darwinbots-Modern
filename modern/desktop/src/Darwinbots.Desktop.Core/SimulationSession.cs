@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Darwinbots.Desktop.Core;
 
@@ -12,6 +13,8 @@ public sealed class SimulationSession : IAsyncDisposable
     private volatile bool _deferSnapshotPublication;
     private readonly Stopwatch _performanceClock = Stopwatch.StartNew();
     private ulong? _lastPublishedTick;
+    private EngineCapabilities? _computeCapabilities;
+    private string? _capabilitiesBackend;
     private float[]? _pendingPlayerBotPointer;
     private float[]? _appliedPlayerBotPointer;
 
@@ -269,6 +272,17 @@ public sealed class SimulationSession : IAsyncDisposable
         return report ?? DnaImportReport.Compatible;
     }
 
+    public async Task<IReadOnlyList<DnaImportReport>> ImportSpeciesBatchAsync(
+        IReadOnlyList<SpeciesImport> species, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(species);
+        var requested = species.ToArray();
+        if (requested.Length == 0) return [];
+        IReadOnlyList<DnaImportReport> reports = [];
+        await Enqueue(engine => reports = engine.ImportSpeciesBatch(requested), cancellationToken).ConfigureAwait(false);
+        return reports;
+    }
+
     public async Task<DnaImportReport> InsertSpeciesAtAsync(
         SpeciesImport species,
         float[] position,
@@ -484,6 +498,15 @@ public sealed class SimulationSession : IAsyncDisposable
         return result ?? throw new InvalidDataException("Engine returned no Robot Info DNA.");
     }
 
+    public async Task<DnaParentComparison> CompareLiveParentDnaAsync(DnaCellIdentity cell,
+        CancellationToken cancellationToken = default)
+    {
+        DnaParentComparison? result = null;
+        await Enqueue(engine => result = engine.CompareLiveParentDna(cell), cancellationToken, publishSnapshot: false)
+            .ConfigureAwait(false);
+        return result ?? throw new InvalidDataException("The engine returned no parent DNA comparison.");
+    }
+
     public Task<Db2RobotFile> ExportRobotFileAsync(uint slot, uint generation, CancellationToken cancellationToken = default) =>
         ExportRobotFileAsync(slot, generation, originalFileFormat: false, cancellationToken);
 
@@ -561,7 +584,11 @@ public sealed class SimulationSession : IAsyncDisposable
     public Task SwitchBackendAsync(string backend, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(backend);
-        return Enqueue(engine => engine.SwitchBackend(backend), cancellationToken);
+        return Enqueue(engine =>
+        {
+            engine.SwitchBackend(backend);
+            _capabilitiesBackend = null;
+        }, cancellationToken);
     }
 
     public Task AddObstacleAsync(ObstacleSnapshot obstacle, CancellationToken cancellationToken = default) =>
@@ -907,6 +934,9 @@ public sealed class SimulationSession : IAsyncDisposable
         return save ?? throw new InvalidDataException("Engine returned no save data.");
     }
 
+    public async Task<AutosaveCapture> CaptureAutosaveAsync(CancellationToken cancellationToken = default) =>
+        new(await SaveAsync(cancellationToken).ConfigureAwait(false), _engine is NativeEngineClient);
+
     public async Task<string> ReadRobotTagReportAsync(CancellationToken cancellationToken = default)
     {
         string? report = null;
@@ -1047,13 +1077,26 @@ public sealed class SimulationSession : IAsyncDisposable
     }
 
     public Task LoadWithNativeRestartSourcesAsync(byte[] save, Func<NativeRestartSource, string?>? resolveSource,
-        CancellationToken cancellationToken = default, int nativeSeed = 0)
+        CancellationToken cancellationToken = default, int nativeSeed = 0) =>
+        LoadCoreAsync(save, resolveSource, cancellationToken, nativeSeed, recovering: false);
+
+    public async Task<AutosaveCapture?> LoadRecoveryArtifactAsync(byte[] save, Func<NativeRestartSource, string?> resolveSource,
+        CancellationToken cancellationToken)
+    {
+        await LoadCoreAsync(save, resolveSource, cancellationToken, 0, recovering: true).ConfigureAwait(false);
+        return _engine is NativeEngineClient && save.AsSpan().StartsWith("DB3S"u8) ? new(save, true) : null;
+    }
+
+    private Task LoadCoreAsync(byte[] save, Func<NativeRestartSource, string?>? resolveSource,
+        CancellationToken cancellationToken, int nativeSeed, bool recovering)
     {
         ArgumentNullException.ThrowIfNull(save);
         return Enqueue(engine =>
         {
-            if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
+            if (recovering && engine is NativeEngineClient native) native.LoadRecoveryArtifact(save);
+            else if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
             else engine.Load(save);
+            _capabilitiesBackend = null;
             _appliedPlayerBotPointer = null;
             SetPlayerBotPointer(null);
             // Modern checkpoints already contain their original source bindings.
@@ -1111,16 +1154,29 @@ public sealed class SimulationSession : IAsyncDisposable
 
                 var snapshot = _engine.Snapshot();
                 var elapsed = _performanceClock.Elapsed.TotalSeconds;
+                // Re-read only at startup, load, switch or an actual fallback.
+                // A diagnostic failure must not stop the simulation or change rates.
+                if (!string.Equals(_capabilitiesBackend, snapshot.Backend, StringComparison.OrdinalIgnoreCase))
+                {
+                    _capabilitiesBackend = snapshot.Backend;
+                    try { _computeCapabilities = _engine.Capabilities(); }
+                    catch (Exception error) when (error is InvalidOperationException or NotSupportedException or JsonException
+                        or InvalidDataException or EntryPointNotFoundException)
+                    {
+                        _computeCapabilities = null;
+                    }
+                }
                 var advanced = command.MeasureTicks && _lastPublishedTick is { } previous && snapshot.Tick >= previous
                     ? snapshot.Tick - previous
                     : 0;
-                if (elapsed > 0)
-                    snapshot = snapshot with {
-                        TicksPerSecond = _deferSnapshotPublication && !command.MeasureTicks
-                            ? LatestSnapshot.TicksPerSecond
-                            : advanced / elapsed,
-                        SnapshotsPerSecond = 1.0 / elapsed,
-                    };
+                snapshot = snapshot with
+                {
+                    ComputeCapabilities = _computeCapabilities,
+                    TicksPerSecond = elapsed <= 0 ? snapshot.TicksPerSecond
+                        : _deferSnapshotPublication && !command.MeasureTicks ? LatestSnapshot.TicksPerSecond
+                        : advanced / elapsed,
+                    SnapshotsPerSecond = elapsed > 0 ? 1.0 / elapsed : snapshot.SnapshotsPerSecond,
+                };
                 _lastPublishedTick = snapshot.Tick;
                 _performanceClock.Restart();
                 if (command.ViewportFrame is { } viewportFrame)

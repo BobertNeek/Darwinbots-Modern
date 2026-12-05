@@ -1,17 +1,44 @@
-<Window xmlns="https://github.com/avaloniaui"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:typography="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.SetupWindow"
         x:CompileBindings="False"
         Title="Darwinbots Modern — New World"
-        Width="1280" Height="820" MinWidth="1080" MinHeight="720"
+        Width="1280" Height="820" MinWidth="720" MinHeight="520"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         KeyDown="SetupWindow_KeyDown">
-  <Grid x:Name="SetupSurfaceGrid" RowDefinitions="64,*,34" ColumnDefinitions="210,*,290">
-    <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#FBF9F2" BorderBrush="#BEBBB2" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="210,*" Margin="18,0">
-        <TextBlock Text="DARWINBOTS" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="27" VerticalAlignment="Center" />
-        <Menu Grid.Column="1" Background="Transparent" VerticalAlignment="Center">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+          <SolidColorBrush x:Key="CultureFocus" Color="#1553A3"/>
+          <SolidColorBrush x:Key="CultureOutline" Color="#4B795D"/>
+          <SolidColorBrush x:Key="CultureSelection" Color="#E2EEDE"/>
+          <SolidColorBrush x:Key="CultureGreen" Color="#276247"/>
+          <SolidColorBrush x:Key="CultureAmber" Color="#75542E"/>
+          <SolidColorBrush x:Key="CultureTeal" Color="#256167"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="CultureFocus" Color="#91BBFF"/>
+          <SolidColorBrush x:Key="CultureOutline" Color="#8CC2A0"/>
+          <SolidColorBrush x:Key="CultureSelection" Color="#233D32"/>
+          <SolidColorBrush x:Key="CultureGreen" Color="#95D6AA"/>
+          <SolidColorBrush x:Key="CultureAmber" Color="#D7AE7C"/>
+          <SolidColorBrush x:Key="CultureTeal" Color="#85CBD0"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Grid x:Name="SetupSurfaceGrid" RowDefinitions="64,Auto,*,Auto" ColumnDefinitions="210,*,290">
+    <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#193B35" BorderBrush="#315C4D" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="22,0" ColumnSpacing="20">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="ARTIFICIAL LIFE LABORATORY" FontSize="10" FontWeight="Bold" LetterSpacing="1.6" Foreground="#B3D7AA" />
+          <TextBlock Text="Darwinbots" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="24" Foreground="#F3F5EA"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="Culture workbench" VerticalAlignment="Center" Foreground="#D2E5D3" FontSize="17"/>
+        <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" Padding="4,0" CornerRadius="5" VerticalAlignment="Center">
+        <Menu Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="World setup menus">
           <MenuItem x:Name="FileMenu" Header="_FILE">
             <MenuItem x:Name="NewWorldMenuItem" Header="NEW WORLD" HotKey="Ctrl+N" Click="NewWorld_Click"/>
             <MenuItem x:Name="OpenSaveMenuItem" Header="OPEN SAVE..." HotKey="Ctrl+O" Click="OpenSave_Click"/>
@@ -28,10 +55,21 @@
             <MenuItem x:Name="AboutMenuItem" Header="ABOUT DARWINBOTS MODERN" HotKey="F1" Click="About_Click"/>
           </MenuItem>
         </Menu>
+        </Border>
       </Grid>
     </Border>
 
-    <Border Grid.Row="1" Grid.Column="0" Background="#F7F4EC" BorderBrush="#C8C5BB" BorderThickness="0,0,1,0">
+    <Border x:Name="CompactSetupNavigation" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False" Padding="20,6"
+            Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="Setup sections">
+        <RadioButton x:Name="CompactCulture" Content="Culture &amp; species" GroupName="CompactSetup" IsChecked="True"
+                     IsCheckedChanged="CompactSection_IsCheckedChanged" ToolTip.Tip="Choose a starting culture and set its founders."/>
+        <RadioButton x:Name="CompactWorld" Content="World settings" GroupName="CompactSetup"
+                     IsCheckedChanged="CompactSection_IsCheckedChanged" ToolTip.Tip="Set world size and save or load settings."/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="WideSetupNavigation" Grid.Row="2" Grid.Column="0" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
       <TabControl x:Name="SimulationSettingsTabs" TabStripPlacement="Left" Margin="8,20" SelectionChanged="SimulationSettingsTab_SelectionChanged">
         <TabControl.Styles><Style Selector="TabItem"><Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="8,12"/></Style></TabControl.Styles>
         <TabItem Header="SPECIES"><TextBlock Text="Species and DNA" TextWrapping="Wrap" Margin="8"/></TabItem>
@@ -42,94 +80,174 @@
       </TabControl>
     </Border>
 
-    <ScrollViewer Grid.Row="1" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="36,28" Spacing="18">
-        <TextBlock x:Name="StartingModeTitle" Classes="section" Text="STARTING MODE" FontSize="15"/>
-        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="16">
-          <RadioButton x:Name="StarterMode" GroupName="Mode" IsChecked="True" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉ + ♧" FontSize="30" HorizontalAlignment="Center" Foreground="#3E7336"/><TextBlock Text="STARTER BOTS + VEGETABLES" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
+    <ScrollViewer x:Name="SpeciesRosterScroll" Grid.Row="2" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="28,22" Spacing="12">
+        <TextBlock x:Name="StartingModeTitle" Text="Choose a starting culture" FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+        <Grid x:Name="StartingModeChoices" ColumnDefinitions="*,*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="6">
+          <Grid.Styles>
+            <Style Selector="RadioButton.culture">
+              <Setter Property="HorizontalAlignment" Value="Stretch"/>
+              <Setter Property="VerticalAlignment" Value="Stretch"/>
+              <Setter Property="Template">
+                <ControlTemplate>
+                  <Border Name="Plate" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="11">
+                    <Grid>
+                      <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch"/>
+                      <Border Name="Seal" Width="16" Height="16" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Top"
+                              BorderThickness="1" BorderBrush="{DynamicResource MutedBrush}" Background="{DynamicResource FieldBrush}">
+                        <Path Name="Tick" IsVisible="False" Stroke="White" StrokeThickness="1.8" Data="M 3,7 L 6,10 11,4"/>
+                      </Border>
+                    </Grid>
+                  </Border>
+                </ControlTemplate>
+              </Setter>
+            </Style>
+            <Style Selector="RadioButton.culture:pointerover /template/ Border#Plate"><Setter Property="Background" Value="{DynamicResource ToolbarBrush}"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Border#Plate"><Setter Property="BorderBrush" Value="{DynamicResource CultureOutline}"/><Setter Property="Background" Value="{DynamicResource CultureSelection}"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Border#Seal"><Setter Property="Background" Value="#285940"/></Style>
+            <Style Selector="RadioButton.culture:checked /template/ Path#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+            <Style Selector="RadioButton.culture:focus-visible /template/ Border#Plate"><Setter Property="BorderBrush" Value="{DynamicResource CultureFocus}"/><Setter Property="BorderThickness" Value="3"/><Setter Property="Padding" Value="9"/></Style>
+          </Grid.Styles>
+          <RadioButton x:Name="EvolutionMode" Classes="culture" Grid.Row="0" Grid.ColumnSpan="3"
+                       GroupName="Mode" Click="Mode_Checked" AutomationProperties.Name="Evolution pond"
+                       AutomationProperties.HelpText="Start with a small population that can have offspring early.">
+            <StackPanel Spacing="3" Margin="0,0,22,0">
+              <TextBlock Text="Evolution pond · recommended" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+              <TextBlock Text="48 founders. Watch families grow as cells reproduce, mutate and compete."
+                         TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotMode" Grid.Column="1" GroupName="Mode" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉" FontSize="30" HorizontalAlignment="Center"/><TextBlock Text="ZEROBOTS" FontWeight="Bold"/></StackPanel>
+          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Row="1" Grid.Column="0" GroupName="Mode" IsChecked="True" Click="Mode_Checked"
+                       AutomationProperties.Name="Plants and animals" AutomationProperties.HelpText="Start with active cells and plants they can eat." ToolTip.Tip="Start with active cells and plants they can eat.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 3,17 C 4,8 15,6 19,11 C 22,17 11,24 6,21 Z M 9,13 L 12,16 M 23,10 Q 23,2 33,3 Q 32,11 23,10 Z M 18,21 Q 20,15 27,17 Q 26,23 18,21 Z" Fill="{DynamicResource CultureGreen}" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Ready to watch" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="Plants and animals" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ZerobotVegetableMode" Grid.Column="2" GroupName="Mode" Click="Mode_Checked" HorizontalContentAlignment="Center" Padding="18" MinHeight="112">
-            <StackPanel HorizontalAlignment="Center" Spacing="12"><TextBlock Text="◉ + ♧" FontSize="30" HorizontalAlignment="Center" Foreground="#126173"/><TextBlock Text="ZEROBOTS + VEGETABLES" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
+          <RadioButton x:Name="ZerobotMode" Classes="culture" Grid.Row="1" Grid.Column="1" GroupName="Mode" Click="Mode_Checked"
+                       AutomationProperties.Name="Zerobots" AutomationProperties.HelpText="Advanced: early generations may not move or feed." ToolTip.Tip="Advanced: early generations may not move or feed.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 3,14 C 3,9 12,8 14,12 C 16,17 8,20 5,18 Z M 19,8 C 20,4 28,4 29,8 C 31,13 22,14 20,12 Z M 21,21 C 22,17 29,17 30,20 C 31,24 24,26 21,24 Z" Fill="{DynamicResource CultureAmber}" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Blank DNA · slow evolution" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="Zerobots" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="ZerobotVegetableMode" Classes="culture" Grid.Row="1" Grid.Column="2" GroupName="Mode" Click="Mode_Checked"
+                       AutomationProperties.Name="Zerobots + vegetables" AutomationProperties.HelpText="Blank founders alongside a food source." ToolTip.Tip="Blank founders alongside a food source.">
+            <StackPanel Spacing="4">
+              <Canvas Height="27" ClipToBounds="True" IsHitTestVisible="False">
+                <Path Data="M 2,14 C 3,9 13,8 16,13 C 18,19 8,22 4,19 Z M 21,9 Q 23,2 31,3 Q 30,11 21,9 Z M 20,21 Q 20,14 29,15 Q 29,23 20,21 Z" Fill="{DynamicResource CultureTeal}" Opacity="0.85" />
+              </Canvas>
+              <TextBlock Text="Mixed culture" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+              <TextBlock Text="Zerobots + vegetables" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
           </RadioButton>
         </Grid>
 
-        <TextBlock Classes="section" Text="SPECIES" FontSize="15" Margin="0,8,0,0"/>
-        <TextBlock Text="DB2 mutations use the detailed rates in each species editor. Legacy % is retained for older modern worlds." TextWrapping="Wrap" Foreground="#66706B"/>
-        <ScrollViewer x:Name="SpeciesRosterScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <Border Classes="panel" MinWidth="1060">
-          <Grid RowDefinitions="38,*">
-            <Grid ColumnDefinitions="2*,90,135,145,135,80,105,44" Background="#EEEAE0" Margin="1">
-              <TextBlock Text="SPECIES" Margin="10"/><TextBlock Grid.Column="1" Text="TYPE" Margin="8"/><TextBlock Grid.Column="2" Text="INITIAL COUNT" Margin="8"/><TextBlock Grid.Column="3" Text="ENERGY" Margin="8"/><TextBlock Grid.Column="4" Text="LEGACY %" Margin="8"/><TextBlock Grid.Column="5" Text="RESEED" Margin="8"/><TextBlock Grid.Column="6" Text="EDITOR" Margin="8"/>
-            </Grid>
-            <ItemsControl x:Name="SpeciesList" Grid.Row="1" ItemsSource="{Binding Species}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="2*,90,135,145,135,80,105,44" Margin="6,5">
-                    <TextBox Text="{Binding Name}"/>
-                    <CheckBox Grid.Column="1" IsChecked="{Binding Vegetable}" Content="VEG" VerticalAlignment="Center"/>
-                    <NumericUpDown Grid.Column="2" Value="{Binding InitialCount}" Minimum="0" Maximum="100000"/>
-                    <NumericUpDown Grid.Column="3" Value="{Binding InitialEnergy}" Minimum="1" Maximum="32000"/>
-                    <Grid Grid.Column="4" ColumnDefinitions="*,48" Margin="4,0">
-                      <Slider Minimum="0" Maximum="100" Value="{Binding MutationRate, Mode=TwoWay}" TickFrequency="0.1"/>
-                      <TextBlock Grid.Column="1" Text="{Binding MutationRate, StringFormat='{}{0:0.0}%'}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-                    <CheckBox Grid.Column="5" IsChecked="{Binding Reseed}" HorizontalAlignment="Center"/>
-                    <Expander x:Name="SpeciesEditorToggle" Grid.Column="6" Header="EDIT" HorizontalAlignment="Stretch">
+        <Border x:Name="OnboardingPanel" IsVisible="False" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1" CornerRadius="6" Padding="11,6">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Text="Make a world: green globe or Ctrl+Enter. Tab: labels. Alt+S: label settings." VerticalAlignment="Center"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
+            <Button x:Name="OnboardingGotItButton" Grid.Column="1" Content="Hide tip" Click="OnboardingGotIt_Click"
+                    AutomationProperties.Name="Hide first-world tip" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+
+        <StackPanel Spacing="3" Margin="0,8,0,0">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="section" Text="SPECIES ROSTER" FontSize="15" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" x:Name="BuildSetupFounderButton" Content="Build bot" Click="BuildSetupFounder_Click"
+                  AutomationProperties.Name="Build a custom founder"
+                  ToolTip.Tip="Design a new founder for this roster without writing DNA."/>
+          </Grid>
+          <TextBlock Text="Set the founders for each species. Open Edit for DNA mutation rates, placement and restrictions."
+                     TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+        </StackPanel>
+        <ItemsControl x:Name="SpeciesList" ItemsSource="{Binding Species}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="panel" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+                <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="7">
+                  <Grid ColumnDefinitions="5,*,Auto,Auto,Auto" ColumnSpacing="8">
+                    <Border Background="{Binding ColorHex}" CornerRadius="2" Margin="0,2" IsHitTestVisible="False"/>
+                    <TextBox Grid.Column="1" Text="{Binding Name}" AutomationProperties.Name="Species name"
+                             FontWeight="SemiBold" VerticalContentAlignment="Center"/>
+                    <CheckBox Grid.Column="2" IsChecked="{Binding Vegetable}" Content="VEG" VerticalAlignment="Center"
+                              AutomationProperties.Name="Vegetable" ToolTip.Tip="Treat this species as vegetation."/>
+                    <Expander x:Name="SpeciesEditorToggle" Grid.Column="3" Header="Edit" VerticalAlignment="Center"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Edit {0} settings'}">
                       <Expander.Styles>
                         <Style Selector="Expander:expanded /template/ Border#ExpanderContent">
-                          <Setter Property="MinHeight" Value="0"/>
-                          <Setter Property="Height" Value="0"/>
+                          <Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="0"/>
                         </Style>
                       </Expander.Styles>
                     </Expander>
-                    <Button Grid.Column="7" Content="×" Tag="{Binding}" Click="RemoveSpecies_Click"/>
-                    <Border x:Name="SpeciesDetails" Grid.Row="1" Grid.ColumnSpan="8" Margin="0,6,0,0"
-                            Background="#EEEAE0" Padding="12" HorizontalAlignment="Left"
-                            IsVisible="{Binding #SpeciesEditorToggle.IsExpanded}"
-                            Tag="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=ScrollViewer}}"
-                            Width="{Binding #SpeciesDetails.Tag.Viewport.Width}">
-                      <Border.RenderTransform>
-                        <TranslateTransform X="{Binding #SpeciesDetails.Tag.Offset.X}"/>
-                      </Border.RenderTransform>
+                    <Button Grid.Column="4" Content="×" Tag="{Binding}" Click="RemoveSpecies_Click" VerticalAlignment="Center"
+                            ToolTip.Tip="Remove this species" AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}"/>
+                  </Grid>
+                  <Grid Grid.Row="1" ColumnDefinitions="*,*,1.16*,Auto" ColumnSpacing="10">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="Founders" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                      <controls:SettingSlider WholeNumbers="True" Value="{Binding InitialCount}" Minimum="0" Maximum="100000" AutomationProperties.Name="Initial count"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="Energy each" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                      <controls:SettingSlider WholeNumbers="True" Value="{Binding InitialEnergy}" Minimum="1" Maximum="32000" AutomationProperties.Name="Initial energy"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="2" ToolTip.Tip="Legacy mutation rate for older modern worlds. For DB2 rates use Edit.">
+                      <TextBlock Text="Legacy mutation rate" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                      <controls:SettingSlider Minimum="0" Maximum="100" Value="{Binding MutationRate, Mode=TwoWay}"
+                                   Increment="0.1" FormatString="0.0'%'" AutomationProperties.Name="Legacy mutation rate"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Spacing="2">
+                      <TextBlock Text="Reseed" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
+                      <CheckBox IsChecked="{Binding Reseed}" AutomationProperties.Name="Reseed species" HorizontalAlignment="Center"
+                                ToolTip.Tip="Reintroduce this species below its minimum population."/>
+                    </StackPanel>
+                  </Grid>
+                  <Border x:Name="SpeciesDetails" Grid.Row="2" Background="{DynamicResource ToolbarBrush}"
+                          CornerRadius="4" Padding="12" IsVisible="{Binding #SpeciesEditorToggle.IsExpanded}">
                       <StackPanel Spacing="5">
                         <TextBlock Text="STARTUP POLICY" Classes="section"/>
                         <Button Content="DB2 mutation rates…" Click="SpeciesMutationRates_Click" Tag="{Binding}"/>
-                        <Grid ColumnDefinitions="*,100"><TextBlock Text="Minimum population" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding MinimumPopulation}" Minimum="0" Maximum="100000"/></Grid>
+                        <Grid ColumnDefinitions="*,100"><TextBlock Text="Minimum population" VerticalAlignment="Center"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Minimum Population" Grid.Column="1" Value="{Binding MinimumPopulation}" Minimum="0" Maximum="100000"/></Grid>
                         <Grid ColumnDefinitions="*,100"><TextBlock Text="Placement" VerticalAlignment="Center"/><ComboBox Grid.Column="1" SelectedIndex="{Binding PlacementIndex, Mode=TwoWay}"><ComboBoxItem Content="Random"/><ComboBoxItem Content="Center"/><ComboBoxItem Content="Fixed"/></ComboBox></Grid>
                         <Grid ColumnDefinitions="*,100"><TextBlock Text="Fixed X" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding PlacementX}" Minimum="-1000000" Maximum="1000000"/></Grid>
                         <Grid ColumnDefinitions="*,100"><TextBlock Text="Fixed Y" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" Value="{Binding PlacementY}" Minimum="-1000000" Maximum="1000000"/></Grid>
                         <TextBlock Text="SKIN POINTS" Classes="section" Margin="0,4,0,0"/>
-                        <TextBlock Text="{Binding SkinPreview}" Foreground="#66706B" FontSize="11"/>
+                        <TextBlock Text="{Binding SkinPreview}" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                         <Grid ColumnDefinitions="*,110,110" ColumnSpacing="4">
                           <TextBlock Text="Point 0" VerticalAlignment="Center"/>
-                          <NumericUpDown Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius0}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Radius0" Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius0}"
                                          Minimum="{Binding SkinRadiusMinimum}" Maximum="{Binding SkinRadiusMaximum}" Increment="0.01"/>
-                          <NumericUpDown Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle0}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Angle0" Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle0}"
                                          Minimum="{Binding SkinAngleMinimum}" Maximum="{Binding SkinAngleMaximum}"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,110,110" ColumnSpacing="4">
                           <TextBlock Text="Point 1" VerticalAlignment="Center"/>
-                          <NumericUpDown Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius1}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Radius1" Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius1}"
                                          Minimum="{Binding SkinRadiusMinimum}" Maximum="{Binding SkinRadiusMaximum}" Increment="0.01"/>
-                          <NumericUpDown Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle1}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Angle1" Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle1}"
                                          Minimum="{Binding SkinAngleMinimum}" Maximum="{Binding SkinAngleMaximum}"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,110,110" ColumnSpacing="4">
                           <TextBlock Text="Point 2" VerticalAlignment="Center"/>
-                          <NumericUpDown Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius2}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Radius2" Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius2}"
                                          Minimum="{Binding SkinRadiusMinimum}" Maximum="{Binding SkinRadiusMaximum}" Increment="0.01"/>
-                          <NumericUpDown Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle2}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Angle2" Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle2}"
                                          Minimum="{Binding SkinAngleMinimum}" Maximum="{Binding SkinAngleMaximum}"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,110,110" ColumnSpacing="4">
                           <TextBlock Text="Point 3" VerticalAlignment="Center"/>
-                          <NumericUpDown Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius3}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Radius3" Grid.Column="1" Classes="skin-coordinate" Value="{Binding SkinRadius3}"
                                          Minimum="{Binding SkinRadiusMinimum}" Maximum="{Binding SkinRadiusMaximum}" Increment="0.01"/>
-                          <NumericUpDown Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle3}"
+                          <controls:SettingSlider AutomationProperties.Name="Skin Angle3" Grid.Column="2" Classes="skin-coordinate" Value="{Binding SkinAngle3}"
                                          Minimum="{Binding SkinAngleMinimum}" Maximum="{Binding SkinAngleMaximum}"/>
                         </Grid>
                         <TextBlock Text="RESTRICTIONS" Classes="section" Margin="0,4,0,0"/>
@@ -147,59 +265,81 @@
                         </WrapPanel>
                         <TextBox Text="{Binding Comment}" Watermark="Species comment"/>
                       </StackPanel>
-                    </Border>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </Grid>
-        </Border>
-        </ScrollViewer>
-        <StackPanel Orientation="Horizontal" Spacing="10"><Button x:Name="AddDnaButton" Content="＋ ADD DNA FILE" Click="AddDna_Click"/><Button x:Name="DuplicateSpeciesButton" Content="DUPLICATE SPECIES" Click="DuplicateSpecies_Click"/><TextBlock x:Name="SetupStatus" VerticalAlignment="Center" Foreground="#A65A23"/></StackPanel>
-        <StackPanel x:Name="SpeciesEditActions" IsVisible="False" Orientation="Horizontal" Spacing="10">
-          <Button x:Name="SpeciesApplyButton" Content="APPLY SPECIES SETTINGS" Click="Change_Click"/>
-          <Button x:Name="SpeciesStartNewButton" Content="START NEW WITH THIS ROSTER" Click="StartNew_Click"/>
-          <Button x:Name="SpeciesCancelButton" Content="CANCEL" Click="Cancel_Click"/>
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button controls:ActionIcon.Glyph="AddDna" controls:ActionIcon.Label="Add DNA" Classes="actionIcon" x:Name="AddDnaButton" Content="Add DNA file…" Click="AddDna_Click"/>
+          <Button controls:ActionIcon.Glyph="Duplicate" controls:ActionIcon.Label="Duplicate species" Classes="actionIcon" x:Name="DuplicateSpeciesButton" Content="Duplicate last species" Click="DuplicateSpecies_Click"/>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
 
-    <Border x:Name="WorldSettingsPanel" Grid.Row="1" Grid.Column="2" Background="#F8F5ED" BorderBrush="#C8C5BB" BorderThickness="1,0,0,0">
+    <Border x:Name="WorldSettingsPanel" Grid.Row="2" Grid.Column="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
       <ScrollViewer><StackPanel Margin="24,28" Spacing="10">
         <TextBlock Classes="section" Text="WORLD SETTINGS" FontSize="15" Margin="0,0,0,8"/>
-        <TextBlock Text="BACKEND" FontWeight="Bold"/><ComboBox x:Name="Backend" SelectedIndex="0"><ComboBoxItem Content="Auto"/><ComboBoxItem Content="Cpu"/><ComboBoxItem Content="Gpu"/></ComboBox>
+        <TextBlock Text="COMPUTE BACKEND" FontWeight="Bold"/>
+        <ComboBox x:Name="Backend" SelectedIndex="0" AutomationProperties.Name="Simulation compute backend"
+                  AutomationProperties.HelpText="Auto uses CPU under the current policy. GPU is opt-in and may fall back to CPU."
+                  ToolTip.Tip="Auto uses CPU under the current policy. GPU is opt-in and may fall back to CPU.">
+          <ComboBoxItem Content="Auto" AutomationProperties.HelpText="Current automatic policy uses CPU."/>
+          <ComboBoxItem Content="Cpu" AutomationProperties.HelpText="Use CPU simulation."/>
+          <ComboBoxItem Content="Gpu" AutomationProperties.HelpText="Try GPU compute; continue on CPU if unavailable."/>
+        </ComboBox>
         <TextBlock Text="WORLD SIZE" FontWeight="Bold" Margin="0,10,0,0"/>
-        <StackPanel Spacing="4"><TextBlock Text="Width" FontSize="10"/><NumericUpDown x:Name="WorldWidth" Value="16000" Minimum="1000" Maximum="2496000"/><TextBlock Text="Height" FontSize="10"/><NumericUpDown x:Name="WorldHeight" Value="12000" Minimum="1000" Maximum="1872000"/></StackPanel>
-        <TextBlock Text="RANDOM SEED" FontWeight="Bold" Margin="0,10,0,0"/><NumericUpDown x:Name="Seed" Value="1" Minimum="1" Maximum="9223372036854775807" FontSize="12"/><Button x:Name="ChangeSeedButton" Content="CHANGE" Click="ChangeSeed_Click"/>
-        <TextBlock Text="POPULATION CAP" FontWeight="Bold" Margin="0,10,0,0"/><NumericUpDown x:Name="PopulationCap" Value="25000" Minimum="100" Maximum="1000000" Increment="1000"/>
-        <TextBlock Text="VEGETABLE CAP" FontWeight="Bold" Margin="0,10,0,0"/><NumericUpDown x:Name="VegetablePopulationCap" Value="500" Minimum="0" Maximum="1000000" Increment="50"/>
-        <TextBlock Text="Maximum living vegetables" Foreground="#6F716D" FontSize="12"/>
-        <TextBlock Text="SPEED" FontWeight="Bold" Margin="0,10,0,0"/><ComboBox x:Name="Speed" SelectedIndex="3"><ComboBoxItem Content="1×"/><ComboBoxItem Content="5×"/><ComboBoxItem Content="20×"/><ComboBoxItem Content="MAXIMUM"/></ComboBox>
+        <StackPanel Spacing="4"><TextBlock Text="Width" FontSize="10"/><controls:SettingSlider AutomationProperties.Name="World Width" x:Name="WorldWidth" Value="16000" Minimum="1000" Maximum="2496000"/><TextBlock Text="Height" FontSize="10"/><controls:SettingSlider AutomationProperties.Name="World Height" x:Name="WorldHeight" Value="12000" Minimum="1000" Maximum="1872000"/></StackPanel>
+        <TextBlock Text="WORLD SEED" FontWeight="Bold" Margin="0,10,0,0"/>
+        <TextBox x:Name="Seed" AutomationProperties.Name="Exact world seed" FontSize="12"
+                 ToolTip.Tip="Use digits only. Reuse this seed with the same world settings to repeat the starting randomness."
+                 AutomationProperties.HelpText="Use digits only. Reuse this seed with the same world settings to repeat the starting randomness."/>
+        <Button x:Name="ChangeSeedButton" Content="GENERATE SEED" Click="ChangeSeed_Click"/>
+        <TextBlock Text="POPULATION CAP" FontWeight="Bold" Margin="0,10,0,0"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Population Cap" x:Name="PopulationCap" Value="25000" Minimum="100" Maximum="1000000" Increment="1000"/>
+        <TextBlock Text="VEGETABLE CAP" FontWeight="Bold" Margin="0,10,0,0"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Vegetable Population Cap" x:Name="VegetablePopulationCap" Value="500" Minimum="0" Maximum="1000000" Increment="50"/>
+        <TextBlock Text="Maximum living vegetables" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+        <TextBlock Text="SPEED" FontWeight="Bold" Margin="0,10,0,0"/><Grid ColumnDefinitions="*,Auto" ColumnSpacing="6"><controls:PlaybackSlider x:Name="Speed" Value="3" AutomationProperties.Name="Simulation speed"/><TextBlock Grid.Column="1" Text="{Binding #Speed.Caption}" VerticalAlignment="Center" FontWeight="Bold"/></Grid>
         <TextBlock x:Name="SustenanceLabel" Text="ZEROBOT SUSTENANCE" FontWeight="Bold" Margin="0,10,0,0"/>
         <ComboBox x:Name="Sustenance" SelectedIndex="3"><ComboBoxItem Content="FEEDER + REPRODUCER"/><ComboBoxItem Content="ENERGY-ONLY FEEDER"/><ComboBoxItem Content="PHOTOSYNTHETIC ZEROBOTS"/><ComboBoxItem Content="DISABLED METABOLISM"/><ComboBoxItem Content="NO ASSISTANCE"/></ComboBox>
-        <TextBlock x:Name="SustenanceHint" TextWrapping="Wrap" Foreground="#6F716D" FontSize="12"/>
+        <TextBlock x:Name="SustenanceHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
         <CheckBox x:Name="AutomaticProgression" IsChecked="True" Content="AUTOMATIC ZEROBOT PROGRESSION" Margin="0,8,0,0"/>
         <CheckBox x:Name="OrdinaryRestartToggle" Content="RESTART ON EXTINCTION" />
         <Button x:Name="AdvancedSettingsButton" Content="⚙  ADVANCED SETTINGS" Margin="0,18,0,0" Click="Advanced_Click"/>
         <Button x:Name="GlobalSettingsButton" Content="☷  GLOBAL SETTINGS" Click="GlobalSettings_Click"/>
-        <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="LoadSettingsButton" Content="LOAD SETTINGS" Click="LoadSettings_Click"/><Button x:Name="SaveSettingsButton" Content="SAVE SETTINGS" Click="SaveSettings_Click"/></StackPanel>
+        <WrapPanel>
+          <Button x:Name="LoadSettingsButton" Classes="actionIcon" controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Load settings"
+                  Content="LOAD SETTINGS" Margin="0,0,6,6" Click="LoadSettings_Click"/>
+          <Button x:Name="SaveSettingsButton" Classes="actionIcon" controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save settings"
+                  Content="SAVE SETTINGS" Margin="0,0,6,6" Click="SaveSettings_Click"/>
+        </WrapPanel>
         <WrapPanel><Button x:Name="StartNewButton" Content="START NEW" Margin="0,0,6,6" Click="StartNew_Click"/><Button x:Name="ChangeButton" Content="CHANGE" Margin="0,0,6,6" Click="Change_Click"/><Button x:Name="CancelButton" Content="CANCEL" Margin="0,0,0,6" Click="Cancel_Click"/></WrapPanel>
-        <Button x:Name="CreateWorldButton" Content="▶  CREATE WORLD" Background="#4C7D30" Foreground="White" FontWeight="Bold" FontSize="18" Height="58" Margin="0,12,0,0" Click="CreateWorld_Click"/>
         <Button x:Name="RecoverButton" Content="RECOVER LATEST AUTOSAVE" Click="Recover_Click"/>
       </StackPanel></ScrollViewer>
     </Border>
 
-    <Border Grid.Row="2" Grid.ColumnSpan="3" Background="#E6E2D8" BorderBrush="#BEBBB2" BorderThickness="0,1,0,0" Padding="12,7">
-      <TextBlock Text="READY — CONFIGURE A NEW EVOLUTION"/>
+    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="15">
+        <StackPanel VerticalAlignment="Center" Spacing="1">
+          <TextBlock Classes="section" Text="{Binding Species.Count, StringFormat='{}{0} species in roster'}"/>
+          <TextBlock x:Name="SetupStatus" FontSize="12" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding #SetupStatus.Text}"
+                     Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <StackPanel x:Name="NewCultureActions" Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="Ctrl + Enter" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+          <Button controls:ActionIcon.Glyph="CreateWorld" ToolTip.Placement="Top" Classes="actionIcon" x:Name="CreateWorldButton" Content="Create world" Click="CreateWorld_Click" Background="#285941"
+                  Foreground="White" FontWeight="SemiBold" FontSize="16" Padding="22,9" CornerRadius="5"
+                  AutomationProperties.Name="Create world" ToolTip.Tip="Start this culture (Ctrl+Enter)"/>
+        </StackPanel>
+        <StackPanel x:Name="SpeciesEditActions" Grid.Column="1" IsVisible="False" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="SpeciesCancelButton" Content="Cancel" Click="Cancel_Click"/>
+          <Button x:Name="SpeciesStartNewButton" Content="Start new with roster" Click="StartNew_Click"/>
+          <Button controls:ActionIcon.Glyph="Apply" controls:ActionIcon.Label="Apply to world" ToolTip.Placement="Top" Classes="actionIcon" x:Name="SpeciesApplyButton" Content="Apply to world" Background="#285941" Foreground="White"
+                  FontWeight="SemiBold" Padding="16,8" Click="Change_Click"/>
+        </StackPanel>
+      </Grid>
     </Border>
 
-    <Border x:Name="OnboardingPanel" Grid.Row="1" Grid.ColumnSpan="3" IsVisible="False" Background="#F8F5ED" BorderBrush="#47763A" BorderThickness="2" Padding="44" HorizontalAlignment="Center" VerticalAlignment="Center" Width="620">
-      <StackPanel Spacing="16">
-        <TextBlock Text="GETTING STARTED" Classes="section" FontSize="22"/>
-        <TextBlock Text="Please select your first simulation." FontSize="24" FontWeight="SemiBold"/>
-        <TextBlock Text="Choose starter bots or Zerobots, then use the five offline settings tabs to review the working copy before starting." TextWrapping="Wrap" Foreground="#59615D"/>
-        <Button x:Name="OnboardingGotItButton" Content="GOT IT" HorizontalAlignment="Right" Click="OnboardingGotIt_Click"/>
-      </StackPanel>
-    </Border>
   </Grid>
 </Window>

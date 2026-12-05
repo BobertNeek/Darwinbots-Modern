@@ -297,6 +297,12 @@ enum EngineCommand {
         #[serde(default)]
         marker_position: Option<u32>,
     },
+    CompareLiveParentDna {
+        slot: u32,
+        generation: u32,
+        absolute_id: u64,
+        simulation_id: u64,
+    },
     RenameRobotFounder {
         slot: u32,
         generation: u32,
@@ -569,6 +575,7 @@ struct LastError {
 #[derive(serde::Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 enum LastErrorDetails {
+    InvalidSaveData,
     MissingNativeRepopulationSource {
         lineage_id: u64,
         filename: String,
@@ -928,6 +935,7 @@ fn db_engine_command_batch_impl(
                     | EngineCommand::HasUnresolvedNativeRepopulationSources
                     | EngineCommand::ReadRobotTag { .. }
                     | EngineCommand::ReadRobotDna { .. }
+                    | EngineCommand::CompareLiveParentDna { .. }
                     | EngineCommand::ExportSpeciesTemplateDna { .. }
                     | EngineCommand::ResolveMemoryAddress { .. }
                     | EngineCommand::FindBestRobot { .. }
@@ -1003,6 +1011,9 @@ fn db_engine_command_batch_impl(
                 } => engine
                     .read_robot_dna(OrganismId::new(*slot, *generation), *marker_position)
                     .map(|dna| serde_json::json!({ "dna": dna })),
+                EngineCommand::CompareLiveParentDna { slot, generation, absolute_id, simulation_id } =>
+                    Ok(serde_json::json!(engine.compare_live_parent_dna(
+                        OrganismId::new(*slot, *generation), *absolute_id, *simulation_id))),
                 EngineCommand::ExportSpeciesTemplateDna { species } => engine
                     .export_species_template_dna(crate::SpeciesId(*species))
                     .map(|dna| serde_json::json!({ "dna": dna })),
@@ -1533,6 +1544,9 @@ fn db_engine_command_batch_impl(
             } => engine
                 .read_robot_dna(OrganismId::new(slot, generation), marker_position)
                 .map(|dna| serde_json::json!({ "dna": dna })),
+            EngineCommand::CompareLiveParentDna { slot, generation, absolute_id, simulation_id } =>
+                Ok(serde_json::json!(engine.compare_live_parent_dna(
+                    OrganismId::new(slot, generation), absolute_id, simulation_id))),
             EngineCommand::RenameRobotFounder {
                 slot,
                 generation,
@@ -1974,6 +1988,13 @@ pub extern "C" fn db_engine_capabilities_json(
         "active": format!("{:?}", capabilities.active),
         "gpu_available": capabilities.gpu_available,
         "fallback_reason": capabilities.fallback_reason,
+        // Version 1 capability extensions are optional; this is the adapter
+        // already selected by the live engine, not another device probe.
+        "adapter": engine.gpu_adapter_receipt().map(|adapter| serde_json::json!({
+            "name": adapter.name,
+            "api": adapter.backend,
+            "device_type": adapter.device_type,
+        })),
     });
     match serde_json::to_vec(&result) {
         Ok(bytes) => write_buffer(out_buffer, bytes),
@@ -2217,7 +2238,7 @@ fn db_engine_load_impl(
             *engine = loaded;
             DbStatus::Ok
         }
-        Err(error) => fail(DbStatus::EngineError, error),
+        Err(error) => fail_engine(error),
     }
 }
 
@@ -2291,6 +2312,9 @@ fn fail_engine(error: EngineError) -> DbStatus {
             filename,
             directory,
         }),
+        EngineError::InvalidSave(_) | EngineError::Serialization(_) => {
+            Some(LastErrorDetails::InvalidSaveData)
+        }
         _ => None,
     };
     LAST_ERROR.with(|last_error| *last_error.borrow_mut() = LastError { message, details });
@@ -2878,6 +2902,31 @@ mod tests {
         assert!(message.contains("test operation panicked"));
         assert!(message.contains("deliberate failure"));
     }
+    #[test]
+    fn dna_ancestry_ffi_is_a_pure_same_cut_read() {
+        use serde_json::json;
+        let mut world = Engine::new_native(EngineConfig::testing()).unwrap();
+        let p = world.spawn(LegacyDna::parse("start 10 stop").unwrap()).unwrap();
+        let c = world.clone_organism(p, [500.0, 500.0]).unwrap();
+        let subject = world.organism(c).unwrap();
+        let saved = SaveFile::encode(&world).unwrap();
+        let publications = world.snapshot_publication_count();
+        let (status, json) = classic_test_batch(&mut world, json!([{
+            "type": "compare_live_parent_dna", "slot": c.slot(), "generation": c.generation(),
+            "absolute_id": subject.unique_id, "simulation_id": subject.simulation_id
+        }]));
+        assert_eq!(status, DbStatus::Ok);
+        let response: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        let result = &response["results"][0];
+        assert_eq!(result["status"], "compared");
+        assert_eq!(result["parent"]["slot"], p.slot());
+        assert_eq!(result["parent"]["absolute_id"], world.organism(p).unwrap().unique_id);
+        assert_eq!(result["child"]["generation"], c.generation());
+        assert_eq!(result["difference"]["kind"], "same");
+        assert_eq!(SaveFile::encode(&world).unwrap(), saved);
+        assert_eq!(world.snapshot_publication_count(), publications);
+    }
+
     #[test]
     fn native_robot_dna_reads_raw_text_with_a_one_based_block_marker() {
         use serde_json::json;

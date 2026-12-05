@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:typography="using:Darwinbots.Desktop"
+             xmlns:controls="using:Darwinbots.Desktop.Controls"
              x:Class="Darwinbots.Desktop.App"
              RequestedThemeVariant="Light">
   <Application.Resources>
@@ -12,6 +13,33 @@
     <SolidColorBrush x:Key="TextBrush" Color="#202725" />
     <SolidColorBrush x:Key="MutedBrush" Color="#69716D" />
     <SolidColorBrush x:Key="FieldBrush" Color="#F9F8F2" />
+    <ControlTheme x:Key="{x:Type controls:SettingSlider}" TargetType="controls:SettingSlider">
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="SettingShell" BorderThickness="1" CornerRadius="4" Padding="3,0" Background="{DynamicResource PanelBrush}">
+            <Grid RowDefinitions="Auto,Auto">
+              <!-- NumericUpDown requires this template part for its decimal Value contract.
+                   The optional exact editor below commits only on Enter, never while typing. -->
+              <TextBox x:Name="PART_TextBox" IsVisible="False" Focusable="False"/>
+              <Button x:Name="SettingReadout" Background="Transparent" BorderThickness="0" Padding="2,0"
+                      MinWidth="0" MinHeight="16" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                      Focusable="False" HorizontalAlignment="Right"
+                      ToolTip.Tip="Select or press Enter to edit the exact value"/>
+              <TextBox x:Name="SettingEntry" IsVisible="False" Padding="2,0" MinHeight="18"
+                       FontSize="12" HorizontalContentAlignment="Right"/>
+              <Slider x:Name="SettingTrack" Grid.Row="1" Minimum="0" Maximum="1" Focusable="False"
+                      SmallChange="0.001" LargeChange="0.05" MinHeight="32" VerticalAlignment="Center"
+                      ToolTip.Tip="Slide to explore. Arrow keys fine-tune; Home and End jump to the limits. Enter edits the exact value."/>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:focus-visible /template/ Border#SettingShell">
+        <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}"/>
+      </Style>
+    </ControlTheme>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme DensityStyle="Compact" />
@@ -30,6 +58,10 @@
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.actionIcon">
+      <Setter Property="MinWidth" Value="44" />
+      <Setter Property="MinHeight" Value="34" />
     </Style>
     <Style Selector="Button.transport">
       <Setter Property="MinWidth" Value="84" />

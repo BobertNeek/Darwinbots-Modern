@@ -72,6 +72,49 @@ impl VmMemory {
         }
     }
 
+    /// Write one materialized packet immediately. No other code observes the
+    /// internal order of its distinct destinations. The second contact endpoint
+    /// must see this complete result before constructing its own response.
+    pub(crate) fn restore_ordered_packet(&mut self, values: &[(u16, i32)], by_address: &[usize]) {
+        let Some(&first) = by_address.first() else {
+            return;
+        };
+        let mut cursor = self.cells.partition_point(|&(a, _)| a < values[first].0);
+        for &index in by_address {
+            let (address, raw) = values[index];
+            let value = raw.clamp(i16::MIN as i32, i16::MAX as i32);
+            while cursor < self.cells.len() && self.cells[cursor].0 < address {
+                cursor += 1;
+            }
+            if self.cells.get(cursor).is_some_and(|c| c.0 == address) {
+                if value == 0 {
+                    self.cells.remove(cursor);
+                } else {
+                    if self.cells[cursor].1 != value {
+                        self.cells[cursor].1 = value;
+                    }
+                    cursor += 1;
+                }
+            } else if value != 0 {
+                self.cells.insert(cursor, (address, value));
+                cursor += 1;
+            }
+        }
+    }
+
+    /// Visit only populated addresses in a small contiguous register bank.
+    pub(crate) fn nonzero_bank(
+        &self,
+        first: u16,
+        last: u16,
+    ) -> impl Iterator<Item = (u16, i32)> + '_ {
+        let start = self.cells.partition_point(|&(address, _)| address < first);
+        self.cells[start..]
+            .iter()
+            .copied()
+            .take_while(move |&(address, _)| address <= last)
+    }
+
     pub fn read_sysvar(&self, name: &str) -> i32 {
         sysvar_address(name).map_or(0, |address| self.read(address))
     }

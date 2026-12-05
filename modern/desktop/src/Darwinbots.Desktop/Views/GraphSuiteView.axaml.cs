@@ -28,6 +28,7 @@ public sealed partial class GraphSuiteView : UserControl
     public event Action<GraphSeriesViewModel>? GraphWindowRequested;
     internal Func<GraphMetric, GraphSeriesViewModel?>? ReopenGraphRequested { get; set; }
     internal Func<Func<Task<bool>>, Task>? ResetAllRequestedAsync { get; set; }
+    internal Func<string, Stream> OpenLocalExportStage { get; set; } = CreateLocalExportStage;
 
     public void SetSnapshot(EngineSnapshot snapshot)
     {
@@ -75,21 +76,9 @@ public sealed partial class GraphSuiteView : UserControl
 
     private void ListGraphs_Click(object? sender, RoutedEventArgs e) => _viewModel.ListAllRunningGraphs();
 
-    private async void ExportGraphs_Click(object? sender, RoutedEventArgs e)
-    {
-        if (TopLevel.GetTopLevel(this) is not { } owner) return;
-        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Export Darwinbots graph data",
-            SuggestedFileName = "darwinbots-graphs.csv",
-            FileTypeChoices = [new FilePickerFileType("CSV graph data") { Patterns = ["*.csv"] }],
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(_viewModel.ExportCsv());
-    }
+    private async void ExportGraphs_Click(object? sender, RoutedEventArgs e) =>
+        await ExportAsync("GRAPH CSV", "Export Darwinbots graph data", "darwinbots-graphs.csv",
+            new FilePickerFileType("CSV graph data") { Patterns = ["*.csv"] }, _viewModel.ExportCsv);
 
     private void JoinCompare_Click(object? sender, RoutedEventArgs e)
     {
@@ -101,38 +90,114 @@ public sealed partial class GraphSuiteView : UserControl
     private async void ImportLegacy_Click(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is not { } owner) return;
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        try
         {
-            Title = "Import legacy Graph Join segments",
-            AllowMultiple = true,
-            FileTypeFilter = [new FilePickerFileType("Legacy Graph Join save") { Patterns = ["*.gsave"] }],
-        });
-        if (files.Count == 0) return;
-        var contents = new List<string>(files.Count);
-        foreach (var file in files.OrderBy(value => value.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            await using var stream = await file.OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            contents.Add(await reader.ReadToEndAsync());
+            var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import legacy Graph Join segments",
+                AllowMultiple = true,
+                FileTypeFilter = [new FilePickerFileType("Legacy Graph Join save") { Patterns = ["*.gsave"] }],
+            });
+            if (files.Count == 0) return;
+            var contents = new List<string>(files.Count);
+            foreach (var file in files.OrderBy(value => value.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                await using var stream = await file.OpenReadAsync();
+                using var reader = new StreamReader(stream);
+                contents.Add(await reader.ReadToEndAsync());
+            }
+            _viewModel.ImportLegacyGsave(contents);
         }
-        _viewModel.ImportLegacyGsave(contents);
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _viewModel.ReportLegacyImportFailure(error.Message);
+            return;
+        }
         RefreshChart();
     }
 
-    private async void ExportDatabase_Click(object? sender, RoutedEventArgs e)
+    private async void ExportDatabase_Click(object? sender, RoutedEventArgs e) =>
+        await ExportAsync("DATABASE SNAPSHOT", "Export Darwinbots database snapshot", "darwinbots-snapshot.snp",
+            new FilePickerFileType("Darwinbots database snapshot") { Patterns = ["*.snp", "*.csv"] },
+            () => _viewModel.ExportDatabase(_snapshot));
+
+    private async Task ExportAsync(string label, string title, string fileName, FilePickerFileType type, Func<string> contents)
     {
         if (TopLevel.GetTopLevel(this) is not { } owner) return;
-        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        try
         {
-            Title = "Export Darwinbots database snapshot",
-            SuggestedFileName = "darwinbots-snapshot.snp",
-            FileTypeChoices = [new FilePickerFileType("Darwinbots database snapshot") { Patterns = ["*.snp", "*.csv"] }],
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(_viewModel.ExportDatabase(_snapshot));
+            var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = title, SuggestedFileName = fileName, FileTypeChoices = [type],
+            });
+            if (file is null) return;
+
+            var text = contents();
+            if (file.TryGetLocalPath() is { } localPath)
+                await WriteLocalExportAsync(localPath, text);
+            else
+            {
+                // A virtual provider grants access only to its own stream;
+                // it does not necessarily support a staged replacement.
+                await using var stream = await file.OpenWriteAsync();
+                stream.SetLength(0);
+                await WriteTextAsync(stream, text);
+            }
+            _viewModel.ReportExportResult(label);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _viewModel.ReportExportResult(label, error.Message);
+        }
+    }
+
+    private async Task WriteLocalExportAsync(string path, string contents)
+    {
+        var parent = Path.GetDirectoryName(path) ?? throw new IOException("Choose a local folder for the export.");
+        UnixFileMode? originalMode = null;
+        if (File.Exists(path))
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
+                throw new IOException("This export is read-only. Choose another filename.");
+            if (!OperatingSystem.IsWindows()) originalMode = File.GetUnixFileMode(path);
+        }
+        // Keep the previous export intact until the new text is fully written,
+        // flushed and closed. A unique sibling keeps publication on the same volume.
+        var temporary = Path.Combine(parent, $".darwinbots-graph-export-{Guid.NewGuid():N}.tmp");
+        var staged = false;
+        try
+        {
+            await using (var stream = OpenLocalExportStage(temporary))
+            {
+                staged = true;
+                await WriteTextAsync(stream, contents);
+            }
+            if (!OperatingSystem.IsWindows() && originalMode is { } mode) File.SetUnixFileMode(temporary, mode);
+            File.Move(temporary, path, overwrite: true);
+            staged = false;
+        }
+        finally
+        {
+            if (staged) File.Delete(temporary);
+        }
+    }
+
+    private static Stream CreateLocalExportStage(string filename)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(filename, options);
+    }
+
+    private static async Task WriteTextAsync(Stream stream, string text)
+    {
+        await using var writer = new StreamWriter(stream, leaveOpen: true);
+        await writer.WriteAsync(text);
     }
 
     private void ViewGraph_Click(object? sender, RoutedEventArgs e)

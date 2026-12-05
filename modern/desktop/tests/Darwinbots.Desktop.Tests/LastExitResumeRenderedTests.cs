@@ -94,13 +94,13 @@ public sealed class LastExitResumeRenderedTests
                     PressQuitChoice(await RestartQuitPromptAsync(resumed), "Yes");
                     var ordinary = await QuitPromptAsync(resumed);
                     Assert.Null(storage.FindRestartContinuation());
-                    await ChooseQuitAsync(ordinary, "Cancel");
+                    await ChooseQuitAsync(ordinary, "Keep playing");
                     Assert.True(resumed.IsVisible);
                     Assert.Equal(oldSimulation, await File.ReadAllBytesAsync(ordinaryPath));
 
                     resumed.Close();
                     PressQuitChoice(await RestartQuitPromptAsync(resumed), "Yes");
-                    await ChooseQuitAsync(await QuitPromptAsync(resumed), "No");
+                    await ChooseQuitAsync(await QuitPromptAsync(resumed), "Keep old settings and quit");
                     Assert.False(resumed.IsVisible);
                     earlier.Load(await File.ReadAllBytesAsync(ordinaryPath));
                     Assert.Equal(LocalModeStatus.Idle, earlier.Snapshot().LocalMode.Status);
@@ -152,7 +152,7 @@ public sealed class LastExitResumeRenderedTests
                     runtime.Close();
                     var ordinary = await QuitPromptAsync(runtime);
                     Assert.Null(FindRestartQuitPrompt(runtime));
-                    await ChooseQuitAsync(ordinary, "No");
+                    await ChooseQuitAsync(ordinary, "Keep playing");
                     Assert.True(runtime.IsVisible);
                     Assert.Null(storage.FindRestartContinuation());
                     Assert.Null(storage.FindLastExitSimulation());
@@ -184,7 +184,7 @@ public sealed class LastExitResumeRenderedTests
                         StagedEvolution = new(EvolutionMode.SimpleSurvival, "start stop", 2, 150, false, 255, false),
                     });
                     runtime.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "No");
+                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Keep playing");
                     await session.StartLocalModeAsync();
                     Assert.Equal("evolving", session.LatestSnapshot.LocalMode.Evolution?.Phase);
                     runtime.Close();
@@ -267,14 +267,17 @@ public sealed class LastExitResumeRenderedTests
 
                     ClickRuntimeMenu(runtime, LegacyCommandId.FileQuit);
                     var firstUse = await QuitPromptAsync(runtime);
-                    Assert.DoesNotContain(firstUse.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel"));
-                    await ChooseQuitAsync(firstUse, "No");
+                    Assert.Equal(["Quit", "Keep playing"], firstUse.GetVisualDescendants().OfType<Button>().Select(button => (string)button.Content!));
+                    Assert.Contains(firstUse.GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.Text is { } copy && copy.Contains("will try to save this world separately", StringComparison.Ordinal)
+                            && copy.Contains("Resume last simulation", StringComparison.Ordinal));
+                    await ChooseQuitAsync(firstUse, "Keep playing");
                     Assert.True(runtime.IsVisible);
                     Assert.False(storage.HasLastExitSettings);
                     Assert.Null(storage.FindLastExitSimulation());
 
                     ClickRuntimeMenu(runtime, LegacyCommandId.FileQuit);
-                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Yes");
+                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Quit");
                     await WaitFor(() => !runtime.IsVisible);
                     var checkpoint = Assert.IsType<string>(storage.FindLastExitSimulation());
                     Assert.NotEqual(autosave, checkpoint);
@@ -377,9 +380,11 @@ public sealed class LastExitResumeRenderedTests
                     finally { gate.Release(); }
                     var dialog = await QuitPromptAsync(runtime);
                     Assert.False(timer.IsEnabled);
+                    Assert.Equal(["Save settings and quit", "Keep old settings and quit", "Keep playing"],
+                        dialog.GetVisualDescendants().OfType<Button>().Select(button => (string)button.Content!));
                     runtime.Close();
                     Assert.Same(dialog, await QuitPromptAsync(runtime));
-                    await ChooseQuitAsync(dialog, "Cancel");
+                    await ChooseQuitAsync(dialog, "Keep playing");
                     Assert.True(runtime.IsVisible);
                     Assert.True(timer.IsEnabled);
                     Assert.Null(storage.FindLastExitSimulation());
@@ -394,7 +399,7 @@ public sealed class LastExitResumeRenderedTests
                     Assert.False(timer.IsEnabled);
 
                     runtime.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "No");
+                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Keep old settings and quit");
                     await WaitFor(() => !runtime.IsVisible);
                     Assert.Equal(original, await File.ReadAllBytesAsync(settingsPath));
                     Assert.NotNull(storage.FindLastExitSimulation());
@@ -403,7 +408,7 @@ public sealed class LastExitResumeRenderedTests
                     next.Show();
                     await WaitFor(() => Status(next).StartsWith("WORLD READY", StringComparison.Ordinal));
                     next.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(next), "Yes");
+                    await ChooseQuitAsync(await QuitPromptAsync(next), "Save settings and quit");
                     await WaitFor(() => !next.IsVisible);
                     Assert.Equal(222UL, storage.LoadLastExitSettings()!.Seed);
                 }
@@ -504,6 +509,74 @@ public sealed class LastExitResumeRenderedTests
         finally { profile.Delete(recursive: true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResumeFromSetupReturnsToSetupWhenTheSavedWorldCannotOpen(bool truncated)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-last-exit-open-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            var setup = TestWorld();
+            using var engine = new NativeEngineClient(setup);
+            engine.ImportSpecies(setup.Species[0]);
+            engine.Tick(4);
+            var saved = engine.Save();
+            var bytes = truncated ? saved[..^1] : saved;
+            await storage.SaveLastExitSimulationAsync(bytes);
+            var path = Assert.IsType<string>(storage.FindLastExitSimulation());
+
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                Window? active = null;
+                var created = new List<Window>();
+                var setupWindow = Assert.IsType<SetupWindow>(typeof(App).GetMethod("CreateStartupWindow",
+                    BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null,
+                    [Array.Empty<string>(), storage, (Action<Window>)(window => { active = window; created.Add(window); })]));
+                try
+                {
+                    setupWindow.Show();
+                    Assert.True(ResumeItem(setupWindow).IsVisible);
+                    ResumeItem(setupWindow).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    await WaitFor(() => active is SetupWindow { IsVisible: true } ||
+                        active is MainWindow { IsVisible: true } runtime &&
+                        (Status(runtime) == "LOADED" ||
+                        (typeof(MainWindow).GetField("_diagnostics", flags)!.GetValue(runtime) is OfflineDiagnosticRecovery
+                            { LastErrorMessage: not null })));
+
+                    if (truncated)
+                    {
+                        var fallback = Assert.IsType<SetupWindow>(active);
+                        Assert.NotSame(setupWindow, fallback);
+                        Assert.StartsWith("STARTUP LOAD FAILED · Last saved world could not be resumed",
+                            fallback.FindControl<TextBlock>("SetupStatus")!.Text);
+                    }
+                    else
+                    {
+                        var runtime = Assert.IsType<MainWindow>(active);
+                        Assert.Equal("LOADED", Status(runtime));
+                        Assert.Equal(4ul, Session(runtime).LatestSnapshot.Tick);
+                        Assert.Equal(1, Session(runtime).LatestSnapshot.Population);
+                    }
+                    Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+                }
+                finally
+                {
+                    foreach (var window in created.Where(current => current.IsVisible))
+                    {
+                        if (window is MainWindow runtime)
+                            typeof(MainWindow).GetField("_skipLastExitCheckpoint", flags)!.SetValue(runtime, true);
+                        window.Close();
+                    }
+                    if (setupWindow.IsVisible) setupWindow.Close();
+                }
+            }, CancellationToken.None);
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static WorldSetupOptions TestWorld() => new()
     {
         Backend = "Cpu", Seed = 42, PopulationCapacity = 16, VegetablePopulationCap = 0,
@@ -534,14 +607,14 @@ public sealed class LastExitResumeRenderedTests
         }
         if (FindQuitPrompt(window) is { } prompt)
         {
-            var hasCancel = prompt.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Cancel"));
-            await ChooseQuitAsync(prompt, hasCancel ? "No" : "Yes");
+            var canKeepOld = prompt.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Keep old settings and quit"));
+            await ChooseQuitAsync(prompt, canKeepOld ? "Keep old settings and quit" : "Quit");
         }
         await WaitFor(() => !window.IsVisible);
     }
 
     private static Window? FindQuitPrompt(MainWindow owner) =>
-        owner.OwnedWindows.SingleOrDefault(window => window is { IsVisible: true, IsDialog: true, Title: "Warning!" });
+        owner.OwnedWindows.SingleOrDefault(window => window is { IsVisible: true, IsDialog: true, Title: "Quit Darwinbots" });
 
     private static Window? FindRestartQuitPrompt(MainWindow owner) =>
         owner.OwnedWindows.SingleOrDefault(window => window is { IsVisible: true, IsDialog: true, Title: "Darwinbots" });

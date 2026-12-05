@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 
@@ -10,8 +12,12 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class SetupWindow : Window
 {
+    private const double WideSetupWidth = 1080;
+    private const double WideSetupHeight = 720;
+    private const ulong DefaultWorldSeed = 1;
     private bool _controlsReady;
     private bool _exitPromptOpen;
+    private bool _compactLayout;
     private readonly bool _speciesEditor;
     private readonly bool _nativeSpeciesImport;
     private readonly Func<string, string, bool, Task<NativeSpeciesAppearance?>>? _stageNativeAppearance;
@@ -34,6 +40,10 @@ public sealed partial class SetupWindow : Window
     private int? _nativeFieldSize;
     private IReadOnlyList<string>? _legacySettingsFields;
     private bool _allowEmptyStartupRoster;
+    private enum SetupCulture { Starter, Evolution, Zerobots, MixedZerobots }
+    private readonly Dictionary<SetupCulture, SetupSpeciesRow[]> _cultureRosters = [];
+    private SetupCulture _rosterCulture;
+    private long _worldIntentRevision;
     private const string ZerobotDna = "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     private const string FeederDna = "cond\r\nstart\r\n-2 .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
     private const string FeederReproducerDna = "cond\r\nstart\r\n-2 302 1 rnd rnd rnd rnd rnd rnd mult add .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
@@ -43,6 +53,7 @@ public sealed partial class SetupWindow : Window
     internal bool InitialKeepGraphsUpdatingOnClose { get; }
     internal bool InitialNewSeedOnLoad { get; }
     internal bool InitialOldColors { get; }
+    internal bool UsesExternalSetup { get; private set; }
 
     public SetupWindow() : this(AvaloniaDesktopStorageService.Instance)
     {
@@ -62,6 +73,9 @@ public sealed partial class SetupWindow : Window
         _nativeProcessCaches = nativeProcessCaches;
         _workflow = new(new WorldSetupOptions());
         InitializeComponent();
+        ButtonLabelSettings.Bind(this, _storage);
+        ViewMenu.Items.Add(ButtonLabelSettings.CreateMenuItem(() => ButtonLabelSettings.OpenAsync(this, _storage)));
+        Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         WorldWidth.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
         WorldHeight.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
         if (!_speciesEditor)
@@ -83,9 +97,21 @@ public sealed partial class SetupWindow : Window
             _startingChloroplastsConfigured = _liveStartingChloroplastsConfigured = true;
         }
         InitialOldColors = nativeOldColors ?? (speciesEditor?.GlobalSettings ?? _globalSettings).Main.EffectiveOldColors;
-        _workflow.Reset(ReadSetupOptions());
+        _workflow.Reset(ReadSetupOptions(DefaultWorldSeed));
         if (!_speciesEditor && loadLastExitSettings) RestoreLastExitSettings();
-        OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun;
+        // A successfully opened world already records its setup. The tip is
+        // optional; a returning player needn't dismiss it to be recognized.
+        OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun && _storage.FindLastStart() is null;
+        if (OnboardingPanel.IsVisible)
+        {
+            StartingModeTitle.Text = "Choose a world";
+            CreateWorldButton.Content = "Make a world";
+            Avalonia.Automation.AutomationProperties.SetName(CreateWorldButton, "Make a world");
+            Opened += (_, _) =>
+            {
+                if (string.IsNullOrEmpty(SetupStatus.Text)) CreateWorldButton.Focus(NavigationMethod.Tab);
+            };
+        }
         ResumeMenuItem.IsVisible = !_speciesEditor && allowLastExitResume && _storage.FindLastExitSimulation() is not null;
         if (speciesEditor is not null)
         {
@@ -100,8 +126,66 @@ public sealed partial class SetupWindow : Window
             SimulationSettingsTabs.IsEnabled = false;
             FileMenu.IsVisible = FileMenu.IsEnabled = false;
             ViewMenu.IsVisible = ViewMenu.IsEnabled = false;
+            NewCultureActions.IsVisible = false;
             SpeciesEditActions.IsVisible = true;
+            SetupStatus.Text = "Apply changes to the current world, or start a new one.";
         }
+        else
+        {
+            SizeChanged += (_, e) => UpdateSetupLayout(e.NewSize.Width);
+        }
+    }
+
+    private void UpdateSetupLayout(double width)
+    {
+        var compact = width is > 0 and < WideSetupWidth;
+        if (_compactLayout == compact) return;
+
+        // Never hide the input currently being edited just because the window
+        // crossed the breakpoint. Both pages keep the same controls and drafts.
+        var focused = FocusManager?.GetFocusedElement() as Avalonia.Visual;
+        if (compact && focused is not null)
+        {
+            if (WorldSettingsPanel.IsVisualAncestorOf(focused))
+                CompactWorld.IsChecked = true;
+            else if (SpeciesRosterScroll.IsVisualAncestorOf(focused))
+                CompactCulture.IsChecked = true;
+        }
+        _compactLayout = compact;
+        SetupSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "210,*,290");
+        Grid.SetColumn(WorldSettingsPanel, compact ? 1 : 2);
+        CompactSetupNavigation.IsVisible = compact;
+        WideSetupNavigation.IsVisible = !compact;
+        ShowSetupSection(CompactWorld.IsChecked == true);
+        if (!compact && (ReferenceEquals(focused, CompactWorld) || ReferenceEquals(focused, CompactCulture)))
+        {
+            if (ReferenceEquals(focused, CompactWorld)) WorldWidth.Focus();
+            else StarterMode.Focus();
+        }
+    }
+
+    private void CompactSection_IsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        // The newly checked radio can notify before the old member unchecks.
+        if (_compactLayout && sender is RadioButton { IsChecked: true } page)
+            ShowSetupSection(ReferenceEquals(page, CompactWorld));
+    }
+
+    private void FitSetupDialog(Window dialog)
+    {
+        if (Bounds.Width >= WideSetupWidth && Bounds.Height >= WideSetupHeight) return;
+        // The settings controls already scroll; keep their fixed action rows
+        // inside a small owner instead of opening a larger off-screen window.
+        dialog.MinWidth = Math.Min(dialog.MinWidth, Bounds.Width);
+        dialog.MinHeight = Math.Min(dialog.MinHeight, Bounds.Height);
+        dialog.Width = Math.Min(dialog.Width, Bounds.Width);
+        dialog.Height = Math.Min(dialog.Height, Bounds.Height);
+    }
+
+    private void ShowSetupSection(bool showWorld)
+    {
+        WorldSettingsPanel.IsVisible = !_compactLayout || showWorld;
+        SpeciesRosterScroll.IsVisible = !_compactLayout || !showWorld;
     }
 
     internal static GlobalSettings ReadProfileSettings(IDesktopStorageService storage, out string? error)
@@ -176,16 +260,54 @@ public sealed partial class SetupWindow : Window
     private void Mode_Checked(object? sender, RoutedEventArgs e)
     {
         if (!_controlsReady) return;
-        LoadMode(CurrentMode());
+        var culture = CurrentCulture();
+        if (culture == _rosterCulture) return;
+
+        // A culture card changes the recipe, not whether the current Setup
+        // draft is discarded. Each card keeps its own edited rows in this window.
+        _cultureRosters[_rosterCulture] = Species.ToArray();
+        if (culture == SetupCulture.Evolution && DesktopControlRules.IsMaximumSpeed(Speed.SelectedIndex))
+            Speed.LoadTicks(1);
+
+        if (_cultureRosters.TryGetValue(culture, out var roster))
+        {
+            _rosterCulture = culture;
+            UpdateSustenanceAvailability(CurrentMode());
+            Species.Clear();
+            foreach (var row in roster) Species.Add(row);
+            SetupStatus.Text = "Restored this culture’s founder roster.";
+        }
+        else
+        {
+            LoadMode(CurrentMode());
+            if (string.IsNullOrEmpty(SetupStatus.Text))
+                SetupStatus.Text = "The previous roster is kept if you return to its culture.";
+        }
     }
+
+    private SetupCulture CurrentCulture() => EvolutionMode.IsChecked == true
+        ? SetupCulture.Evolution
+        : CurrentMode() switch
+        {
+            StartingMode.Zerobots => SetupCulture.Zerobots,
+            StartingMode.ZerobotsAndVegetables => SetupCulture.MixedZerobots,
+            _ => SetupCulture.Starter,
+        };
 
     private void LoadMode(StartingMode mode)
     {
+        _rosterCulture = CurrentCulture();
         UpdateSustenanceAvailability(mode);
         Species.Clear();
         try
         {
-            if (mode == StartingMode.StarterBotsAndVegetables)
+            if (mode == StartingMode.StarterBotsAndVegetables && EvolutionMode.IsChecked == true)
+            {
+                AddWorkshopSpecies(BotWorkshop.Build("Reef grazer", FounderStyle.Grazer, 24, 5_500, 9_000), 12);
+                AddWorkshopSpecies(BotWorkshop.Build("Amber roamer", FounderStyle.Roamer, 34, 4_500, 8_000), 12);
+                AddWorkshopSpecies(BotWorkshop.Build("Sun leaf", FounderStyle.SunCell, 0, 6_600, 6_000), 24);
+            }
+            else if (mode == StartingMode.StarterBotsAndVegetables)
             {
                 Species.Add(new("Alga Minimalis", ReadBundled("Alga_Minimalis_Chloroplastus.txt"), true, 0xff4c963b, 300, 1_000, 0.5, true,
                     nativeSkin: _nativeSpeciesImport));
@@ -215,6 +337,26 @@ public sealed partial class SetupWindow : Window
         return Task.FromResult(appearance);
     };
 
+    private void AddWorkshopSpecies(SpeciesImport draft, int count) =>
+        Species.Add(new(draft.Name, draft.Dna, draft.Vegetable, draft.Color, count,
+            draft.InitialEnergy, draft.MutationRate, draft.Reseed, skin: draft.Skin,
+            mutationProfile: draft.MutationProfile, nativeSkin: _nativeSpeciesImport));
+
+    private async void BuildSetupFounder_Click(object? sender, RoutedEventArgs e)
+    {
+        var designer = new BotWorkshopWindow(draft =>
+        {
+            if (Species.Any(row => row.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("That name is already in the roster. Pick a different name.");
+            AddWorkshopSpecies(draft, draft.InitialCount);
+            return Task.FromResult($"Added {draft.Name} to this pond’s founders.");
+        }, "Add to roster");
+        designer.UseDraftLibrary(_storage);
+        FitSetupDialog(designer);
+        if (await designer.ShowDialog<bool>(this))
+            SetupStatus.Text = designer.ResultMessage;
+    }
+
     private async void AddDna_Click(object? sender, RoutedEventArgs e)
     {
         try
@@ -242,6 +384,7 @@ public sealed partial class SetupWindow : Window
                     comment: _nativeSpeciesImport ? LegacyDnaText.ReadLeadingComment(file.Content) : null,
                     skin: appearance?.Skin, mutationProfile: file.MutationProfile, dnaPath: file.LocalPath,
                     nativeSkin: _nativeSpeciesImport));
+                UsesExternalSetup = true;
             }
         }
         catch (Exception error) { SetupStatus.Text = $"IMPORT FAILED · {error.Message}"; }
@@ -271,6 +414,7 @@ public sealed partial class SetupWindow : Window
     {
         if (sender is not Button { Tag: SetupSpeciesRow row }) return;
         var dialog = new MutationRatesWindow(row.MutationProfile ?? _mutationSettings.Profile ?? MutationProfileUpdate.Default);
+        FitSetupDialog(dialog);
         await dialog.ShowDialog(this);
         if (!dialog.Accepted) return;
         row.MutationProfile = dialog.Profile;
@@ -284,8 +428,8 @@ public sealed partial class SetupWindow : Window
 
     private void StartNew_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ValidateSpeciesRoster()) return;
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        if (!ValidateSpeciesRoster() || !TryReadWorldSeed(out var seed)) return;
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         var options = _workflow.StartNew();
         _liveStartingChloroplastsConfigured = true;
         if (_speciesEditor) { EditedOptions = options; StartNewRequested = true; Close(); }
@@ -294,8 +438,8 @@ public sealed partial class SetupWindow : Window
 
     private void Change_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ValidateSpeciesRoster()) return;
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        if (!ValidateSpeciesRoster() || !TryReadWorldSeed(out var seed)) return;
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         var options = _workflow.Change();
         _liveStartingChloroplastsConfigured = true;
         if (_speciesEditor) { EditedOptions = options; Close(); }
@@ -311,7 +455,9 @@ public sealed partial class SetupWindow : Window
         SetupStatus.Text = "WORKING COPY CANCELLED";
     }
 
-    private void PublishWorld(WorldSetupOptions options) =>
+    private void PublishWorld(WorldSetupOptions options)
+    {
+        ++_worldIntentRevision;
         WorldCreated?.Invoke(options with
         {
             GlobalSettings = WithGraphClosePreference(options.GlobalSettings),
@@ -319,6 +465,7 @@ public sealed partial class SetupWindow : Window
             NativeSunChange = _nativeSunChange,
             NativeProcessCaches = _nativeProcessCaches,
         });
+    }
 
     private GlobalSettings WithGraphClosePreference(GlobalSettings settings) => settings with
     {
@@ -334,7 +481,18 @@ public sealed partial class SetupWindow : Window
         return false;
     }
 
-    private WorldSetupOptions ReadSetupOptions(WorldSetupOptions? staged = null)
+    private bool TryReadWorldSeed(out ulong seed)
+    {
+        // A seed is an exact identifier, not a decimal amount to coerce or clamp.
+        if (ulong.TryParse(Seed.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out seed)) return true;
+        SetupStatus.Text = "Enter a whole-number seed from 0 to 18446744073709551615.";
+        if (_compactLayout) CompactWorld.IsChecked = true;
+        Seed.Focus();
+        Seed.BringIntoView();
+        return false;
+    }
+
+    private WorldSetupOptions ReadSetupOptions(ulong seed, WorldSetupOptions? staged = null)
     {
         staged ??= _workflow.WorkingCopy;
         var mode = CurrentMode();
@@ -350,17 +508,18 @@ public sealed partial class SetupWindow : Window
                 species.Add(new SpeciesImport("Zerobot Feeder", sustenance == ZerobotSustenance.FeederReproducerVegetables ? FeederReproducerDna : FeederDna, true, 0xff4c963b, 60, 2_000, 20, true, 0.5f));
             }
         }
-        var speed = Speed.SelectedIndex switch { 0 => 1u, 1 => 5u, 2 => 20u, _ => 100u };
+        var speed = Speed.Ticks;
         float fieldWidth = (float)(WorldWidth.Value ?? 16_000);
         float fieldHeight = (float)(WorldHeight.Value ?? 12_000);
         return new WorldSetupOptions
         {
             StartingMode = mode,
+            PreferPondView = !_speciesEditor && EvolutionMode.IsChecked == true,
             ZerobotSustenance = sustenance,
             AutomaticZerobotProgression = AutomaticProgression.IsChecked == true,
             OrdinaryRestartOnExtinction = OrdinaryRestartToggle.IsChecked == true,
             Backend = ((ComboBoxItem)Backend.SelectedItem!).Content?.ToString() ?? "Auto",
-            Seed = (ulong)(Seed.Value ?? 1),
+            Seed = seed,
             PopulationCapacity = (int)(PopulationCap.Value ?? 25_000),
             VegetablePopulationCap = (int)(VegetablePopulationCap.Value ?? 500),
             WorldWidth = fieldWidth,
@@ -402,14 +561,17 @@ public sealed partial class SetupWindow : Window
     }
 
     private Db2VegetationOptions ReadSetupVegetation(StartingMode mode, ZerobotSustenance sustenance) =>
-        !_speciesEditor && !_startingChloroplastsConfigured && _environment.Vegetation.StartChloroplasts == 0
+        !_speciesEditor && EvolutionMode.IsChecked == true && !_startingChloroplastsConfigured
+            && _environment.Vegetation.StartChloroplasts == 0
+            ? _environment.Vegetation with { StartChloroplasts = 160 }
+            : !_speciesEditor && !_startingChloroplastsConfigured && _environment.Vegetation.StartChloroplasts == 0
             && mode != StartingMode.StarterBotsAndVegetables && sustenance == ZerobotSustenance.PhotosyntheticZerobots
             ? _environment.Vegetation with { StartChloroplasts = 16_000 }
             : _environment.Vegetation;
 
     private async void SimulationSettingsTab_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_controlsReady || !ReferenceEquals(e.Source, SimulationSettingsTabs)) return;
+        if (!_controlsReady || _compactLayout || !ReferenceEquals(e.Source, SimulationSettingsTabs)) return;
         var section = SimulationSettingsTabs.SelectedIndex;
         if (section == 1) { WorldWidth.BringIntoView(); WorldWidth.Focus(); return; }
         if (section == 2) await EditAdvancedSettingsAsync(2);
@@ -443,6 +605,7 @@ public sealed partial class SetupWindow : Window
             var costs = staged.SimulationCosts ?? _globalSettings.Costs;
             var dialog = new AdvancedSettingsWindow(_environment with { Vegetation = presented }, snapshot, selectedTab,
                 costs, currentCostPreset: staged.NativeCostPreset ?? Db2CostPreset.Custom);
+            FitSetupDialog(dialog);
             await dialog.ShowDialog(this);
             if (!dialog.Accepted) return;
             if (dialog.CostPresetUpdate is not null || dialog.CostUpdate is not null)
@@ -491,6 +654,7 @@ public sealed partial class SetupWindow : Window
         {
             var dialog = new GlobalSettingsWindow(_globalSettings);
             dialog.FindControl<TabControl>("Tabs")!.SelectedIndex = selectedTab;
+            FitSetupDialog(dialog);
             await dialog.ShowDialog(this);
             if (!dialog.Accepted) return;
             await _storage.SaveGlobalSettingsAsync(dialog.Settings);
@@ -515,9 +679,10 @@ public sealed partial class SetupWindow : Window
 
     private async void SaveSettings_Click(object? sender, RoutedEventArgs e)
     {
+        if (!TryReadWorldSeed(out var seed)) return;
         try
         {
-            var settings = ReadDesktopSettings();
+            var settings = ReadDesktopSettings(seed);
             SetupStatus.Text = await _storage.SaveSettingsAsync(this, settings, _profileSettings.Main.MainDirectory)
                 ? "SETTINGS SAVED"
                 : "SETTINGS SAVE CANCELLED";
@@ -540,6 +705,7 @@ public sealed partial class SetupWindow : Window
             }
 
             ApplyDesktopSettings(settings);
+            UsesExternalSetup = true;
             SetupStatus.Text = "SETTINGS LOADED";
         }
         catch (Exception error)
@@ -548,9 +714,9 @@ public sealed partial class SetupWindow : Window
         }
     }
 
-    private DesktopSettings ReadDesktopSettings()
+    private DesktopSettings ReadDesktopSettings(ulong seed)
     {
-        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions());
+        _workflow.UpdateWorkingCopy(_ => ReadSetupOptions(seed));
         return DesktopSettings.FromWorldSetup(_workflow.WorkingCopy);
     }
 
@@ -570,6 +736,7 @@ public sealed partial class SetupWindow : Window
 
     private void ApplySetupOptions(WorldSetupOptions setup)
     {
+        _cultureRosters.Clear();
         _controlsReady = false;
         Backend.SelectedIndex = setup.Backend.ToUpperInvariant() switch
         {
@@ -577,19 +744,13 @@ public sealed partial class SetupWindow : Window
             "GPU" => 2,
             _ => 0,
         };
-        WorldWidth.Value = (decimal)setup.WorldWidth;
-        WorldHeight.Value = (decimal)setup.WorldHeight;
+        WorldWidth.LoadTrusted((decimal)setup.WorldWidth);
+        WorldHeight.LoadTrusted((decimal)setup.WorldHeight);
         _nativeFieldSize = setup.NativeFieldSize;
-        PopulationCap.Value = setup.PopulationCapacity;
-        VegetablePopulationCap.Value = setup.VegetablePopulationCap;
-        Seed.Value = (decimal)setup.Seed;
-        Speed.SelectedIndex = setup.TicksPerUpdate switch
-        {
-            <= 1 => 0,
-            <= 5 => 1,
-            <= 20 => 2,
-            _ => 3,
-        };
+        PopulationCap.LoadTrusted(setup.PopulationCapacity);
+        VegetablePopulationCap.LoadTrusted(setup.VegetablePopulationCap);
+        Seed.Text = setup.Seed.ToString(CultureInfo.InvariantCulture);
+        Speed.LoadTicks(setup.TicksPerUpdate);
         Sustenance.SelectedIndex = (int)setup.ZerobotSustenance;
         AutomaticProgression.IsChecked = setup.AutomaticZerobotProgression;
         OrdinaryRestartToggle.IsChecked = setup.OrdinaryRestartOnExtinction;
@@ -607,6 +768,7 @@ public sealed partial class SetupWindow : Window
         StarterMode.IsChecked = setup.StartingMode == StartingMode.StarterBotsAndVegetables;
         ZerobotMode.IsChecked = setup.StartingMode == StartingMode.Zerobots;
         ZerobotVegetableMode.IsChecked = setup.StartingMode == StartingMode.ZerobotsAndVegetables;
+        _rosterCulture = CurrentCulture();
         if (setup.Species.Count == 0 && setup.LegacySettingsFields is null && !_allowEmptyStartupRoster)
             LoadMode(setup.StartingMode);
         else
@@ -624,7 +786,10 @@ public sealed partial class SetupWindow : Window
 
     private void NewWorld_Click(object? sender, RoutedEventArgs e)
     {
+        ++_worldIntentRevision;
         _allowEmptyStartupRoster = false;
+        UsesExternalSetup = false;
+        _cultureRosters.Clear();
         _environment = EnvironmentUpdate.Default with
         {
             Vegetation = Db2VegetationOptions.Default with { StartChloroplasts = _environment.Vegetation.StartChloroplasts },
@@ -638,31 +803,40 @@ public sealed partial class SetupWindow : Window
         Backend.SelectedIndex = 0;
         WorldWidth.Value = 16_000;
         WorldHeight.Value = 12_000;
-        Seed.Value = 1;
+        Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         PopulationCap.Value = 25_000;
         VegetablePopulationCap.Value = 500;
-        Speed.SelectedIndex = 3;
+        Speed.LoadTicks(100);
         Sustenance.SelectedIndex = 3;
         AutomaticProgression.IsChecked = true;
         OrdinaryRestartToggle.IsChecked = false;
         _legacySettingsFields = null;
         StarterMode.IsChecked = true;
-        Mode_Checked(StarterMode, e);
-        _workflow.Reset(ReadSetupOptions(new WorldSetupOptions()));
+        LoadMode(CurrentMode());
+        _workflow.Reset(ReadSetupOptions(DefaultWorldSeed, new WorldSetupOptions()));
         _liveStartingChloroplastsConfigured = _startingChloroplastsConfigured;
         SetupStatus.Text = "New world defaults restored.";
     }
 
     private void ChangeSeed_Click(object? sender, RoutedEventArgs e)
     {
-        Seed.Value = (decimal)Random.Shared.NextInt64(1, long.MaxValue);
+        Seed.Text = Random.Shared.NextInt64(1, long.MaxValue).ToString(CultureInfo.InvariantCulture);
         SetupStatus.Text = "A new local seed is staged.";
     }
 
     private async void OpenSave_Click(object? sender, RoutedEventArgs e)
     {
-        if (await _storage.PickSimulationPathAsync(this) is { } path)
+        // A newer chooser, New World, or a completed launch supersedes this answer.
+        var revision = ++_worldIntentRevision;
+        var path = await _storage.PickSimulationPathAsync(this);
+        if (path is not null && revision == _worldIntentRevision)
             OpenSavedWorld(path);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ++_worldIntentRevision;
+        base.OnClosed(e);
     }
 
     private void Resume_Click(object? sender, RoutedEventArgs e)
@@ -785,7 +959,8 @@ public sealed partial class SetupWindow : Window
         {
             await _storage.MarkFirstRunCompleteAsync();
             OnboardingPanel.IsVisible = false;
-            SetupStatus.Text = "ONBOARDING COMPLETE";
+            // Keep error text (if any) when the player simply hides the hint.
+            CreateWorldButton.Focus(NavigationMethod.Tab);
         }
         catch (Exception error)
         {

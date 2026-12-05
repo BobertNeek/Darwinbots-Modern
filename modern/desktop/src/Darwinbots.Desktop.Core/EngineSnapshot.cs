@@ -364,6 +364,11 @@ public sealed record SpeciesGraphSampleSnapshot(string Name, uint Color, IReadOn
 public sealed record GraphSamplingSettings(bool Selective = false, bool Generational = false, bool Slow = false);
 public sealed record NativeScenePaletteSnapshot(uint ChartArgb, uint ArenaArgb);
 
+public readonly record struct NativeLightSpan(double Left, double Right);
+
+public sealed record NativeLightFieldSnapshot(
+    NativeLightSpan Primary, NativeLightSpan? Overflow, double OccupiedFraction);
+
 public sealed record PhaseTimingsSnapshot(
     double Dna, double Intent, double Spatial, double Sensing, double Interactions,
     double Physics, double Lifecycle, double Mutation, double Snapshot)
@@ -380,6 +385,7 @@ public sealed record EngineSnapshot(
     // Original VB6 cycle; Tick remains the unsigned scheduling clock.
     public int? NativeCycle { get; init; }
     public bool? NativeSunOn { get; init; }
+    public NativeLightFieldSnapshot? NativeLightField { get; init; }
     public bool NativeF1Enabled { get; init; }
     // Set by the desktop session for scheduled or explicit viewport frames.
     public bool? ViewportFrame { get; init; }
@@ -410,6 +416,7 @@ public sealed record EngineSnapshot(
     public bool OrdinaryRestartPending { get; init; }
     public ulong OrdinaryRestartCount { get; init; }
     public bool OrdinaryRestartAvailable { get; init; }
+    public EngineCapabilities? ComputeCapabilities { get; init; }
     public double TicksPerSecond { get; init; }
     public double SnapshotsPerSecond { get; init; }
     public static EngineSnapshot Empty { get; } = new(0, 0, "UNKNOWN", []);

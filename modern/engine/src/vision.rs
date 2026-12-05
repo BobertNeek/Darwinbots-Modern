@@ -30,13 +30,16 @@ pub struct VisionSnapshot {
 }
 
 impl VisionSnapshot {
+    pub(crate) fn focus_index(memory: &VmMemory) -> usize {
+        (i64::from(memory.read(FOCUS_EYE)) + 4).unsigned_abs() as usize % EYE_COUNT
+    }
+
     pub fn from_memory(memory: &VmMemory, aim: i32) -> Self {
         Self::from_heading(memory, aim as f32 / AIM_UNITS_PER_RADIAN, 1.0)
     }
 
     pub(crate) fn from_heading(memory: &VmMemory, heading: f32, strength: f32) -> Self {
-        let focus_value = memory.read(FOCUS_EYE) as i64 + 4;
-        let focus_eye = (focus_value.unsigned_abs() % EYE_COUNT as u64) as u8;
+        let focus_eye = Self::focus_index(memory) as u8;
         let eyes = std::array::from_fn(|index| {
             let direction = memory.read(EYE_DIRECTION_START + index as i32);
             let width = memory.read(EYE_WIDTH_START + index as i32);
@@ -150,6 +153,34 @@ pub(crate) fn raw_eye_value(range: f32, edge_distance: f32) -> f32 {
     (1.0 / (percent_distance * percent_distance)).clamp(0.0, 32_000.0)
 }
 
+/// Ten upload words instead of 27 computed floats. Eye geometry uses the signed
+/// remainder modulo 1256; both remainders fit in signed 12 bits, even when a
+/// non-native imported save supplies a full i32. The native *range gate* uses
+/// the unreduced sum of widths, so keep its nonzero flag independently.
+pub(crate) fn snapshot_eye_words(memory: &VmMemory, heading: f32) -> [u32; 10] {
+    let mut words = [0; 10];
+    words[0] = heading.to_bits();
+    let mut width_sum = 0i64;
+    for (address, value) in
+        memory.nonzero_bank(EYE_DIRECTION_START as u16, (EYE_WIDTH_START + 8) as u16)
+    {
+        let address = i32::from(address);
+        let bits = (value % AIM_MODULUS) as u32 & 0xfff;
+        if (EYE_DIRECTION_START..EYE_DIRECTION_START + 9).contains(&address) {
+            words[1 + (address - EYE_DIRECTION_START) as usize] |= bits;
+        } else if address >= EYE_WIDTH_START {
+            width_sum += i64::from(value);
+            words[1 + (address - EYE_WIDTH_START) as usize] |= bits << 12;
+        }
+    }
+    // Standard contiguous sectors admit an analytical interval test on the GPU.
+    if words[1..].iter().any(|&word| word != 0) {
+        words[1] |= 1 << 30;
+    }
+    words[1] |= u32::from(width_sum != 0) << 31;
+    words
+}
+
 fn eye_center_radians(heading: f32, index: usize, direction: i32) -> f32 {
     let standard_offset = (4.0 - index as f32) * std::f32::consts::PI / 18.0;
     (heading + (direction % AIM_MODULUS) as f32 / AIM_UNITS_PER_RADIAN + standard_offset)
@@ -194,6 +225,24 @@ fn signed_angle(angle: f32) -> f32 {
 #[cfg(test)]
 mod native_tests {
     use super::*;
+
+    #[test]
+    fn snapshot_eye_metadata_preserves_full_save_integers_and_width_sum_flag() {
+        let memory: VmMemory = serde_json::from_value(serde_json::json!({
+            "cells":[[521,i32::MIN],[530,77],[531,i32::MAX],[539,-i32::MAX]]
+        }))
+        .unwrap();
+        let words = snapshot_eye_words(&memory, 0.12345);
+        assert_eq!(f32::from_bits(words[0]), 0.12345);
+        assert_eq!(((words[1] << 20) as i32) >> 20, i32::MIN % 1256);
+        assert_eq!(((words[1] << 8) as i32) >> 20, i32::MAX % 1256);
+        assert_eq!(((words[9] << 8) as i32) >> 20, -i32::MAX % 1256);
+        assert_eq!(words[1] >> 31, 0);
+        assert_eq!(words[2..9], [0; 7]);
+        let mut memory = VmMemory::default();
+        memory.write(531, 1256); // Looks geometrically like zero but the raw width sum isn't zero.
+        assert_eq!(snapshot_eye_words(&memory, 0.)[1], 1u32 << 31);
+    }
 
     #[test]
     fn native_heading_zero_sees_east_and_positive_quarter_turn_sees_north() {

@@ -90,7 +90,11 @@ jobs:
         timeout-minutes: 30
         env:
           DARWINBOTS_GUI_AUDIT_DIR: ${{ github.workspace }}/artifacts/gui-audit/${{ matrix.rid }}
-        run: dotnet test modern/desktop/tests/Darwinbots.Desktop.Tests/Darwinbots.Desktop.Tests.csproj -c Release --blame-hang-timeout 10m --blame-hang-dump-type none --logger "trx;LogFileName=rendered-controls.trx" --results-directory artifacts/test-results/${{ matrix.rid }}
+        shell: pwsh
+        run: |
+          [IO.Directory]::CreateDirectory($env:DARWINBOTS_GUI_AUDIT_DIR) | Out-Null
+          dotnet test modern/desktop/tests/Darwinbots.Desktop.Tests/Darwinbots.Desktop.Tests.csproj -c Release --blame-hang-timeout 10m --blame-hang-dump-type none --logger "trx;LogFileName=rendered-controls.trx" --results-directory artifacts/test-results/${{ matrix.rid }}
+          exit $LASTEXITCODE
       - name: Preserve rendered control receipts
         if: always()
         uses: actions/upload-artifact@v4

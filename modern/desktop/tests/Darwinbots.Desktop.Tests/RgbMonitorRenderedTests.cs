@@ -49,28 +49,56 @@ public sealed class RgbMonitorRenderedTests
                 Assert.Equal("CONFIGURE RGB MONITOR SETTINGS FIRST", viewModel.Status);
                 Assert.False(toggle.IsChecked);
 
-                async Task<RgbMemoryMonitorWindow> OpenSettings()
+                async Task<RgbMemoryMonitorWindow> OpenSettings(Action? invoke = null)
                 {
-                    Click(settings);
-                    await WaitFor(() => window.OwnedWindows.OfType<RgbMemoryMonitorWindow>().Any(dialog => dialog.CloseOnApply),
+                    if (invoke is null) Click(settings);
+                    else invoke();
+                    await WaitFor(() => window.OwnedWindows.OfType<RgbMemoryMonitorWindow>()
+                            .Any(dialog => dialog.CloseOnApply && dialog.IsVisible),
                         () => viewModel.Status);
-                    return Assert.Single(window.OwnedWindows.OfType<RgbMemoryMonitorWindow>(), dialog => dialog.CloseOnApply);
+                    return Assert.Single(window.OwnedWindows.OfType<RgbMemoryMonitorWindow>(),
+                        dialog => dialog.CloseOnApply && dialog.IsVisible);
                 }
 
-                var dialog = await OpenSettings();
+                // Isolate the old modal completion without hiding or delaying
+                // the actual Cancel input. Let the second real dialog apply first.
+                using var delayedCancel = new DeferredPosts(Assert.IsAssignableFrom<SynchronizationContext>(
+                    SynchronizationContext.Current));
+                Task? canceledCommand = null;
+                var dialog = await OpenSettings(() =>
+                {
+                    var current = SynchronizationContext.Current;
+                    try
+                    {
+                        SynchronizationContext.SetSynchronizationContext(delayedCancel);
+                        canceledCommand = Assert.IsAssignableFrom<Task>(typeof(MainWindow).GetMethod(
+                            "ExecuteLegacyMenuCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .Invoke(window, [LegacyCommandId.ViewRgbMemoryMonitorSettings]));
+                    }
+                    finally { SynchronizationContext.SetSynchronizationContext(current); }
+                });
                 Assert.Equal(RgbMemoryMonitorSettings.LegacyDefaults, dialog.Settings);
                 Number(dialog, "RED address").Value = 99;
                 Click(DialogButton(dialog, "CANCEL"));
                 await WaitFor(() => !dialog.IsVisible, () => "RGB settings did not close.");
+                var rejectedDialog = dialog;
                 Click(toggle);
                 Assert.Equal("CONFIGURE RGB MONITOR SETTINGS FIRST", viewModel.Status);
 
                 dialog = await OpenSettings();
+                Assert.NotSame(rejectedDialog, dialog);
                 Assert.Equal(1m, Number(dialog, "RED address").Value);
                 Number(dialog, "RED address").Value = 77;
                 Number(dialog, "RED ceiling").Value = 100;
                 Click(DialogButton(dialog, "APPLY"));
                 await WaitFor(() => viewModel.Status == "RGB SETTINGS APPLIED", () => viewModel.Status);
+                Assert.True(dialog.Accepted);
+                Assert.False(rejectedDialog.Accepted);
+                var pending = Assert.IsAssignableFrom<Task>(canceledCommand);
+                Assert.False(pending.IsCompleted);
+                Assert.True(delayedCancel.Release() > 0, "The old cancellation must actually be deferred.");
+                await pending.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Equal("RGB SETTINGS APPLIED", viewModel.Status);
                 var configured = RgbMemoryMonitorSettings.LegacyDefaults with { Red = new(77, 0, 100) };
                 Assert.Null(Field<RgbMemoryMonitorSettings>(viewport, "_rgbMemoryMonitor"));
                 Click(toggle);
@@ -229,4 +257,39 @@ public sealed class RgbMonitorRenderedTests
         }
         throw new Xunit.Sdk.XunitException(diagnostic());
     }
+
+    private sealed class DeferredPosts(SynchronizationContext original) : SynchronizationContext, IDisposable
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> _pending = new();
+        private bool _released;
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            lock (_pending)
+            {
+                if (!_released)
+                {
+                    _pending.Enqueue((callback, state));
+                    return;
+                }
+            }
+            original.Post(callback, state);
+        }
+
+        public int Release()
+        {
+            (SendOrPostCallback Callback, object? State)[] callbacks;
+            lock (_pending)
+            {
+                _released = true;
+                callbacks = _pending.ToArray();
+                _pending.Clear();
+            }
+            foreach (var (callback, state) in callbacks) original.Post(callback, state);
+            return callbacks.Length;
+        }
+
+        public void Dispose() => Release();
+    }
+
 }

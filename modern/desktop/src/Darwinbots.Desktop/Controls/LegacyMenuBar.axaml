@@ -1,27 +1,36 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:typography="using:Darwinbots.Desktop"
-             x:Class="Darwinbots.Desktop.Controls.LegacyMenuBar"
-             Height="34">
-  <Border Background="#FBFAF5"
-          BorderBrush="#C9C7BD"
-          BorderThickness="0,0,0,1">
-    <Menu x:Name="RootMenu"
-          Background="Transparent"
-          FontFamily="{x:Static typography:DesktopFonts.Heading}"
-          FontSize="12"
-          VerticalAlignment="Stretch">
-      <Menu.Styles>
-        <Style Selector="MenuItem">
-          <Setter Property="MinHeight" Value="30" />
-          <Setter Property="Padding" Value="10,4" />
-        </Style>
-        <Style Selector="Menu &gt; MenuItem">
-          <Setter Property="Padding" Value="12,4" />
-          <Setter Property="FontSize" Value="11" />
-          <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-      </Menu.Styles>
-    </Menu>
+             x:Class="Darwinbots.Desktop.Controls.LegacyMenuBar" Height="34">
+  <Border Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,0">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+      <Border x:Name="LabBadge" Background="#183F37" CornerRadius="4" Padding="8,0" Height="23" VerticalAlignment="Center" IsHitTestVisible="False">
+        <TextBlock Text="LAB" FontSize="10" FontWeight="Bold" LetterSpacing="1.4" Foreground="#D7F0C5" VerticalAlignment="Center"/>
+      </Border>
+      <Menu x:Name="RootMenu" Grid.Column="1" Background="Transparent"
+            FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="13"
+            VerticalAlignment="Stretch" AutomationProperties.Name="Laboratory menus">
+        <Menu.Styles>
+          <Style Selector="MenuItem">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="10,4" />
+          </Style>
+          <Style Selector="Menu &gt; MenuItem">
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+          </Style>
+        </Menu.Styles>
+      </Menu>
+      <Button x:Name="FindCommand" Grid.Column="2" HotKey="Ctrl+Shift+P" Click="FindCommand_Click"
+              Padding="9,2" MinHeight="25" CornerRadius="4" VerticalAlignment="Center"
+              ToolTip.Tip="Find a command (Ctrl+Shift+P)" AutomationProperties.Name="Find a command"
+              AutomationProperties.HelpText="Search all visible lab commands by name, menu, or shortcut. Control Shift P.">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="M 6,1 A 5,5 0 1 0 6,11 A 5,5 0 1 0 6,1 Z M 6,2.5 A 3.5,3.5 0 1 1 6,9.5 A 3.5,3.5 0 1 1 6,2.5 Z M 9,10 L 10,9 15,14 14,15 Z" Width="13" Height="13"/>
+          <TextBlock x:Name="FinderCaption" Text="Commands" FontSize="12" FontWeight="SemiBold"/>
+        </StackPanel>
+      </Button>
+    </Grid>
   </Border>
 </UserControl>

@@ -9,56 +9,148 @@
          Width="940" Height="650" MinWidth="720" MinHeight="520"
          WindowStartupLocation="CenterScreen" WindowState="Maximized"
          KeyDown="MainWindow_KeyDown" KeyUp="MainWindow_KeyUp" SizeChanged="MainWindow_SizeChanged">
+  <Window.Resources>
+    <controls:CompactCountConverter x:Key="CompactCount" />
+  </Window.Resources>
+  <Window.Styles>
+    <!-- A pointer-positioned jump hint can cover the narrow tool shelf below
+         it and absorb the next real wheel event. Leave the shelf unobstructed. -->
+    <Style Selector="Border.compactLab Button.jump">
+      <Setter Property="ToolTip.Placement" Value="Top" />
+    </Style>
+    <Style Selector="Border.compactPlay Button.cameraTool">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <!-- The playfield’s artwork must not become the text background when Fluent
+         switches the launcher’s internal presenter to hover or pressed styling. -->
+    <Style Selector="Button#BuildFounderButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ToolbarBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="Button#BuildFounderButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FieldBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.statLabel">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.statValue">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+  </Window.Styles>
   <Grid RowDefinitions="34,*" Background="{DynamicResource WindowBrush}">
     <controls:LegacyMenuBar x:Name="HistoricMenuBar" Grid.Row="0" />
-  <Grid x:Name="MainSurfaceGrid" Grid.Row="1" RowDefinitions="Auto,0,*,170,62,40" ColumnDefinitions="250,*,280">
+  <Grid x:Name="MainSurfaceGrid" Grid.Row="1" RowDefinitions="Auto,Auto,*,170,62,40" ColumnDefinitions="250,*,280">
     <Border x:Name="RuntimeToolbarShell" Grid.Row="0" Grid.ColumnSpan="3" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="6,2">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <TextBlock Text="DARWINBOTS" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontWeight="Bold" FontSize="18" VerticalAlignment="Center" Margin="6,0,12,0" />
-        <ScrollViewer x:Name="LegacyToolbarScroller" Grid.Column="1" Height="48" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden">
+      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="6,2">
+        <Grid.Styles>
+          <Style Selector="Button.transport"><Setter Property="MinWidth" Value="56"/><Setter Property="Padding" Value="8,4"/></Style>
+          <Style Selector="Button.jump"><Setter Property="Padding" Value="5,1"/><Setter Property="MinHeight" Value="22"/>
+            <Setter Property="FontSize" Value="12"/><Setter Property="Background" Value="Transparent"/></Style>
+        </Grid.Styles>
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock x:Name="PlaybackCaption" Classes="section" Text="PLAYBACK" FontSize="11" VerticalAlignment="Center"/>
+          <TextBlock x:Name="OpenedWorldSeed" Text="Seed unavailable" FontSize="11" VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedBrush}"
+                     ToolTip.Tip="World seed reported by the engine when this world was created or opened. A save also preserves the random state at its saved cycle."
+                     AutomationProperties.HelpText="World seed reported at creation or reopen, not the current random generator state."/>
+        </StackPanel>
+        <StackPanel x:Name="ClockControls" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="3"
+                    AutomationProperties.Name="Simulation playback">
+          <Button controls:ActionIcon.Glyph="Play" controls:ActionIcon.Label="Play" x:Name="RunButton" Classes="actionIcon transport" Content="RUN" Background="#285941" Foreground="White" ToolTip.Tip="Run the simulation (F12 toggles run/pause)" AutomationProperties.Name="PLAY SIMULATION" AutomationProperties.HelpText="Run the Rust-backed simulation." KeyboardNavigation.TabIndex="0" Click="Run_Click" />
+          <Button controls:ActionIcon.Glyph="Step" controls:ActionIcon.Label="Step" x:Name="StepButton" Classes="actionIcon transport" Content="STEP" ToolTip.Tip="Advance one cycle (F7)" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="1" Click="Step_Click" />
+          <Button controls:ActionIcon.Glyph="Pause" controls:ActionIcon.Label="Pause" x:Name="PauseButton" Classes="actionIcon transport" Content="PAUSE" ToolTip.Tip="Pause the simulation (F6)" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="2" Click="Pause_Click" />
+          <Button x:Name="TurboButton" Content="TURBO" ToolTip.Tip="Toggle turbo simulation and viewport rendering" AutomationProperties.Name="Toggle turbo mode" KeyboardNavigation.TabIndex="3" Click="Turbo_Click" />
+          <Grid x:Name="PlaybackPacing" Width="92" ColumnDefinitions="*,24" ColumnSpacing="2" VerticalAlignment="Center">
+            <controls:PlaybackSlider x:Name="RuntimeSpeed" ToolTip.Tip="Pacing (F9): ticks per simulation update. MAX adjusts batches automatically. Not measured speed or display FPS."
+                                     AutomationProperties.Name="Simulation pacing"
+                                     AutomationProperties.HelpText="Ticks per simulation update. MAX adjusts batches automatically. Not display FPS." KeyboardNavigation.TabIndex="4" ValueChanged="Speed_Changed"/>
+            <TextBlock Grid.Column="1" Text="{Binding #RuntimeSpeed.Caption}" FontSize="10" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          </Grid>
+          <Button controls:ActionIcon.Glyph="Info" controls:ActionIcon.Label="Cell info" Classes="actionIcon" x:Name="InspectCellButton" Content="Cell info" IsVisible="False" KeyboardNavigation.TabIndex="4"
+                  AutomationProperties.Name="Inspect the selected cell" AutomationProperties.HelpText="Click a cell in the world first."
+                  ToolTip.Tip="Click a cell in the world, then open its details." Click="InspectCell_Click"/>
+        </StackPanel>
+        <TextBlock x:Name="CompactPlayGuide" Grid.Column="1" IsVisible="False" Text="{Binding SelectedCellCaption}"
+                   TextTrimming="CharacterEllipsis" FontSize="12" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
+                   ToolTip.Tip="{Binding SelectedCellCaption}" AutomationProperties.Name="{Binding SelectedCellCaption}"/>
+        <StackPanel x:Name="LabToolJumps" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" AutomationProperties.Name="Jump to lab tools">
+          <TextBlock x:Name="JumpCaption" Text="Jump:" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="2,0,4,0" VerticalAlignment="Center"/>
+          <Button x:Name="JumpWorld" Classes="jump" Content="World" Tag="{Binding #ToolbarSlot01}" KeyboardNavigation.TabIndex="5" Click="JumpLabTools_Click"
+                  AutomationProperties.Name="Jump to file and world tools" ToolTip.Tip="Scroll to file and world tools"/>
+          <Button x:Name="JumpObserve" Classes="jump" Content="Observe" Tag="{Binding #GraphsButton}" KeyboardNavigation.TabIndex="6" Click="JumpLabTools_Click"
+                  AutomationProperties.Name="Jump to observation tools" ToolTip.Tip="Scroll to observation tools"/>
+          <Button x:Name="JumpTuning" Classes="jump" Content="Tuning" Tag="{Binding #ToolbarSlot09}" KeyboardNavigation.TabIndex="7" Click="JumpLabTools_Click"
+                  AutomationProperties.Name="Jump to runtime and display tools" ToolTip.Tip="Scroll to runtime and display tools"/>
+          <Button x:Name="JumpSpecimens" Classes="jump" Content="Specimens" Tag="{Binding #ImportButton}" KeyboardNavigation.TabIndex="8" Click="JumpLabTools_Click"
+                  AutomationProperties.Name="Jump to specimen tools" ToolTip.Tip="Scroll to specimen tools"/>
+        </StackPanel>
+        <StackPanel x:Name="CompactWorldFiles" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="False"
+                    AutomationProperties.Name="World files">
+          <Button controls:ActionIcon.Glyph="NewWorld" controls:ActionIcon.Label="New" Classes="actionIcon" Content="New" ToolTip.Tip="Start a new world" AutomationProperties.Name="New world" KeyboardNavigation.TabIndex="6" Click="ToolbarNew_Click"/>
+          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" x:Name="CompactOpenWorldButton" Classes="actionIcon" Content="Open" ToolTip.Tip="Open a saved world" AutomationProperties.Name="Open a saved world" KeyboardNavigation.TabIndex="7" Click="Load_Click"/>
+          <Button controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save" Classes="actionIcon" Content="Save" ToolTip.Tip="Save this world" AutomationProperties.Name="Save this world" KeyboardNavigation.TabIndex="8" Click="Save_Click"/>
+        </StackPanel>
+        <ScrollViewer x:Name="LegacyToolbarScroller" Grid.Row="1" Grid.Column="1" Height="44" VerticalAlignment="Center"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Hidden"
+                      AutomationProperties.Name="Scrollable lab tools" AutomationProperties.HelpText="Use Tab to reach more tools. In a narrow window, scroll over the tools to see more.">
         <StackPanel x:Name="LegacyToolbar" Orientation="Horizontal" Spacing="4" Height="34" HorizontalAlignment="Left">
-          <Button x:Name="ToolbarSlot01" Content="NEW" ToolTip.Tip="Create a new simulation" AutomationProperties.Name="NEW SIMULATION" AutomationProperties.HelpText="Open the new simulation setup." KeyboardNavigation.TabIndex="0" Click="ToolbarNew_Click" />
-          <Button x:Name="LoadButton" Content="LOAD" ToolTip.Tip="Load a simulation" AutomationProperties.Name="LOAD SIMULATION" AutomationProperties.HelpText="Load an offline simulation file." KeyboardNavigation.TabIndex="1" Click="Load_Click" />
-          <Button x:Name="SaveButton" Content="SAVE" ToolTip.Tip="Save the simulation" AutomationProperties.Name="SAVE SIMULATION" AutomationProperties.HelpText="Save the current offline simulation." KeyboardNavigation.TabIndex="2" Click="Save_Click" />
-          <Border x:Name="ToolbarSlot04" Width="1" Margin="4,3" Background="#C8C5BA" AutomationProperties.Name="Toolbar separator 1" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="RunButton" Classes="transport" Content="RUN" Background="#3F8E34" Foreground="White" ToolTip.Tip="Run the simulation" AutomationProperties.Name="PLAY SIMULATION" AutomationProperties.HelpText="Run the Rust-backed simulation." KeyboardNavigation.TabIndex="3" Click="Run_Click" />
-          <Button x:Name="StepButton" Classes="transport" Content="STEP" ToolTip.Tip="Advance one simulation step" AutomationProperties.Name="STEP SIMULATION" AutomationProperties.HelpText="Advance the simulation by one cycle." KeyboardNavigation.TabIndex="4" Click="Step_Click" />
-          <Button x:Name="PauseButton" Classes="transport" Content="PAUSE" ToolTip.Tip="Pause the simulation" AutomationProperties.Name="STOP SIMULATION" AutomationProperties.HelpText="Pause the simulation clock." KeyboardNavigation.TabIndex="5" Click="Pause_Click" />
-          <Button x:Name="TurboButton" Content="TURBO" KeyboardNavigation.TabIndex="6" Click="Turbo_Click" />
-          <ComboBox x:Name="RuntimeSpeed" Width="84" KeyboardNavigation.TabIndex="7" SelectionChanged="Speed_Changed"><ComboBoxItem Content="1x"/><ComboBoxItem Content="5x"/><ComboBoxItem Content="20x"/><ComboBoxItem Content="MAX"/></ComboBox>
-          <Button x:Name="BackendButton" Content="{Binding Backend}" KeyboardNavigation.TabIndex="8" Click="SwitchBackend_Click" />
-          <Button x:Name="ImportButton" Content="IMPORT BOT" KeyboardNavigation.TabIndex="9" Click="Import_Click" />
-          <Button x:Name="ResetButton" Content="RESET" ToolTip.Tip="Reset simulation" AutomationProperties.Name="RESET SIMULATION" AutomationProperties.HelpText="Stop the current simulation and start a fresh local world." KeyboardNavigation.TabIndex="10" Click="Reset_Click" />
-          <Border x:Name="ToolbarSlot08" Width="1" Margin="4,3" Background="#C8C5BA" AutomationProperties.Name="Toolbar separator 2" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="SunButton" Content="SUN ON" ToolTip.Tip="Toggle the simulation sun" AutomationProperties.Name="SUN ON" AutomationProperties.HelpText="Toggle daytime sunlight in the local simulation." KeyboardNavigation.TabIndex="11" Click="Sun_Click" />
-          <Button x:Name="GraphsButton" Content="GRAPHS" ToolTip.Tip="Open graph suite" AutomationProperties.Name="OPEN GRAPHS" AutomationProperties.HelpText="Open the nonmodal local graph suite." KeyboardNavigation.TabIndex="12" Click="Graphs_Click" />
-          <Button x:Name="ContestResultsButton" Content="CONTEST RESULTS" ToolTip.Tip="Open local contest results" AutomationProperties.Name="CONTEST RESULTS" AutomationProperties.HelpText="Open local contest results." KeyboardNavigation.TabIndex="13" Click="ContestResults_Click" />
-          <Button x:Name="TrayButton" Content="TRAY" ToolTip.Tip="Hide the window to the tray" AutomationProperties.Name="STEALTH TRAY MODE" AutomationProperties.HelpText="Hide the shell while the local simulation continues." KeyboardNavigation.TabIndex="15" Click="HideToTray_Click" />
-          <CheckBox x:Name="IgnoreErrorsToggle" Content="IGNORE ERRORS" VerticalContentAlignment="Center" AutomationProperties.Name="IGNORE ERRORS OFF" AutomationProperties.HelpText="Toggle the offline engine error recovery mode." KeyboardNavigation.TabIndex="16" IsCheckedChanged="IgnoreErrors_Changed" />
-          <Button x:Name="ToolbarSlot09" Content="15 CPS OFF" ToolTip.Tip="Limit speed to 15 cycles per second" AutomationProperties.Name="15 CPS LIMIT OFF" AutomationProperties.HelpText="Toggle the legacy 15 cycles per second limit." KeyboardNavigation.TabIndex="17" Click="ToolbarLimit_Click" />
-          <Button x:Name="ToolbarSlot10" Content="FAST OFF" ToolTip.Tip="Redraw every tenth cycle" AutomationProperties.Name="FAST MODE OFF" AutomationProperties.HelpText="Switch between redrawing every cycle and every tenth cycle." KeyboardNavigation.TabIndex="18" Click="ToolbarFast_Click" />
-          <Button x:Name="ToolbarSlot11" Content="FLICKER OFF" ToolTip.Tip="Toggle flicker mode" AutomationProperties.Name="FLICKER MODE OFF" AutomationProperties.HelpText="Toggle reduced-detail alternating rendering." KeyboardNavigation.TabIndex="19" Click="ToolbarFlicker_Click" />
-          <Button x:Name="ToolbarSlot12" Content="SKINS ON" ToolTip.Tip="Toggle organism skins" AutomationProperties.Name="ORGANISM SKINS ON" AutomationProperties.HelpText="Show or hide organism skin details." KeyboardNavigation.TabIndex="20" Click="ToolbarNoSkin_Click" />
-          <Button x:Name="ToolbarSlot13" Content="POFFS ON" ToolTip.Tip="Toggle death-particle creation" AutomationProperties.Name="DEATH EFFECTS ON" AutomationProperties.HelpText="Create particles when robots die. Existing particles and corpses remain visible." KeyboardNavigation.TabIndex="21" Click="ToolbarNoPoffs_Click" />
-          <Button x:Name="ToolbarSlot14" Content="GRAPHICS ON" ToolTip.Tip="Toggle world rendering" AutomationProperties.Name="WORLD GRAPHICS ON" AutomationProperties.HelpText="Suspend or restore playfield rendering while the simulation runs." KeyboardNavigation.TabIndex="22" Click="ToolbarNoGraphics_Click" />
-          <Border x:Name="ToolbarSlot15" Width="1" Margin="4,3" Background="#C8C5BA" AutomationProperties.Name="Toolbar separator 3" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="ToolbarSlot16" Content="INSERT" ToolTip.Tip="Toggle robot insertion mode" AutomationProperties.Name="INSERTION MODE" AutomationProperties.HelpText="Toggle insertion mode, then click an empty playfield position." KeyboardNavigation.TabIndex="23" Click="InsertSpecies_Click" />
-          <ComboBox x:Name="ToolbarSlot17" Width="120" PlaceholderText="SPECIES" ToolTip.Tip="Species used by insertion mode" AutomationProperties.Name="INSERTION SPECIES" AutomationProperties.HelpText="Choose the species used by insertion mode." KeyboardNavigation.TabIndex="24" SelectionChanged="ToolbarSpecies_Changed">
+          <Button controls:ActionIcon.Glyph="NewWorld" controls:ActionIcon.Label="New" Classes="actionIcon" x:Name="ToolbarSlot01" Content="NEW" ToolTip.Tip="Create a new simulation" AutomationProperties.Name="NEW SIMULATION" AutomationProperties.HelpText="Open the new simulation setup." KeyboardNavigation.TabIndex="10" Click="ToolbarNew_Click" />
+          <Button controls:ActionIcon.Glyph="Open" controls:ActionIcon.Label="Open" Classes="actionIcon" x:Name="LoadButton" Content="LOAD" ToolTip.Tip="Load a simulation" AutomationProperties.Name="LOAD SIMULATION" AutomationProperties.HelpText="Load an offline simulation file." KeyboardNavigation.TabIndex="11" Click="Load_Click" />
+          <Button controls:ActionIcon.Glyph="Save" controls:ActionIcon.Label="Save" Classes="actionIcon" x:Name="SaveButton" Content="SAVE" ToolTip.Tip="Save the simulation" AutomationProperties.Name="SAVE SIMULATION" AutomationProperties.HelpText="Save the current offline simulation." KeyboardNavigation.TabIndex="12" Click="Save_Click" />
+          <Border x:Name="ToolbarSlot04" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 1" AutomationProperties.HelpText="Toolbar separator" />
+          <Button x:Name="BackendButton" Content="{Binding Backend}" KeyboardNavigation.TabIndex="13" Click="SwitchBackend_Click"
+                  AutomationProperties.Name="Switch simulation backend" AutomationProperties.HelpText="{Binding BackendHelp}"
+                  ToolTip.Tip="{Binding BackendHelp}" />
+          <Button x:Name="ResetButton" Content="RESET" ToolTip.Tip="Reset simulation" AutomationProperties.Name="RESET SIMULATION" AutomationProperties.HelpText="Stop the current simulation and start a fresh local world." KeyboardNavigation.TabIndex="14" Click="Reset_Click" />
+          <Button x:Name="SunButton" Content="SUN ON" ToolTip.Tip="Toggle the simulation sun" AutomationProperties.Name="SUN ON" AutomationProperties.HelpText="Toggle daytime sunlight in the local simulation." KeyboardNavigation.TabIndex="15" Click="Sun_Click" />
+          <Button x:Name="TrayButton" Content="TRAY" ToolTip.Tip="Hide the window to the tray" AutomationProperties.Name="STEALTH TRAY MODE" AutomationProperties.HelpText="Hide the shell while the local simulation continues." KeyboardNavigation.TabIndex="16" Click="HideToTray_Click" />
+          <CheckBox x:Name="IgnoreErrorsToggle" Content="IGNORE ERRORS" VerticalContentAlignment="Center" AutomationProperties.Name="IGNORE ERRORS OFF" AutomationProperties.HelpText="Toggle the offline engine error recovery mode." KeyboardNavigation.TabIndex="17" IsCheckedChanged="IgnoreErrors_Changed" />
+          <Border x:Name="ToolbarSlot08" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 2" AutomationProperties.HelpText="Toolbar separator" />
+          <Button controls:ActionIcon.Glyph="Graph" controls:ActionIcon.Label="Graphs" Classes="actionIcon" x:Name="GraphsButton" Content="GRAPHS" ToolTip.Tip="Open graph suite" AutomationProperties.Name="OPEN GRAPHS" AutomationProperties.HelpText="Open the nonmodal local graph suite." KeyboardNavigation.TabIndex="18" Click="Graphs_Click" />
+          <Button x:Name="ContestResultsButton" Content="CONTEST RESULTS" ToolTip.Tip="Open local contest results" AutomationProperties.Name="CONTEST RESULTS" AutomationProperties.HelpText="Open local contest results." KeyboardNavigation.TabIndex="19" Click="ContestResults_Click" />
+          <Button x:Name="ToolbarSlot09" Content="15 CPS OFF" ToolTip.Tip="Limit speed to 15 cycles per second" AutomationProperties.Name="15 CPS LIMIT OFF" AutomationProperties.HelpText="Toggle the legacy 15 cycles per second limit." KeyboardNavigation.TabIndex="20" Click="ToolbarLimit_Click" />
+          <Button x:Name="ToolbarSlot10" Content="FAST OFF" ToolTip.Tip="Redraw every tenth cycle" AutomationProperties.Name="FAST MODE OFF" AutomationProperties.HelpText="Switch between redrawing every cycle and every tenth cycle." KeyboardNavigation.TabIndex="21" Click="ToolbarFast_Click" />
+          <Button x:Name="ToolbarSlot11" Content="FLICKER OFF" ToolTip.Tip="Toggle flicker mode" AutomationProperties.Name="FLICKER MODE OFF" AutomationProperties.HelpText="Toggle reduced-detail alternating rendering." KeyboardNavigation.TabIndex="22" Click="ToolbarFlicker_Click" />
+          <Button x:Name="ToolbarSlot12" Content="SKINS ON" ToolTip.Tip="Toggle organism skins" AutomationProperties.Name="ORGANISM SKINS ON" AutomationProperties.HelpText="Show or hide organism skin details." KeyboardNavigation.TabIndex="23" Click="ToolbarNoSkin_Click" />
+          <Button x:Name="ToolbarSlot13" Content="POFFS ON" ToolTip.Tip="Toggle death-particle creation" AutomationProperties.Name="DEATH EFFECTS ON" AutomationProperties.HelpText="Create particles when robots die. Existing particles and corpses remain visible." KeyboardNavigation.TabIndex="24" Click="ToolbarNoPoffs_Click" />
+          <Button x:Name="ToolbarSlot14" Content="GRAPHICS ON" ToolTip.Tip="Toggle world rendering" AutomationProperties.Name="WORLD GRAPHICS ON" AutomationProperties.HelpText="Suspend or restore playfield rendering while the simulation runs." KeyboardNavigation.TabIndex="25" Click="ToolbarNoGraphics_Click" />
+          <Border x:Name="ToolbarSlot15" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 3" AutomationProperties.HelpText="Toolbar separator" />
+          <Button x:Name="ImportButton" Content="IMPORT BOT" KeyboardNavigation.TabIndex="26" Click="Import_Click" />
+          <Button x:Name="ToolbarSlot16" Content="INSERT" ToolTip.Tip="Toggle robot insertion mode" AutomationProperties.Name="INSERTION MODE" AutomationProperties.HelpText="Toggle insertion mode, then click an empty playfield position." KeyboardNavigation.TabIndex="27" Click="InsertSpecies_Click" />
+          <ComboBox x:Name="ToolbarSlot17" Width="120" PlaceholderText="SPECIES" ToolTip.Tip="Species used by insertion mode" AutomationProperties.Name="INSERTION SPECIES" AutomationProperties.HelpText="Choose the species used by insertion mode." KeyboardNavigation.TabIndex="28" SelectionChanged="ToolbarSpecies_Changed">
             <ComboBox.ItemTemplate>
               <DataTemplate x:CompileBindings="False"><TextBlock Text="{Binding Name}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <Button x:Name="ToolbarSlot18" Content="BEST" ToolTip.Tip="Find the most successful robot family" AutomationProperties.Name="FIND BEST ROBOT" AutomationProperties.HelpText="Select the living animal with the strongest family, using the configured energy weighting." KeyboardNavigation.TabIndex="25" Click="ToolbarFindBest_Click" />
-          <Border x:Name="ToolbarSlot20" Width="1" Margin="4,3" Background="#C8C5BA" AutomationProperties.Name="Toolbar separator 4" AutomationProperties.HelpText="Toolbar separator" />
-          <Button x:Name="ToolbarSlot21" Content="SNAPSHOT" ToolTip.Tip="Capture all living robots" AutomationProperties.Name="LIVING SNAPSHOT" AutomationProperties.HelpText="Save a snapshot of all living robots." KeyboardNavigation.TabIndex="26" Click="ToolbarSnapshot_Click" />
-          <Border x:Name="ToolbarSlot22" Width="1" Margin="4,3" Background="#C8C5BA" AutomationProperties.Name="Toolbar separator 5" AutomationProperties.HelpText="Toolbar separator" />
+          <Button x:Name="ToolbarSlot18" Content="BEST" ToolTip.Tip="Find the most successful robot family" AutomationProperties.Name="FIND BEST ROBOT" AutomationProperties.HelpText="Select the living animal with the strongest family, using the configured energy weighting." KeyboardNavigation.TabIndex="29" Click="ToolbarFindBest_Click" />
+          <Border x:Name="ToolbarSlot20" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 4" AutomationProperties.HelpText="Toolbar separator" />
+          <Button x:Name="ToolbarSlot21" Content="SNAPSHOT" ToolTip.Tip="Capture all living robots" AutomationProperties.Name="LIVING SNAPSHOT" AutomationProperties.HelpText="Save a snapshot of all living robots." KeyboardNavigation.TabIndex="30" Click="ToolbarSnapshot_Click" />
+          <Border x:Name="ToolbarSlot22" Width="1" Margin="4,3" Background="{DynamicResource BorderBrush}" AutomationProperties.Name="Toolbar separator 5" AutomationProperties.HelpText="Toolbar separator" />
         </StackPanel>
         </ScrollViewer>
-        <StackPanel Grid.Column="2" Margin="12,0,6,0" VerticalAlignment="Center">
-          <TextBlock Classes="section" Text="CYCLE" />
-          <TextBlock x:Name="CycleValue" Text="{Binding CycleLabel}" FontWeight="Bold" FontSize="16" AutomationProperties.Name="Simulation cycle" />
-          <TextBlock Text="{Binding TicksPerSecond, StringFormat='{}{0:0.0} t/s'}" FontSize="11" Foreground="#69716D"/>
-          <TextBlock Text="{Binding SnapshotsPerSecond, StringFormat='{}{0:0.0} snap/s'}" FontSize="10" Foreground="#69716D"/>
+        <!-- Rate and cycle digits grow while running. Reserve instrument width so
+             the tool strip never pans beneath the pointer when the readouts change. -->
+        <StackPanel x:Name="TimingInstrument" Grid.Column="2" Grid.RowSpan="2" Width="88" Margin="4,0,0,0" VerticalAlignment="Center">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <TextBlock Classes="section" Text="CYCLE" FontSize="10" VerticalAlignment="Center"/>
+            <TextBlock x:Name="CycleValue" Grid.Column="1" Text="{Binding CycleLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CycleLabel}" FontWeight="Bold" FontSize="14" AutomationProperties.Name="Simulation cycle"/>
+          </Grid>
+          <TextBlock x:Name="SimulationTickRate" Text="{Binding TicksPerSecond, StringFormat='{}{0:0.0} ticks/s'}" FontSize="11"
+                     Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding TicksPerSecond, StringFormat='Measured simulation ticks per second: {0:0.0}'}"
+                     ToolTip.Tip="Measured simulation ticks per second. This is not display FPS."/>
+          <TextBlock x:Name="SnapshotUpdateRate" Text="{Binding SnapshotsPerSecond, StringFormat='{}{0:0.0} snap/s'}" FontSize="10"
+                     Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding SnapshotsPerSecond, StringFormat='Engine snapshots per second: {0:0.0}; not display FPS'}"
+                     ToolTip.Tip="Engine snapshots published per second, not rendered frames. Display FPS is not measured here."/>
+          <TextBlock x:Name="ActiveComputeBackend" Text="{Binding BackendBadge}" FontSize="10" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding BackendHelp}" ToolTip.Tip="{Binding BackendHelp}"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -108,11 +200,11 @@
                 <Expander x:Name="EnergyExpander" Header="Energy" HorizontalContentAlignment="Stretch">
                   <StackPanel Spacing="6" Margin="4,5,0,4">
                     <TextBlock Text="Metabolism / tick" FontSize="11"/>
-                    <NumericUpDown x:Name="LiveMetabolism" Minimum="0" Maximum="100"/>
+                    <controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Live Metabolism" x:Name="LiveMetabolism" Minimum="0" Maximum="100"/>
                     <TextBlock Text="Plant energy ceiling" FontSize="11"/>
-                    <NumericUpDown x:Name="LivePlantEnergy" Minimum="0" Maximum="32000" Increment="10"/>
+                    <controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Live Plant Energy" x:Name="LivePlantEnergy" Minimum="0" Maximum="32000" Increment="10"/>
                     <TextBlock Text="Plant feeding to body" FontSize="11"/>
-                    <NumericUpDown x:Name="LiveFeedingToBody" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00"/>
+                    <controls:SettingSlider AutomationProperties.Name="Live Feeding To Body" x:Name="LiveFeedingToBody" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00"/>
                     <Button x:Name="ApplyEnergyButton" Content="APPLY ENERGY" Click="ApplyEnergy_Click"/>
                   </StackPanel>
                 </Expander>
@@ -158,14 +250,14 @@
                   <NumericUpDown x:Name="ModeSeedingOpponent" Minimum="0" Maximum="1000000" Value="0" />
                 </StackPanel>
                 <StackPanel Spacing="5" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}">
-                  <StackPanel Spacing="2"><TextBlock Text="Rounds" FontSize="10"/><NumericUpDown x:Name="ModeMinimumRounds" Minimum="1" Maximum="100" Value="5" /></StackPanel>
-                  <StackPanel Spacing="2"><TextBlock Text="Round cap / contest win target" FontSize="10"/><NumericUpDown x:Name="ModeMaximumRounds" Minimum="0" Maximum="100" Value="1" ToolTip.Tip="Use 0 for adaptive rounds in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Rounds" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Minimum Rounds" x:Name="ModeMinimumRounds" Minimum="1" Maximum="100" Value="5" /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Round cap / contest win target" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Maximum Rounds" x:Name="ModeMaximumRounds" Minimum="0" Maximum="100" Value="1" ToolTip.Tip="Use 0 for adaptive rounds in League or Contest." /></StackPanel>
                 </StackPanel>
                 <StackPanel Spacing="5" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}">
-                  <StackPanel Spacing="2"><TextBlock Text="Cycles" FontSize="10"/><NumericUpDown x:Name="ModeMaximumCycles" Minimum="0" Maximum="1000000000" Value="15000" ToolTip.Tip="Use 0 to disable the cycle limit in League or Contest." /></StackPanel>
-                  <StackPanel Spacing="2"><TextBlock Text="Population cap" FontSize="10"/><NumericUpDown x:Name="ModePopulationCap" Minimum="0" Maximum="1000000" Value="700" ToolTip.Tip="Use 0 to disable this population cap in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Cycles" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Maximum Cycles" x:Name="ModeMaximumCycles" Minimum="0" Maximum="1000000000" Value="15000" ToolTip.Tip="Use 0 to disable the cycle limit in League or Contest." /></StackPanel>
+                  <StackPanel Spacing="2"><TextBlock Text="Population cap" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Population Cap" x:Name="ModePopulationCap" Minimum="0" Maximum="1000000" Value="700" ToolTip.Tip="Use 0 to disable this population cap in League or Contest." /></StackPanel>
                 </StackPanel>
-                <StackPanel Spacing="2"><TextBlock Text="Energy handicap" FontSize="10"/><NumericUpDown x:Name="ModeEnergyHandicap" Minimum="-100000" Maximum="100000" Value="0" /></StackPanel>
+                <StackPanel Spacing="2"><TextBlock Text="Energy handicap" FontSize="10"/><controls:SettingSlider WholeNumbers="True" AutomationProperties.Name="Mode Energy Handicap" x:Name="ModeEnergyHandicap" Minimum="-100000" Maximum="100000" Value="0" /></StackPanel>
                 <CheckBox x:Name="ModeRestartOnExtinction" IsEnabled="{Binding LocalMode.UsesCompetitiveSettings}" Content="RESTART AFTER EXTINCTION" IsChecked="True" FontSize="10" />
                 <CheckBox x:Name="ModeProhibitInformation" Content="PROHIBIT INFORMATION SHOTS" FontSize="10" />
                 <CheckBox x:Name="ModeProhibitViruses" Content="PROHIBIT VIRUSES" FontSize="10" />
@@ -212,6 +304,29 @@
       </Grid>
     </Border>
 
+    <Border x:Name="EvolutionStrip" IsVisible="False" Grid.Row="1" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}"
+            Padding="10,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="1">
+          <TextBlock Text="{Binding EvolutionSummary}" FontWeight="SemiBold" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock Text="{Binding EvolutionCell}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock x:Name="EvolutionNextAction" IsVisible="False" FontSize="12" FontWeight="SemiBold"
+                     Text="Press Play to see if your founder divides." TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="CompareWorkshopFamilyDna" Content="Compare DNA with your founder" IsVisible="False"
+                  HorizontalAlignment="Left" FontSize="12" Click="CompareWorkshopFamilyDna_Click"
+                  AutomationProperties.HelpText="See how this offspring’s DNA compares with your living founder’s DNA now."/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+          <Button x:Name="FindOffspringButton" Content="{Binding FindOffspringLabel}"
+                  IsVisible="{Binding CanFindOffspring}" Click="FindOffspring_Click"
+                  ToolTip.Tip="Follow the latest living offspring of this cell, or the latest newborn in the pond."/>
+          <Button x:Name="FindMyFounderButton" Content="Find my founder" IsVisible="False" Click="FindMyFounder_Click"
+                  AutomationProperties.HelpText="Return to the last living bot you released from the Workshop in this pond."/>
+        </StackPanel>
+      </Grid>
+    </Border>
     <Border x:Name="PlayfieldPanel" Grid.Row="2" Grid.Column="1" Classes="panel" Margin="4,8,4,4" ClipToBounds="True">
       <Grid>
         <controls:WorldViewport x:Name="Viewport" Focusable="True" AutomationProperties.Name="Simulation playfield" AutomationProperties.HelpText="Click a robot to select it. Click an empty world position for insertion or placement tools." />
@@ -221,23 +336,24 @@
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
-          <Button x:Name="ZoomInButton" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
-          <Button x:Name="ZoomOutButton" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
-          <Button x:Name="ZoomLockButton" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
+          <Button x:Name="BuildFounderButton" Classes="cameraTool" Content="Build bot" Click="BuildFounder_Click"
+                  Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextBrush}"
+                  AutomationProperties.Name="Build a custom bot"
+                  ToolTip.Tip="Choose a behavior and release a custom founder. No DNA coding needed." />
+          <Button controls:ActionIcon.Glyph="ZoomIn" controls:ActionIcon.Label="Zoom in" x:Name="ZoomInButton" Classes="actionIcon cameraTool" Content="ZOOM +" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in" Click="ZoomIn_Click" />
+          <Button controls:ActionIcon.Glyph="ZoomOut" controls:ActionIcon.Label="Zoom out" x:Name="ZoomOutButton" Classes="actionIcon cameraTool" Content="ZOOM −" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out" Click="ZoomOut_Click" />
+          <Button x:Name="ZoomLockButton" Classes="cameraTool" Content="LOCK OFF" ToolTip.Tip="Keep the camera inside the world" AutomationProperties.Name="Lock camera" Click="ZoomLock_Click" />
+          <Border x:Name="FreshLookPlate" IsVisible="False" Width="140" CornerRadius="4"
+                  Background="{DynamicResource PanelBrush}">
+            <ToggleButton x:Name="FreshLookToggle" Content="Look: Remaster" Click="FreshLook_Click"
+                          HorizontalAlignment="Stretch" Foreground="{DynamicResource TextBrush}"
+                          AutomationProperties.Name="Remaster appearance"
+                          AutomationProperties.HelpText="Change how this world looks without changing its contents or saved data."
+                          ToolTip.Tip="Switch between Remaster and Classic appearance. This changes only the view." />
+          </Border>
         </StackPanel>
         <Border x:Name="BuoyancyWarning" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="8" MaxWidth="420">
           <TextBlock Text="Buoyancy requires vertical gravity, pond mode, and an unwrapped bottom edge." TextWrapping="Wrap" Foreground="#794A1D" FontSize="11"/>
-        </Border>
-        <Border x:Name="RecoveryPanel" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,92,0,0" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="10" Width="310">
-          <StackPanel Spacing="5">
-            <TextBlock x:Name="RecoveryTitle" Text="SAFE MODE RECOVERY" FontWeight="Bold" Foreground="#794A1D" />
-            <TextBlock x:Name="RecoveryFaultWindowText" TextWrapping="Wrap" FontSize="11" />
-            <TextBlock x:Name="RecoveryArtifactText" TextWrapping="Wrap" FontSize="11" Foreground="#59615D" />
-            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
-              <Button x:Name="RecoveryRecoverButton" Content="RECOVER" Click="RecoveryRecover_Click" />
-              <Button x:Name="RecoveryIgnoreButton" Content="IGNORE" Click="RecoveryIgnore_Click" />
-            </StackPanel>
-          </StackPanel>
         </Border>
       </Grid>
     </Border>
@@ -294,19 +410,59 @@
       </ScrollViewer>
     </Border>
 
-    <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="1*,1*,1.2*" Margin="8,4,8,6">
-      <Border Grid.Column="0" Classes="panel" Margin="0,0,4,0" Padding="14">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+    <Grid x:Name="LabInstruments" Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="1*,1*,1.2*" Margin="8,4,8,6">
+      <Border x:Name="PopulationInstrument" Grid.Column="0" Classes="panel" Margin="0,0,4,0" Padding="10,7">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
           <TextBlock Classes="section" Text="POPULATION"/>
-          <controls:HistoryChart x:Name="PopulationChart" Grid.Row="1" Metric="Population" MinHeight="78"/>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12"><TextBlock Text="{Binding PopulationSummary}" FontWeight="SemiBold"/><TextBlock Text="{Binding LifecycleSummary}" Foreground="#69716D"/></StackPanel>
+          <TextBlock x:Name="PopulationHeadline" Grid.Row="1" Classes="statValue" FontSize="17"
+                     Text="{Binding Population, Converter={StaticResource CompactCount}, ConverterParameter=organisms}"
+                     ToolTip.Tip="{Binding Population, StringFormat='Living organisms: {0:N0}'}"
+                     AutomationProperties.Name="{Binding Population, StringFormat='Living organisms: {0:N0}'}"/>
+          <controls:HistoryChart x:Name="PopulationChart" Grid.Row="2" Metric="Population" MinHeight="40" Margin="0,1"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4">
+            <TextBlock Grid.Column="0" Classes="statLabel" Text="Species"/>
+            <TextBlock x:Name="SpeciesCountReadout" Grid.Row="1" Grid.Column="0" Classes="statValue"
+                       Text="{Binding SpeciesCount, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding SpeciesCount, StringFormat='Species: {0:N0}'}"
+                       AutomationProperties.Name="{Binding SpeciesCount, StringFormat='Species: {0:N0}'}"/>
+            <TextBlock Grid.Column="1" Classes="statLabel" Text="Births"/>
+            <TextBlock x:Name="BirthsReadout" Grid.Row="1" Grid.Column="1" Classes="statValue"
+                       Text="{Binding Births, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Births, StringFormat='Births: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Births, StringFormat='Births: {0:N0}'}"/>
+            <TextBlock Grid.Column="2" Classes="statLabel" Text="Deaths"/>
+            <TextBlock x:Name="DeathsReadout" Grid.Row="1" Grid.Column="2" Classes="statValue"
+                       Text="{Binding Deaths, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Deaths, StringFormat='Deaths: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Deaths, StringFormat='Deaths: {0:N0}'}"/>
+          </Grid>
         </Grid>
       </Border>
-      <Border Grid.Column="1" Classes="panel" Margin="4,0" Padding="14">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+      <Border x:Name="EnergyInstrument" Grid.Column="1" Classes="panel" Margin="4,0" Padding="10,7">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
           <TextBlock Classes="section" Text="ENERGY"/>
-          <controls:HistoryChart x:Name="EnergyChart" Grid.Row="1" Metric="Energy" MinHeight="78"/>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12"><TextBlock Text="{Binding TotalEnergy, StringFormat='{}{0:N0} total'}" FontWeight="SemiBold"/><TextBlock Text="{Binding EnergyActivitySummary}" Foreground="#69716D"/></StackPanel>
+          <TextBlock x:Name="EnergyHeadline" Grid.Row="1" Classes="statValue" FontSize="17"
+                     Text="{Binding TotalEnergy, Converter={StaticResource CompactCount}, ConverterParameter=total}"
+                     ToolTip.Tip="{Binding TotalEnergy, StringFormat='Total energy: {0:N0}'}"
+                     AutomationProperties.Name="{Binding TotalEnergy, StringFormat='Total energy: {0:N0}'}"/>
+          <controls:HistoryChart x:Name="EnergyChart" Grid.Row="2" Metric="Energy" MinHeight="40" Margin="0,1"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4">
+            <TextBlock Grid.Column="0" Classes="statLabel" Text="Shots"/>
+            <TextBlock x:Name="ShotsReadout" Grid.Row="1" Grid.Column="0" Classes="statValue"
+                       Text="{Binding Shots, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding Shots, StringFormat='Shots fired: {0:N0}'}"
+                       AutomationProperties.Name="{Binding Shots, StringFormat='Shots fired: {0:N0}'}"/>
+            <TextBlock Grid.Column="1" Classes="statLabel" Text="Impacts"/>
+            <TextBlock x:Name="ProjectileImpactsReadout" Grid.Row="1" Grid.Column="1" Classes="statValue"
+                       Text="{Binding ProjectileImpacts, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding ProjectileImpacts, StringFormat='Projectile impacts: {0:N0}'}"
+                       AutomationProperties.Name="{Binding ProjectileImpacts, StringFormat='Projectile impacts: {0:N0}'}"/>
+            <TextBlock Grid.Column="2" Classes="statLabel" Text="Plant"/>
+            <TextBlock x:Name="PlantEnergyGeneratedReadout" Grid.Row="1" Grid.Column="2" Classes="statValue"
+                       Text="{Binding PlantEnergyGenerated, Converter={StaticResource CompactCount}}"
+                       ToolTip.Tip="{Binding PlantEnergyGenerated, StringFormat='Plant energy generated: {0:N0}'}"
+                       AutomationProperties.Name="{Binding PlantEnergyGenerated, StringFormat='Plant energy generated: {0:N0}'}"/>
+          </Grid>
         </Grid>
       </Border>
       <Border Grid.Column="2" Classes="panel" Margin="4,0,0,0" Padding="14">
@@ -326,7 +482,20 @@
       </Border>
     </Grid>
 
-    <Border Grid.Row="4" Grid.ColumnSpan="3" Background="#DCD8CD" BorderBrush="#BEBBB2" BorderThickness="0,1,0,0" Padding="6,4">
+    <!-- Recovery must remain above even a minimized playfield and its instruments. -->
+    <Border x:Name="RecoveryPanel" Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" ZIndex="5" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,52,0,0" Background="#FFF3E7" BorderBrush="#B46A27" BorderThickness="1" Padding="10" Width="310">
+      <StackPanel Spacing="5">
+        <TextBlock x:Name="RecoveryTitle" Text="SAFE MODE RECOVERY" FontWeight="Bold" Foreground="#794A1D" />
+        <TextBlock x:Name="RecoveryFaultWindowText" TextWrapping="Wrap" FontSize="11" Foreground="#594A3A" />
+        <TextBlock x:Name="RecoveryArtifactText" TextWrapping="Wrap" FontSize="11" Foreground="#59615D" />
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+          <Button x:Name="RecoveryRecoverButton" Content="Restore autosave" Click="RecoveryRecover_Click" />
+          <Button x:Name="RecoveryIgnoreButton" Content="Ignore error" Click="RecoveryIgnore_Click" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="LabStatusStrip" Grid.Row="4" Grid.ColumnSpan="3" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="6,4">
       <ItemsControl x:Name="StatusInstrument" ItemsSource="{Binding StatusPanels}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
@@ -335,10 +504,10 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:StatusPanelViewModel">
-            <Border BorderBrush="#BEBBB2" BorderThickness="0,0,1,0" Padding="5,1">
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="5,1">
               <StackPanel Spacing="1" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Label}" FontSize="9" Foreground="#69716D" />
-                <TextBlock Text="{Binding Value}" FontSize="11" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource MutedBrush}" />
+                <TextBlock Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
               </StackPanel>
             </Border>
           </DataTemplate>
@@ -348,7 +517,15 @@
 
     <Border Grid.Row="5" Grid.ColumnSpan="3" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="8,4">
       <Grid ColumnDefinitions="*,Auto,Auto,110,Auto,142,Auto" ColumnSpacing="6">
-        <TextBlock Text="{Binding Status}" FontSize="11" VerticalAlignment="Center" />
+        <StackPanel Spacing="1" VerticalAlignment="Center">
+          <TextBlock x:Name="WorldStatusMessage" Text="{Binding StatusForDisplay}" FontSize="11" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" AutomationProperties.HelpText="{Binding Status}" AutomationProperties.LiveSetting="Polite"/>
+          <Grid x:Name="OpenedArchiveDetails" IsVisible="False" ColumnDefinitions="Auto,*" ColumnSpacing="4">
+            <TextBlock Text="Opened:" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBlock x:Name="OpenedWorldArchive" Grid.Column="1" FontSize="11" FontWeight="SemiBold"
+                       TextTrimming="LeadingCharacterEllipsis" ToolTip.Tip="{Binding #OpenedWorldArchive.Text}"/>
+          </Grid>
+        </StackPanel>
         <TextBlock x:Name="InterfaceTitle" Grid.Column="1" Text="INTERFACE" Classes="section" FontSize="10" VerticalAlignment="Center" />
         <TextBlock x:Name="ThemeLabel" Grid.Column="2" Text="THEME" FontSize="10" VerticalAlignment="Center" />
         <ComboBox x:Name="ThemeSelector" Grid.Column="3" SelectedIndex="0" ToolTip.Tip="Select the application theme" AutomationProperties.Name="APPLICATION THEME" SelectionChanged="ThemeSelector_Changed">
@@ -362,7 +539,11 @@
           <ComboBoxItem Content="Deutsch" />
           <ComboBoxItem Content="Italiano" />
         </ComboBox>
-        <Ellipse Grid.Column="6" Width="8" Height="8" Fill="#45A23D" VerticalAlignment="Center"/>
+        <Panel Grid.Column="6" VerticalAlignment="Center">
+          <Ellipse x:Name="WorldStatusLight" Width="8" Height="8" Fill="#45A23D" VerticalAlignment="Center"/>
+          <ToggleButton x:Name="LabDetailsToggle" IsVisible="False" Content="Lab details" Click="LabDetails_Click"
+                        AutomationProperties.Name="Lab details" AutomationProperties.HelpText="Show or hide charts, exact world seed, performance, and advanced controls."/>
+        </Panel>
       </Grid>
     </Border>
     </Grid>

@@ -1,0 +1,129 @@
+{
+  "base": "66cc9938261d8d1ddf985b436ac9e0abd9df3bbc",
+  "candidate": "0a15f0e3d839487481da05027e0e3696a53231e2",
+  "binaries_sha256": {
+    "baseline": "83ece00dcedcf9291c24b2ba40abce84e54e88deecbde601f9edf3a959e0c9a5",
+    "candidate": "3ace306af534c97ce5fc0b01cfefe6302990550f69d1b0938b81c9ea8227aa44"
+  },
+  "host": "Linux x86_64, Mesa Lavapipe 25.0.7, llvmpipe LLVM 19.1.7, software Vulkan (not hardware qualification)",
+  "build": "cargo build --release --locked -p darwinbots-cli -j3",
+  "RAYON_NUM_THREADS": 3,
+  "LP_NUM_THREADS": 2,
+  "order": "Four combinations rotated across four repetitions, then reversed across four repetitions. Game setup, checksum verification and the three warm-up ticks are outside timed window.",
+  "cases": [
+    {
+      "seed": 1,
+      "bot": "Alga_Minimalis",
+      "bot_sha256": "79993974a6cd6a66cd3bcf940502a53e0886e17b40222773e0bf8baf8a155401",
+      "population": 256,
+      "warmup": 3,
+      "timed_ticks": 36,
+      "candidate_final_snapshot_hash": "9d5275fa3239c5f6",
+      "samples_ticks_per_second": {
+        "baseline_cpu": [
+          293.947,
+          322.735,
+          314.177,
+          328.127,
+          133.665,
+          290.333,
+          326.698,
+          323.968
+        ],
+        "baseline_gpu": [
+          239.614,
+          232.734,
+          232.306,
+          239.224,
+          225.154,
+          237.987,
+          243.043,
+          244.836
+        ],
+        "candidate_cpu": [
+          268.925,
+          293.966,
+          279.457,
+          330.769,
+          301.857,
+          316.313,
+          310.821,
+          329.637
+        ],
+        "candidate_gpu": [
+          289.066,
+          291.888,
+          278.3,
+          283.163,
+          283.352,
+          289.436,
+          301.822,
+          184.114
+        ]
+      },
+      "median_ticks_per_second": {
+        "baseline_cpu": 318.456,
+        "baseline_gpu": 238.606,
+        "candidate_cpu": 306.339,
+        "candidate_gpu": 286.209
+      }
+    },
+    {
+      "seed": 1,
+      "bot": "Animal_Minimalis",
+      "bot_sha256": "a4e987876d99bb47926506807294b0628bf7ad1d4d1f138208842755019fc3a5",
+      "population": 1024,
+      "warmup": 3,
+      "timed_ticks": 16,
+      "candidate_final_snapshot_hash": "5b2c405021617619",
+      "samples_ticks_per_second": {
+        "baseline_cpu": [
+          48.037,
+          49.559,
+          46.313,
+          49.324,
+          48.442,
+          28.143,
+          43.328,
+          44.35
+        ],
+        "baseline_gpu": [
+          43.559,
+          42.264,
+          46.223,
+          42.061,
+          41.459,
+          43.91,
+          34.704,
+          44.087
+        ],
+        "candidate_cpu": [
+          48.411,
+          47.461,
+          33.266,
+          47.103,
+          47.48,
+          43.787,
+          44.514,
+          43.039
+        ],
+        "candidate_gpu": [
+          34.188,
+          48.312,
+          48.518,
+          23.837,
+          26.653,
+          47.079,
+          42.527,
+          46.552
+        ]
+      },
+      "median_ticks_per_second": {
+        "baseline_cpu": 47.175,
+        "baseline_gpu": 42.912,
+        "candidate_cpu": 45.809,
+        "candidate_gpu": 44.54
+      }
+    }
+  ]
+}

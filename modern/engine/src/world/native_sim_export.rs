@@ -10,11 +10,20 @@ fn invalid(message: impl Into<String>) -> EngineError {
 }
 
 fn number(t: &mut NativeSimulationTail, name: &str, value: f64) -> Result<(), EngineError> {
+    edit_number(name, value, || t.value_mut(name))
+}
+
+fn edit_number<'a>(
+    name: &str,
+    value: f64,
+    target: impl FnOnce() -> Result<&'a mut NativeValue, EngineError>,
+) -> Result<(), EngineError> {
     if !value.is_finite() {
         return Err(invalid(format!("{name} is not finite")));
     }
     let rounded = value.round_ties_even();
-    let atom = match t.value(name)? {
+    let target = target()?;
+    *target = match target {
         NativeValue::Single(_) if (value as f32).is_finite() => {
             NativeValue::Single((value as f32).to_bits())
         }
@@ -30,7 +39,7 @@ fn number(t: &mut NativeSimulationTail, name: &str, value: f64) -> Result<(), En
         }
         _ => return Err(invalid(format!("{name} exceeds its native numeric range"))),
     };
-    t.set_value(name, atom)
+    Ok(())
 }
 
 fn flag(t: &mut NativeSimulationTail, name: &str, value: bool) -> Result<(), EngineError> {
@@ -779,6 +788,10 @@ impl Engine {
         slots: &HashMap<OrganismId, i16>,
     ) -> Result<(), EngineError> {
         let s = &self.projectiles;
+        if s.owners.is_empty() {
+            return Ok(());
+        }
+        let mut fields = t.shot_edits();
         for i in 0..s.owners.len() {
             let p = format!("shot[{i}].");
             let parent = self
@@ -806,20 +819,25 @@ impl Engine {
                 ("memory_value", f64::from(s.toxin_memory_values[i])),
                 ("gene_number", f64::from(s.gene_numbers[i])),
             ] {
-                number(t, &(p.clone() + name), value)?;
+                let name = p.clone() + name;
+                edit_number(&name, value, || fields.value_mut(&name))?;
             }
             for (name, value) in [
                 ("exists", s.alive[i]),
                 ("stored", s.stored[i]),
                 ("vegetable", s.source_vegetables[i]),
             ] {
-                flag(t, &(p.clone() + name), value)?;
+                let name = p.clone() + name;
+                edit_number(&name, if value { -1.0 } else { 0.0 }, || {
+                    fields.value_mut(&name)
+                })?;
             }
-            text(
-                t,
-                &(p.clone() + "species"),
-                s.source_species_names[i].as_deref().unwrap_or(""),
-            )?;
+            let species = ansi(s.source_species_names[i].as_deref().unwrap_or(""))?;
+            let species_length = p.clone() + "species.length";
+            edit_number(&species_length, species.len() as f64, || {
+                fields.value_mut(&species_length)
+            })?;
+            fields.set_value(&(p.clone() + "species"), NativeValue::Bytes(species))?;
             let mut dna = s.payloads[i]
                 .as_ref()
                 .map(native_dna)
@@ -831,8 +849,11 @@ impl Engine {
                 // Native virus DNA contains the copied gene without a master-end block.
                 dna.truncate(s.dna_lengths[i] as usize * 4);
             }
-            number(t, &(p.clone() + "dna_length"), (dna.len() / 4) as f64)?;
-            t.set_value(&(p + "dna"), NativeValue::Bytes(dna))?;
+            let dna_length = p.clone() + "dna_length";
+            edit_number(&dna_length, (dna.len() / 4) as f64, || {
+                fields.value_mut(&dna_length)
+            })?;
+            fields.set_value(&(p + "dna"), NativeValue::Bytes(dna))?;
         }
         Ok(())
     }

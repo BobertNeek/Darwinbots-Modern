@@ -89,6 +89,9 @@ enum Command {
         backend: BackendArgument,
         #[arg(long, default_value_t = 1)]
         seed: u64,
+        /// Validate invariants and fingerprint the final snapshot outside the timed interval.
+        #[arg(long)]
+        verify: bool,
     },
     Stress {
         #[arg(long)]
@@ -252,6 +255,7 @@ where
             warmup_ticks,
             backend,
             seed,
+            verify,
         } => {
             let mut engine = create_engine(population, backend, seed)?;
             let bot = read_bot(&engine, &bot)?;
@@ -260,6 +264,12 @@ where
             let started = Instant::now();
             advance(&mut engine, ticks, NativeRedrawCadence::Off)?;
             let elapsed = started.elapsed().as_secs_f64().max(f64::EPSILON);
+            let final_snapshot_hash = if verify {
+                engine.validate_invariants()?;
+                Some(snapshot_hash(&engine)?)
+            } else {
+                None
+            };
             serde_json::to_writer(
                 &mut output,
                 &json!({
@@ -267,9 +277,15 @@ where
                     "ticks": ticks,
                     "warmup_ticks": warmup_ticks,
                     "backend": format!("{:?}", engine.backend()),
+                    "gpu_adapter": engine.gpu_adapter_receipt().map(|adapter| json!({
+                        "name": adapter.name, "backend": adapter.backend, "device_type": adapter.device_type,
+                    })),
+                    "final_snapshot_hash": final_snapshot_hash,
                     "layout": "uniform-grid",
                     "elapsed_seconds": elapsed,
                     "ticks_per_second": ticks as f64 / elapsed,
+                    "snapshot_vision": snapshot_vision_receipt(&engine),
+                    "hierarchy_vision": hierarchy_vision_receipt(&engine),
                     "phase_ms": engine.last_phase_timings(),
                 }),
             )?;
@@ -300,11 +316,6 @@ where
                 }
             }
             let elapsed = started.elapsed().as_secs_f64();
-            let mut canonical_snapshot = engine.snapshot().clone();
-            canonical_snapshot.phase_timings = Default::default();
-            let snapshot = serde_json::to_vec(&canonical_snapshot)?;
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            snapshot.hash(&mut hasher);
             serde_json::to_writer(
                 &mut output,
                 &json!({
@@ -313,13 +324,33 @@ where
                     "population": engine.population(),
                     "invariant_checks": checks,
                     "elapsed_seconds": elapsed,
-                    "final_state_hash": format!("{:016x}", hasher.finish()),
+                    "final_state_hash": snapshot_hash(&engine)?,
                 }),
             )?;
         }
     }
     writeln!(output)?;
     Ok(())
+}
+
+fn hierarchy_vision_receipt(engine: &Engine) -> Option<serde_json::Value> {
+    engine
+        .hierarchy_vision_counts()
+        .map(|(hierarchy, sector)| json!({"hierarchy_ticks":hierarchy,"sector_ticks":sector}))
+}
+
+fn snapshot_vision_receipt(engine: &Engine) -> Option<serde_json::Value> {
+    engine
+        .snapshot_vision_counts()
+        .map(|(dispatches, exact_ticks)| json!({"dispatches":dispatches,"exact_ticks":exact_ticks}))
+}
+
+fn snapshot_hash(engine: &Engine) -> Result<String, serde_json::Error> {
+    let mut snapshot = engine.snapshot().clone();
+    snapshot.phase_timings = Default::default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_vec(&snapshot)?.hash(&mut hasher);
+    Ok(format!("{:016x}", hasher.finish()))
 }
 
 fn create_engine(

@@ -11,7 +11,7 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class ControlSurfaceBindingTests
 {
     private static readonly Regex EventBinding = new(
-        "\\b(?:Click|KeyDown|SelectionChanged|IsCheckedChanged|Opened|Closed|PointerPressed|PointerMoved|PointerReleased|DoubleTapped)=\"(?<handler>[A-Za-z_][A-Za-z0-9_]*)\"",
+        "\\b(?:Click|KeyDown|ValueChanged|SelectionChanged|IsCheckedChanged|Opened|Closed|PointerPressed|PointerMoved|PointerReleased|DoubleTapped)=\"(?<handler>[A-Za-z_][A-Za-z0-9_]*)\"",
         RegexOptions.CultureInvariant);
 
     [Fact]
@@ -19,12 +19,15 @@ public sealed class ControlSurfaceBindingTests
     {
         var surfaces = new[]
         {
-            // The retained ignore-errors toggle replaces the redundant toolbar button handler.
-            new Surface("MainWindow.axaml", typeof(MainWindow), 62),
-            new Surface("SetupWindow.axaml", typeof(SetupWindow), 23),
+            // Includes finding the Workshop founder and comparing its offspring DNA.
+            new Surface("MainWindow.axaml", typeof(MainWindow), 70),
+            // Compact setup adds one shared culture/settings tab handler; the original 23 still apply.
+            new Surface("SetupWindow.axaml", typeof(SetupWindow), 25),
             new Surface("AdvancedSettingsWindow.axaml", typeof(AdvancedSettingsWindow), 4),
             new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 3),
             new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 3),
+            // Includes selecting the starting recipe and saving/loading a draft.
+            new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 7),
         };
 
         foreach (var surface in surfaces)
@@ -45,11 +48,25 @@ public sealed class ControlSurfaceBindingTests
                 Assert.True(method is not null, $"{surface.File} binds missing handler {handler}");
             }
 
-            foreach (Match control in Regex.Matches(xaml, "<(?:Button|RadioButton)\\b(?<attributes>[^>]*)>"))
+            // Compact Setup tabs are a mutually-exclusive checked-state pair. All older command
+            // buttons still need a Click route; accepting an arbitrary event for all would hide dead controls.
+            var tabs = new HashSet<string>(StringComparer.Ordinal) { "CompactCulture", "CompactWorld" };
+            foreach (Match control in Regex.Matches(xaml, "<(?<kind>Button|RadioButton)\\b(?<attributes>[^>]*)>"))
             {
                 var attributes = control.Groups["attributes"].Value;
-                Assert.Contains("Click=\"", attributes, StringComparison.Ordinal);
+                var name = Regex.Match(attributes, "x:Name=\"(?<name>[^\"]+)\"").Groups["name"].Value;
+                if (surface.CodeBehind == typeof(SetupWindow) && (name is "CompactCulture" or "CompactWorld"))
+                {
+                    Assert.True(tabs.Remove(name), $"Duplicate compact setup tab {name}");
+                    Assert.Equal("RadioButton", control.Groups["kind"].Value);
+                    Assert.Contains("GroupName=\"CompactSetup\"", attributes, StringComparison.Ordinal);
+                    Assert.Contains("IsCheckedChanged=\"CompactSection_IsCheckedChanged\"", attributes, StringComparison.Ordinal);
+                }
+                else
+                    Assert.Contains("Click=\"", attributes, StringComparison.Ordinal);
             }
+            if (surface.CodeBehind == typeof(SetupWindow))
+                Assert.Empty(tabs);
             foreach (Match item in Regex.Matches(xaml, "<MenuItem\\b(?<attributes>[^>]*)/>"))
                 Assert.Contains("Click=\"", item.Groups["attributes"].Value, StringComparison.Ordinal);
         }

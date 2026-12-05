@@ -30,6 +30,7 @@ impl Engine {
         // The original graphical CheckBox starts unchecked (sun on).
         engine.remember_native_sun_indicator(true);
         engine.snapshot.native_sun_on = Some(true);
+        engine.snapshot.native_light_field = engine.native_light_field();
         Ok(engine)
     }
 

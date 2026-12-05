@@ -80,6 +80,10 @@ impl VegetationRuntime {
         self.native_sun_override = (daytime != feed_this_cycle).then_some(feed_this_cycle);
     }
 
+    pub(crate) fn native_band_position_and_range(&self) -> (f64, f64) {
+        (self.sun_position, self.sun_range)
+    }
+
     pub(crate) fn native_light_availability(&self) -> f64 {
         self.native_light_availability
     }

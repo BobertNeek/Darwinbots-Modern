@@ -182,6 +182,8 @@ pub(crate) fn execute(options: Options) -> Result<Value, Box<dyn Error>> {
         "total_energy": stats.total_energy,
         "compatibility_warnings": warnings,
         "backend": format!("{:?}", engine.backend()),
+        "snapshot_vision": crate::snapshot_vision_receipt(&engine),
+        "hierarchy_vision": crate::hierarchy_vision_receipt(&engine),
         "gpu_adapter": engine.gpu_adapter_receipt().map(|adapter| json!({
             "name": &adapter.name,
             "backend": &adapter.backend,
@@ -399,6 +401,7 @@ mod tests {
         assert_eq!(report["loaded"], true);
         assert_eq!(report["backend"], "Cpu");
         assert_eq!(report.get("gpu_adapter"), Some(&Value::Null));
+        assert_eq!(report.get("snapshot_vision"), Some(&Value::Null));
         assert_eq!(report["tick"], 0);
         assert_eq!(report["ticks"], 0);
         for field in [

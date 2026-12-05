@@ -1,0 +1,45 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Darwinbots.Desktop.Controls" x:Class="Darwinbots.Desktop.Controls.LabCommandFinder"
+        Title="Lab command index" Width="590" Height="475" MinWidth="370" MinHeight="310"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="{DynamicResource PanelBrush}">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Background="#173C35" Padding="20,14">
+      <StackPanel Spacing="3">
+        <TextBlock Text="DARWINBOTS   /   LABORATORY" Foreground="#ADDBAC" LetterSpacing="1.9" FontWeight="Bold" FontSize="10"/>
+        <TextBlock Text="Command index" Foreground="#F6F8EE" FontWeight="SemiBold" FontSize="24"/>
+      </StackPanel>
+    </Border>
+    <StackPanel Grid.Row="1" Margin="18,12,18,5" Spacing="7">
+      <TextBox x:Name="Query" PlaceholderText="Search by command, menu or shortcut…" AutomationProperties.Name="Search commands"
+               TextChanged="Query_Changed"/>
+      <TextBlock x:Name="ResultsLabel" Foreground="{DynamicResource MutedBrush}" FontSize="11" FontWeight="SemiBold" LetterSpacing="1.1"
+                 AutomationProperties.LiveSetting="Polite"/>
+    </StackPanel>
+    <Grid Grid.Row="2" Margin="12,0,12,4">
+      <ListBox x:Name="Results" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Matching commands"
+               SelectionChanged="Results_SelectionChanged">
+        <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="local:LabCommandEntry">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="3,2" DoubleTapped="Result_DoubleTapped">
+              <StackPanel Spacing="0">
+                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" FontSize="11" Opacity="0.82" ToolTip.Tip="{Binding Detail}"/>
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding Shortcut}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="EmptyHint" Text="Try a menu name like Robot or a shortcut like F3." Foreground="{DynamicResource MutedBrush}"
+                 TextWrapping="Wrap" Margin="12,12" IsVisible="False" IsHitTestVisible="False"/>
+    </Grid>
+    <Border Grid.Row="3" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,7">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock Text="↑ ↓  Browse    ·    Enter  Run" FontSize="11" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        <Button Grid.Column="1" Content="Cancel" IsCancel="True" Click="Cancel_Click"/>
+        <Button x:Name="OpenCommand" Grid.Column="2" Content="Run command" Click="Open_Click" AutomationProperties.Name="Run selected command"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

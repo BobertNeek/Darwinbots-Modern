@@ -62,6 +62,9 @@ mod native_io;
 #[path = "world/native_reproduction.rs"]
 mod native_reproduction;
 
+#[path = "world/dna_ancestry.rs"]
+mod dna_ancestry;
+
 #[path = "world/ordinary_restart.rs"]
 mod ordinary_restart;
 pub(crate) use ordinary_restart::NativeRestartBinding;
@@ -581,6 +584,16 @@ pub struct LineageEntry {
     pub depth: u32,
 }
 
+/// Display-only projection of the native direct-light band, in world X units.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NativeLightField {
+    pub primary: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<[f64; 2]>,
+    /// The existing native fraction of usable area occupied by robots.
+    pub occupied_fraction: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     #[serde(default = "default_snapshot_schema_version")]
@@ -592,6 +605,9 @@ pub struct Snapshot {
     /// Last effective state of the original Sun button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_sun_on: Option<bool>,
+    /// Geometry of the native light field; effective activation is native_sun_on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_light_field: Option<NativeLightField>,
     #[serde(default)]
     pub native_f1_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -659,6 +675,7 @@ impl Default for Snapshot {
             tick: 0,
             native_cycle: None,
             native_sun_on: None,
+            native_light_field: None,
             native_f1_enabled: false,
             gene_activation_meter: None,
             native_scene_palette: None,
@@ -698,6 +715,7 @@ impl PartialEq for Snapshot {
         self.tick == other.tick
             && self.native_cycle == other.native_cycle
             && self.native_sun_on == other.native_sun_on
+            && self.native_light_field == other.native_light_field
             && self.native_f1_enabled == other.native_f1_enabled
             && self.gene_activation_meter == other.gene_activation_meter
             && self.native_scene_palette == other.native_scene_palette
@@ -2065,6 +2083,7 @@ impl From<Db3sV2Snapshot> for Snapshot {
             tick: value.tick,
             native_cycle: None,
             native_sun_on: None,
+            native_light_field: None,
             native_f1_enabled: false,
             gene_activation_meter: None,
             native_scene_palette: None,
@@ -2982,6 +3001,7 @@ impl Engine {
                 tick: 0,
                 native_cycle: None,
                 native_sun_on: None,
+                native_light_field: None,
                 native_f1_enabled: false,
                 gene_activation_meter: None,
                 native_scene_palette: None,
@@ -6603,8 +6623,6 @@ impl Engine {
         self.phase_timings.lifecycle = 0.0;
         self.phase_timings.sensing = 0.0;
         let lifecycle = self.native_late_robot_pipeline(&mut trace)?;
-        // Dispatch the GPU grid/render pass once, after all CPU eye/reference
-        // readbacks have observed the native per-robot resource order.
 
         trace.phase(CyclePhase::CommitBirthsDeaths);
         self.commit_lifecycle_queues(lifecycle, &mut trace)?;
@@ -6790,6 +6808,25 @@ impl Engine {
     pub fn set_shapes_visible(&mut self, visible: bool) {
         self.config.shapes_visible = visible;
         self.publish_snapshot();
+    }
+
+    /// Actual completed dispatches and scene-level exact fallbacks since device
+    /// creation. Not persisted; a software Vulkan dispatch is not a hardware win.
+    /// Device hierarchy and sector snapshot fallback counts, only if explicitly requested.
+    pub fn hierarchy_vision_counts(&self) -> Option<(u64, u64)> {
+        match &self.physics {
+            RuntimePhysics::Gpu(gpu) => gpu.snapshot_optics.as_ref()?.hierarchy_counts(),
+            RuntimePhysics::Cpu(_) => None,
+        }
+    }
+    pub fn snapshot_vision_counts(&self) -> Option<(u64, u64)> {
+        match &self.physics {
+            RuntimePhysics::Gpu(gpu) => gpu
+                .snapshot_optics
+                .as_ref()
+                .map(|s| (s.dispatches, s.exact_ticks)),
+            RuntimePhysics::Cpu(_) => None,
+        }
     }
 
     pub fn gpu_adapter_receipt(&self) -> Option<&GpuAdapterReceipt> {
@@ -8857,7 +8894,14 @@ impl Engine {
     fn sensing_gpu_publication_phase(&mut self) -> Result<(), EngineError> {
         self.pending_gpu_render_instances = None;
         self.pending_gpu_collision_pairs = None;
-        let gpu_result = if let RuntimePhysics::Gpu(backend) = &self.physics {
+        // Native collisions use ordered VB buckets and discard nearest-slot pairs;
+        // snapshot publication gets every visual field from the live robot. Do not
+        // build a second grid, dispatch five kernels and synchronously read it back
+        // just to republish those same slots. Mid-cycle position integration is still
+        // device-authoritative. The modern collision path consumes its pairs.
+        let gpu_result = if self.native_random.is_none()
+            && let RuntimePhysics::Gpu(backend) = &self.physics
+        {
             let positions: Vec<_> = self
                 .slots
                 .iter()
@@ -8944,7 +8988,15 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(test)]
     fn sensing_phase(&mut self) -> Result<(), EngineError> {
+        self.sensing_phase_with_frame(None)
+    }
+
+    fn sensing_phase_with_frame(
+        &mut self,
+        frame: Option<&native_vision::NativeEyeFrame>,
+    ) -> Result<(), EngineError> {
         if self.native_phase.is_none() {
             self.sensing_gpu_publication_phase()?;
         }
@@ -8982,109 +9034,124 @@ impl Engine {
                     self.config.vegetation.gradient,
                     self.config.vegetation.daytime,
                 );
-                let vision = VisionSnapshot::from_heading(
-                    &observer.program.memory,
-                    observer.heading(),
-                    sight_strength,
-                );
+                let vision = std::cell::LazyCell::new(|| {
+                    VisionSnapshot::from_heading(
+                        &observer.program.memory,
+                        observer.heading(),
+                        sight_strength,
+                    )
+                });
                 let observer_radius = observer.materials.radius;
-                let mut nearest_by_eye = [None; 9];
-                let target_range = if native {
-                    vision.native_target_range(sight_strength)
+                let nearest_by_eye = if let Some(hits) =
+                    frame.and_then(|f| f.hits(&self.slots, observer_slot))
+                {
+                    hits
                 } else {
-                    vision.max_range()
-                };
-                let sensing_radius = target_range + observer_radius + max_organism_radius;
-                // Native borders relocate robots; vision uses their actual positions.
-                let target_slots =
-                    self.vision_target_slots(observer_slot, observer_position, sensing_radius);
-                for target_slot in target_slots {
-                    if target_slot == observer_slot || self.slots[target_slot].organism.is_none() {
-                        continue;
-                    }
-                    let target = self.slots[target_slot].organism.as_ref().unwrap();
-                    let target_position = target.kinematics.position;
-                    let target_delta = [
-                        target_position[0] - observer_position[0],
-                        target_position[1] - observer_position[1],
-                    ];
-                    let target_radius = target.materials.radius;
-                    if self.obstacles.iter().any(|obstacle| {
-                        obstacle.vision_policy != ShapeVisionPolicy::SeeThrough
-                            && crate::physics::segment_aabb_fraction(
-                                observer_position,
-                                target_position,
-                                obstacle.minimum,
-                                obstacle.maximum,
-                            )
-                            .is_some()
-                    }) {
-                        continue;
-                    }
-                    let edge_distance = if native {
-                        // CompareRobots3 subtracts both radii before storing the Single edge distance.
-                        let center = crate::physics::native_full_magnitude(target_delta);
-                        (f64::from(center) - f64::from(observer_radius) - f64::from(target_radius))
-                            as f32
+                    let mut nearest_by_eye = [None; 9];
+                    let target_range = if native {
+                        vision.native_target_range(sight_strength)
                     } else {
-                        let [x, y] = target_delta;
-                        (x * x + y * y).sqrt() - observer_radius - target_radius
-                    }
-                    .max(0.0);
-                    if edge_distance > target_range {
-                        continue;
-                    }
-                    let matching = vision.matching_eyes(
-                        observer_position,
-                        [
-                            observer_position[0] + target_delta[0],
-                            observer_position[1] + target_delta[1],
-                        ],
-                        observer_radius,
-                        target_radius,
-                    );
-                    for (eye_index, matches) in matching.into_iter().enumerate() {
-                        if !matches {
+                        vision.max_range()
+                    };
+                    let sensing_radius = target_range + observer_radius + max_organism_radius;
+                    // Native borders relocate robots; vision uses their actual positions.
+                    let target_slots =
+                        self.vision_target_slots(observer_slot, observer_position, sensing_radius);
+                    for target_slot in target_slots {
+                        if target_slot == observer_slot
+                            || self.slots[target_slot].organism.is_none()
+                        {
                             continue;
                         }
-                        let raw = crate::vision::raw_eye_value(
-                            vision.eyes[eye_index].range,
-                            edge_distance,
-                        );
-                        let strength = raw.round_ties_even() as i32;
-                        let previous = nearest_by_eye[eye_index].map_or(0, |(_, value)| value);
-                        // VB compares Single eyevalue with Integer memory before
-                        // assigning (and rounding) it. A later weaker target can
-                        // replace a rounded-down reference with the same integer.
-                        let closer = if native {
-                            raw > previous as f32
+                        let target = self.slots[target_slot].organism.as_ref().unwrap();
+                        let target_position = target.kinematics.position;
+                        let target_delta = [
+                            target_position[0] - observer_position[0],
+                            target_position[1] - observer_position[1],
+                        ];
+                        let target_radius = target.materials.radius;
+                        if self.obstacles.iter().any(|obstacle| {
+                            obstacle.vision_policy != ShapeVisionPolicy::SeeThrough
+                                && crate::physics::segment_aabb_fraction(
+                                    observer_position,
+                                    target_position,
+                                    obstacle.minimum,
+                                    obstacle.maximum,
+                                )
+                                .is_some()
+                        }) {
+                            continue;
+                        }
+                        let edge_distance = if native {
+                            // CompareRobots3 subtracts both radii before storing the Single edge distance.
+                            let center = crate::physics::native_full_magnitude(target_delta);
+                            (f64::from(center)
+                                - f64::from(observer_radius)
+                                - f64::from(target_radius)) as f32
                         } else {
-                            strength > previous
-                        };
-                        if closer {
-                            nearest_by_eye[eye_index] = Some((target_slot, strength));
+                            let [x, y] = target_delta;
+                            (x * x + y * y).sqrt() - observer_radius - target_radius
+                        }
+                        .max(0.0);
+                        if edge_distance > target_range {
+                            continue;
+                        }
+                        let matching = vision.matching_eyes(
+                            observer_position,
+                            [
+                                observer_position[0] + target_delta[0],
+                                observer_position[1] + target_delta[1],
+                            ],
+                            observer_radius,
+                            target_radius,
+                        );
+                        for (eye_index, matches) in matching.into_iter().enumerate() {
+                            if !matches {
+                                continue;
+                            }
+                            let raw = crate::vision::raw_eye_value(
+                                vision.eyes[eye_index].range,
+                                edge_distance,
+                            );
+                            let strength = raw.round_ties_even() as i32;
+                            let previous = nearest_by_eye[eye_index].map_or(0, |(_, value)| value);
+                            // VB compares Single eyevalue with Integer memory before
+                            // assigning (and rounding) it. A later weaker target can
+                            // replace a rounded-down reference with the same integer.
+                            let closer = if native {
+                                raw > previous as f32
+                            } else {
+                                strength > previous
+                            };
+                            if closer {
+                                nearest_by_eye[eye_index] = Some((target_slot, strength));
+                            }
                         }
                     }
-                }
+                    nearest_by_eye
+                };
                 let mut eye_values = [0; 9];
                 for (sector, target) in nearest_by_eye.iter().enumerate() {
                     if let Some((_, strength)) = target {
                         eye_values[sector] = *strength;
                     }
                 }
-                let (eye_values, shape_reference) = if self.config.shapes_visible {
-                    native_shape_vision::compare_shapes(
-                        &self.obstacles,
-                        observer,
-                        &vision,
-                        eye_values,
-                    )
-                } else {
-                    (eye_values, None)
-                };
+                let (eye_values, shape_reference) =
+                    if self.config.shapes_visible && !self.obstacles.is_empty() {
+                        native_shape_vision::compare_shapes(
+                            &self.obstacles,
+                            observer,
+                            &vision,
+                            eye_values,
+                        )
+                    } else {
+                        (eye_values, None)
+                    };
                 let focused_slot = shape_reference
                     .is_none()
-                    .then_some(nearest_by_eye[vision.focus_eye as usize])
+                    .then_some(
+                        nearest_by_eye[VisionSnapshot::focus_index(&observer.program.memory)],
+                    )
                     .flatten()
                     .map(|(slot, _)| slot);
                 let focused_id = focused_slot
@@ -14564,6 +14631,26 @@ impl Engine {
         });
     }
 
+    fn native_light_field(&self) -> Option<NativeLightField> {
+        self.native_cycle?;
+        let width = f64::from(self.config.world_width);
+        let (position, range) = self.vegetation_runtime.native_band_position_and_range();
+        if !width.is_finite() || width <= 0.0 || !position.is_finite() || !range.is_finite() {
+            return None;
+        }
+
+        let [raw_primary, raw_overflow] =
+            native_sun_band_bounds(self.config.world_width, position, range);
+        let clip = |span: [f64; 2]| span.map(|x| x.clamp(0.0, width));
+        let primary = clip(raw_primary);
+        let overflow = clip(raw_overflow);
+        Some(NativeLightField {
+            primary,
+            overflow: (overflow != primary && overflow[0] < overflow[1]).then_some(overflow),
+            occupied_fraction: self.native_light_availability(),
+        })
+    }
+
     fn publish_snapshot(&mut self) {
         self.project_native_energy_stats();
         if self.native_random.is_some() {
@@ -14646,6 +14733,7 @@ impl Engine {
             tick: self.tick,
             native_cycle: self.native_cycle,
             native_sun_on: self.native_sun_on(),
+            native_light_field: self.native_light_field(),
             native_f1_enabled: self.native_f1_enabled(),
             gene_activation_meter: self.snapshot.gene_activation_meter.take(),
             native_scene_palette: self.native_scene_palette,
@@ -15745,7 +15833,7 @@ fn zerobot_seed_score(robot: &RobotState) -> i64 {
         .round_ties_even() as i64
 }
 
-fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range: f64) -> bool {
+fn native_sun_band_bounds(world_width: f32, sun_position: f64, sun_range: f64) -> [[f64; 2]; 2] {
     let width = f64::from(world_width);
     let half = (0.25 + sun_range.powi(3) * 0.75) / 2.0;
     // The source stores all four endpoints as Long and compares raw pos.x.
@@ -15761,6 +15849,12 @@ fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range:
         stop2 = stop - width;
         start2 = 0.0;
     }
+    [[start, stop], [start2, stop2]]
+}
+
+fn native_is_in_sun_band(x: f32, world_width: f32, sun_position: f64, sun_range: f64) -> bool {
+    let [[start, stop], [start2, stop2]] =
+        native_sun_band_bounds(world_width, sun_position, sun_range);
     let x = f64::from(x);
     (x >= start2 && x <= stop2) || (x >= start && x <= stop)
 }
@@ -17399,7 +17493,7 @@ mod tests {
         assert_eq!(zero.delta, 0.0);
     }
 
-    fn fail_next_gpu_sensing_after_submit(engine: &Engine) {
+    fn fail_next_gpu_submission(engine: &Engine) {
         let RuntimePhysics::Gpu(backend) = &engine.physics else {
             panic!("the physical GPU is required for this test");
         };
@@ -17414,7 +17508,46 @@ mod tests {
         assert!(!receipt.name.trim().is_empty());
         assert!(!receipt.backend.trim().is_empty());
         println!("physical submission-failure adapter: {receipt:?}");
-        backend.fail_next_sensing_after_submit_for_tests();
+        backend.fail_next_submission_for_tests();
+    }
+
+    #[test]
+    fn native_failure_after_integration_submit_restores_or_falls_back() {
+        if GpuPhysicsBackend::new().is_err() {
+            return;
+        }
+        for fallback in [false, true] {
+            let mut engine = Engine::new_native(EngineConfig {
+                backend: BackendPreference::Gpu,
+                allow_cpu_fallback: fallback,
+                ..EngineConfig::testing()
+            })
+            .unwrap();
+            engine
+                .spawn(LegacyDna::parse("start stop").unwrap())
+                .unwrap();
+            let before = crate::SaveFile::encode(&engine).unwrap();
+            let RuntimePhysics::Gpu(backend) = &engine.physics else {
+                panic!("GPU required")
+            };
+            backend.fail_next_submission_for_tests();
+            if fallback {
+                engine.tick().unwrap();
+                assert_eq!(engine.backend(), BackendKind::Cpu);
+            } else {
+                assert!(
+                    engine
+                        .tick()
+                        .unwrap_err()
+                        .to_string()
+                        .contains("after GPU submission")
+                );
+                assert_eq!(crate::SaveFile::encode(&engine).unwrap(), before);
+                engine.tick().unwrap();
+                assert_eq!(engine.backend(), BackendKind::Gpu);
+            }
+            assert_eq!(engine.snapshot().tick, 1);
+        }
     }
 
     #[test]
@@ -17457,7 +17590,7 @@ mod tests {
             )
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
         let error = engine.tick().unwrap_err();
         assert!(error.to_string().contains("after GPU submission"));
         assert_eq!(crate::SaveFile::encode(&engine).unwrap(), before);
@@ -17594,7 +17727,7 @@ mod tests {
         engine
             .spawn(LegacyDna::parse("start\nstop").unwrap())
             .unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         engine.tick().unwrap();
 
@@ -17622,7 +17755,7 @@ mod tests {
         engine
             .spawn(LegacyDna::parse("start\nstop").unwrap())
             .unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         assert!(matches!(engine.tick(), Err(EngineError::Gpu(_))));
         assert_eq!(engine.backend(), BackendKind::Gpu);
@@ -17645,7 +17778,7 @@ mod tests {
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
         let publications_before = engine.snapshot_publication_count();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick().unwrap_err();
 
@@ -17678,7 +17811,7 @@ mod tests {
             )
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick_with_trace().unwrap_err();
 
@@ -17707,7 +17840,7 @@ mod tests {
             .unwrap();
         let before = crate::SaveFile::encode(&engine).unwrap();
         let publications_before = engine.snapshot_publication_count();
-        fail_next_gpu_sensing_after_submit(&engine);
+        fail_next_gpu_submission(&engine);
 
         let error = engine.tick_many(3).unwrap_err();
 

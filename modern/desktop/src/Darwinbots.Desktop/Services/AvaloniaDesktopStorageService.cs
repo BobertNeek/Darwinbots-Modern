@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -185,9 +187,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [SimulationFileType()],
         });
         if (file is null) return false;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await stream.WriteAsync(save);
+        await WriteSelectedSimulationAsync(file, save, SimulationSaveFormat.Modern);
         return true;
     }
 
@@ -201,9 +201,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             FileTypeChoices = [LegacySimulationFileType()],
         });
         if (file is null) return false;
-        await using var stream = await file.OpenWriteAsync();
-        stream.SetLength(0);
-        await stream.WriteAsync(save);
+        await WriteSelectedSimulationAsync(file, save, SimulationSaveFormat.Legacy);
         return true;
     }
 
@@ -244,11 +242,158 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             ".db3s" => SimulationSaveFormat.Modern,
             _ => throw new InvalidDataException("Use .sim or .db3s for the simulation file."),
         };
+        // This is the destination the player just confirmed. Do not infer
+        // permission to overwrite a later file after native serialization.
+        var selected = await ObserveSelectedSimulationAsync(file, format);
         var save = await createSave(format);
+        await WriteSelectedSimulationAsync(file, save, format, selected);
+        return format;
+    }
+
+    private sealed record LocalSaveSelection(string Path, LocalSaveVersion? Original);
+    private sealed record LocalSaveVersion(byte[] Digest, UnixFileMode? Mode);
+
+    private static async Task<LocalSaveSelection?> ObserveSelectedSimulationAsync(IStorageFile file, SimulationSaveFormat format)
+    {
+        var path = file.TryGetLocalPath();
+        var expected = format == SimulationSaveFormat.Legacy ? ".sim" : ".db3s";
+        // Picker filters are a hint, not a guarantee about the selected filename.
+        if (!string.Equals(Path.GetExtension(path ?? file.Name), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Choose a {expected} filename for this save format.");
+        return path is null ? null : new(path, await ReadLocalSimulationVersionAsync(path));
+    }
+
+    private static FileStream? OpenLocalSimulationVersion(string path, FileOptions options, out UnixFileMode? mode)
+    {
+        mode = null;
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new IOException("Select a writable simulation file, not a directory or link.");
+            if (!OperatingSystem.IsWindows()) mode = File.GetUnixFileMode(path);
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                65_536, options | FileOptions.SequentialScan);
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static async Task<LocalSaveVersion?> ReadLocalSimulationVersionAsync(string path)
+    {
+        await using var stream = OpenLocalSimulationVersion(path, FileOptions.Asynchronous, out var mode);
+        return stream is null ? null : new(await SHA256.HashDataAsync(stream), mode);
+    }
+
+    private static LocalSaveVersion? ReadLocalSimulationVersion(string path)
+    {
+        using var stream = OpenLocalSimulationVersion(path, FileOptions.None, out var mode);
+        return stream is null ? null : new(SHA256.HashData(stream), mode);
+    }
+
+    internal static string LocalSimulationSaveMutexName(string path)
+    {
+        var key = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            key = key.ToUpperInvariant();
+        var digest = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+        return $"DarwinbotsModern.SaveAs.{Convert.ToHexString(digest)}";
+    }
+
+    private static void SerializeLocalSimulationReplacement(string path, Action replace)
+    {
+        // A named OS mutex coordinates cooperating app processes without adding
+        // lock files beside every saved world. No live native work is under it.
+        using var gate = new Mutex(false, LocalSimulationSaveMutexName(path));
+        bool acquired;
+        try { acquired = gate.WaitOne(TimeSpan.FromSeconds(5)); }
+        catch (AbandonedMutexException) { acquired = true; }
+        if (!acquired)
+            throw new IOException("Another save is finishing at that name. It was not overwritten. Choose a name again to retry.");
+        try { replace(); }
+        finally { gate.ReleaseMutex(); }
+    }
+
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
+    {
+        var selected = await ObserveSelectedSimulationAsync(file, format);
+        await WriteSelectedSimulationAsync(file, save, format, selected);
+    }
+
+    private static async Task WriteSelectedSimulationAsync(IStorageFile file, ReadOnlyMemory<byte> save,
+        SimulationSaveFormat format, LocalSaveSelection? selected)
+    {
+        RequireWorldBytes(save);
+        if (selected is not null)
+        {
+            await ReplaceLocalSimulationAsync(selected, save, format);
+            return;
+        }
+
+        // A virtual picker URI only grants a provider stream, not a filesystem sibling.
         await using var stream = await file.OpenWriteAsync();
         stream.SetLength(0);
         await stream.WriteAsync(save);
-        return format;
+    }
+
+    private static IOException DestinationChanged(Exception? cause = null) =>
+        new("The selected save file changed after you chose it. It was not overwritten. Choose a name again to retry.", cause);
+
+    private static async Task ReplaceLocalSimulationAsync(LocalSaveSelection selected, ReadOnlyMemory<byte> save, SimulationSaveFormat format)
+    {
+        var path = selected.Path;
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        // Stage on the same volume and never truncate the player's current world.
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var staged = false;
+        try
+        {
+            await using (var stream = new FileStream(temporary, options))
+            {
+                staged = true;
+                await stream.WriteAsync(save);
+            }
+
+            if (selected.Original is not { } original)
+            {
+                // The picker did not confirm overwrite. Use the filesystem's
+                // no-replace move even if a later file now occupies the name.
+                try { File.Move(temporary, path); }
+                catch (IOException error) when (File.Exists(path) || Directory.Exists(path))
+                { throw DestinationChanged(error); }
+                return;
+            }
+
+            // Acquire/release the thread-affine mutex on one worker thread.
+            // Compare exact bytes in the same guarded region as replacement
+            // for official saves of this path; external writers don't join it.
+            await Task.Run(() => SerializeLocalSimulationReplacement(path, () =>
+            {
+                var current = ReadLocalSimulationVersion(path);
+                if (current is null || !original.Digest.AsSpan().SequenceEqual(current.Digest))
+                    throw DestinationChanged();
+
+                if (!OperatingSystem.IsWindows() && current.Mode is { } mode)
+                    File.SetUnixFileMode(temporary, mode);
+                if (OperatingSystem.IsWindows())
+                {
+                    // The Windows replacement owns the complete stage and failure recovery.
+                    staged = false;
+                    WindowsSelectedSaveReplacement.Replace(temporary, path, format);
+                }
+                else File.Replace(temporary, path, null);
+            }));
+        }
+        finally { if (staged) File.Delete(temporary); }
     }
 
     private static async Task<IStorageFolder?> NativeSimulationFolderAsync(IStorageProvider storage, string? mainDirectory)
@@ -450,24 +595,328 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             bufferSize: 4096,
             options: FileOptions.Asynchronous);
 
-    public string? FindLatestAutosave()
+    private const int ProtectedRollbackSlots = 2;
+    private const string CheckpointFileFormat = "'autosave-'yyyyMMdd-HHmmss-fffffff'.db3s'";
+
+    // The autosave folder may also hold named player saves; neither recovery nor rotation owns them.
+    private static IEnumerable<string> RollingCheckpoints(string directory) =>
+        Directory.EnumerateFiles(directory, "autosave-*.db3s")
+            .Where(path => DateTime.TryParseExact(Path.GetFileName(path), CheckpointFileFormat,
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .OrderByDescending(path => path, StringComparer.Ordinal);
+
+    // An interrupted older save may have a valid name but no world for the engine to reopen.
+    private static bool ContainsWorldBytes(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
+
+    private static void RequireWorldBytes(ReadOnlyMemory<byte> save)
     {
-        var directory = AutosaveDirectory();
-        return Directory.Exists(directory)
-            ? Directory.GetFiles(directory, "*.db3s").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
-            : null;
+        if (save.IsEmpty) throw new InvalidDataException("Cannot save an empty simulation.");
     }
 
-    public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save)
+    // Match the DB3S framing and accepted versions in modern/engine/src/persistence.rs.
+    // This is a cheap eligibility check, not a validation of the complete payload.
+    private const int CheckpointVersionEnd = 6;
+    private const int CheckpointHeaderLength = 10;
+
+    private enum CheckpointFrame { Incomplete, Compatible, UnsupportedVersion }
+
+    private static CheckpointFrame InspectCheckpointFrame(ReadOnlySpan<byte> header, long length)
+    {
+        if (header.Length < CheckpointVersionEnd || !header.StartsWith("DB3S"u8))
+            return CheckpointFrame.Incomplete;
+        if (BinaryPrimitives.ReadUInt16LittleEndian(header[4..]) is not (2 or 3 or 4))
+            return CheckpointFrame.UnsupportedVersion;
+        if (header.Length < CheckpointHeaderLength
+            || length <= CheckpointHeaderLength
+            || BinaryPrimitives.ReadUInt32LittleEndian(header[CheckpointVersionEnd..]) != length - CheckpointHeaderLength)
+            return CheckpointFrame.Incomplete;
+
+        return CheckpointFrame.Compatible;
+    }
+
+    private static CheckpointFrame InspectCheckpointFrame(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            Span<byte> header = stackalloc byte[CheckpointHeaderLength];
+            var bytesRead = file.ReadAtLeast(header, header.Length, false);
+            return InspectCheckpointFrame(header[..bytesRead], file.Length);
+        }
+        catch (FileNotFoundException) { return CheckpointFrame.Incomplete; } // Another window may have rotated this file.
+        catch (DirectoryNotFoundException) { return CheckpointFrame.Incomplete; }
+    }
+
+    private static bool HasCompatibleCheckpointFrame(string path) =>
+        InspectCheckpointFrame(path) == CheckpointFrame.Compatible;
+
+    public bool CanUseRecoveryArtifact(string path)
+    {
+        try
+        {
+            return Path.GetExtension(path).Equals(".db3s", StringComparison.OrdinalIgnoreCase)
+                ? HasCompatibleCheckpointFrame(path)
+                : File.Exists(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public string? FindLatestAutosave() => EnumerateAutosaveRecoveryCandidates().FirstOrDefault();
+
+    public (string? Path, bool SkippedNewer) FindLatestAutosaveForRecovery()
+    {
+        var skippedNewer = false;
+        foreach (var candidate in RollingRecoveryFiles())
+        {
+            if (CanUseRecoveryArtifact(candidate)) return (candidate, skippedNewer);
+            skippedNewer = true;
+        }
+
+        return (OrderedProtectedRecoveryCandidates().FirstOrDefault(), skippedNewer);
+    }
+
+    public IEnumerable<string> EnumerateAutosaveRecoveryCandidates() =>
+        RollingRecoveryFiles().Where(CanUseRecoveryArtifact).Concat(OrderedProtectedRecoveryCandidates());
+
+    private IEnumerable<string> RollingRecoveryFiles()
     {
         var directory = AutosaveDirectory();
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"autosave-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.db3s");
-        var temporary = path + ".tmp";
-        await File.WriteAllBytesAsync(temporary, save.ToArray());
-        File.Move(temporary, path, true);
-        foreach (var stale in Directory.GetFiles(directory, "*.db3s").OrderByDescending(File.GetLastWriteTimeUtc).Skip(5))
-            File.Delete(stale);
+        return Directory.Exists(directory) ? RollingCheckpoints(directory) : [];
+    }
+
+    private IEnumerable<string> OrderedProtectedRecoveryCandidates() =>
+        ProtectedAutosaves().Where(CanUseRecoveryArtifact).OrderByDescending(IsAcknowledgedRollback);
+
+    public async Task SaveAutosaveAsync(ReadOnlyMemory<byte> save) => await WriteRollingAutosaveAsync(save);
+
+    public async Task<string?> SaveCapturedAutosaveAsync(AutosaveCapture capture)
+    {
+        var path = await WriteRollingAutosaveAsync(capture.Bytes);
+        if (!capture.IsNative) return path;
+
+        var receipt = CaptureReceipt(capture);
+        await VerifiedAutosaveLedger.PublishAsync(path, receipt);
+        // An acknowledgement describes which bytes should exist, not whether
+        // they still do. Heal a lost protected tier without changing a good one.
+        if (!await HasPersistedRollbackAsync())
+            await ProtectAutosaveAsync(capture, receipt);
+        await VerifiedAutosaveLedger.PruneAsync(RollingCheckpoints(AutosaveDirectory()).Where(CanUseRecoveryArtifact), keep: 5);
+        return path;
+    }
+
+    public async Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var protectedHash = ProtectedHashInProfile(path);
+        // Protected files carry their checksum independently of the pruning
+        // receipt, which can be missing or damaged after an interrupted update.
+        var receipt = protectedHash is null ? VerifiedAutosaveLedger.ReadReceipt(path) : null;
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var length = stream.Length;
+        // Do not allocate up to a corrupt replacement's declared size before
+        // checking its old receipt. Use the same file handle for size and bytes.
+        if (receipt is not null && receipt.Length != length)
+            throw new IOException("Autosave bytes do not match the recorded checksum length.");
+        if (length > Array.MaxLength)
+            throw new IOException("This autosave is larger than this process can reopen.");
+
+        byte[] save;
+        try { save = GC.AllocateUninitializedArray<byte>((int)length); }
+        catch (OutOfMemoryException error)
+        {
+            // An oversized otherwise eligible candidate must not strand earlier
+            // recovery files or be mistaken for disk corruption.
+            throw new IOException("Not enough memory to reopen this autosave.", error);
+        }
+        await stream.ReadExactlyAsync(save, cancellationToken);
+        if (stream.Length != length)
+            throw new IOException("The autosave changed length while it was being opened.");
+        if ((protectedHash ?? receipt?.Sha256) is { } expected
+            && !SHA256.HashData(save).AsSpan().SequenceEqual(expected))
+            throw new IOException("Autosave bytes do not match the recorded checksum.");
+        return save;
+    }
+
+    public async Task<string?> AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture, string? reopenedPath = null)
+    {
+        if (!capture.IsNative) return reopenedPath;
+        var receipt = CaptureReceipt(capture);
+        if (reopenedPath is null) return await ProtectAutosaveAsync(capture, receipt);
+
+        var protection = await TryProtectAsync(reopenedPath);
+        if (await VerifiedAutosaveLedger.HasVerifiedBytesAsync(reopenedPath, receipt))
+            return reopenedPath;
+        // The exact older file may disappear while we finish its acknowledgement.
+        // Retain the already admitted bytes rather than returning that stale name.
+        if (string.Equals(protection, reopenedPath, StringComparison.Ordinal))
+            protection = await TryProtectAsync(source: null);
+        return protection is not null && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(protection, receipt)
+            ? protection : null;
+
+        async Task<string?> TryProtectAsync(string? source)
+        {
+            try { return await ProtectAutosaveAsync(capture, receipt, source); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // The native world is already committed. A storage error cannot
+                // cause another native load or pass off a changed source as valid.
+                System.Diagnostics.Trace.TraceWarning($"Verified rollback was not updated: {error.Message}");
+                return null;
+            }
+        }
+    }
+
+    private static VerifiedAutosaveLedger.Receipt CaptureReceipt(AutosaveCapture capture) =>
+        new(capture.Bytes.Length, SHA256.HashData(capture.Bytes.Span));
+
+    private string ProtectedAutosaveDirectory() => Path.Combine(AutosaveDirectory(), "Backups", "Verified Rollback");
+
+    private byte[]? ProtectedHashInProfile(string path) =>
+        string.Equals(Path.GetDirectoryName(path), ProtectedAutosaveDirectory(),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? ProtectedAutosaveHash(path)
+            : null;
+
+    private IEnumerable<string> ProtectedAutosaves()
+    {
+        var directory = ProtectedAutosaveDirectory();
+        return Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "verified-*.db3s")
+                .Where(path => ProtectedAutosaveHash(path) is not null)
+                .OrderByDescending(path => path, StringComparer.Ordinal)
+            : [];
+    }
+
+    private static byte[]? ProtectedAutosaveHash(string path)
+    {
+        const string prefix = "verified-";
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var hashStart = name.LastIndexOf('-') + 1;
+        if (name.Length - hashStart != 64
+            || hashStart <= prefix.Length
+            || !DateTime.TryParseExact(name.AsSpan(prefix.Length, hashStart - prefix.Length - 1),
+                "yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return null;
+        try { return Convert.FromHexString(name.AsSpan(hashStart)); }
+        catch (FormatException) { return null; }
+    }
+
+    private static VerifiedAutosaveLedger.Receipt? ReadAcknowledgedRollback(string path) =>
+        VerifiedAutosaveLedger.ReadReceipt(path) is { } receipt
+        && ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(receipt.Sha256) ? receipt : null;
+
+    private static bool IsAcknowledgedRollback(string path) => ReadAcknowledgedRollback(path) is not null;
+
+    private async Task<bool> HasPersistedRollbackAsync()
+    {
+        // Read at most the normal number of acknowledged generations. Never
+        // infer payload integrity from timestamps, or decode DB3S on autosave.
+        var recent = ProtectedAutosaves()
+            .Select(path => (Path: path, Receipt: ReadAcknowledgedRollback(path)))
+            .Where(candidate => candidate.Receipt is not null)
+            .Take(ProtectedRollbackSlots);
+        foreach (var (path, receipt) in recent)
+            if (await VerifiedAutosaveLedger.HasVerifiedBytesAsync(path, receipt!))
+                return true;
+        return false;
+    }
+
+    private async Task<string?> ProtectAutosaveAsync(AutosaveCapture capture, VerifiedAutosaveLedger.Receipt receipt,
+        string? reopenedPath = null)
+    {
+        // Only a real native capture or checked reopen can arrive here.
+        if (InspectCheckpointFrame(capture.Bytes.Span, capture.Bytes.Length) != CheckpointFrame.Compatible)
+            return null;
+        if (reopenedPath is not null && ProtectedHashInProfile(reopenedPath) is { } digestAtPath
+            && digestAtPath.AsSpan().SequenceEqual(receipt.Sha256)
+            && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(reopenedPath, receipt))
+        {
+            // The caller is about to present this exact archive. Copying it to
+            // a new timestamp and deduplicating could delete the selected path.
+            if (!File.Exists(VerifiedAutosaveLedger.ReceiptPath(reopenedPath)))
+                await PublishProtectedReceiptAsync(reopenedPath, receipt, prune: false);
+            return reopenedPath;
+        }
+        var prior = ProtectedAutosaves().FirstOrDefault();
+        if (prior is not null
+            && ProtectedAutosaveHash(prior)!.AsSpan().SequenceEqual(receipt.Sha256)
+            && await VerifiedAutosaveLedger.HasVerifiedBytesAsync(prior, receipt))
+        {
+            if (IsAcknowledgedRollback(prior)) return prior;
+            // An interrupted receipt write may have left these same bytes.
+            // After fresh native evidence, finish publication in place; never
+            // replace an occupied or unreadable receipt to claim ownership.
+            if (!File.Exists(VerifiedAutosaveLedger.ReceiptPath(prior)))
+            {
+                await PublishProtectedReceiptAsync(prior, receipt);
+                return prior;
+            }
+        }
+
+        var stamp = DateTime.UtcNow;
+        var digest = Convert.ToHexString(receipt.Sha256);
+        var directory = ProtectedAutosaveDirectory();
+        string path;
+        while (true)
+        {
+            path = Path.Combine(directory, FormattableString.Invariant($"verified-{stamp:yyyyMMdd-HHmmss-fffffff}-{digest}.db3s"));
+            try
+            {
+                await WriteProfileFileAsync(path, capture.Bytes, overwrite: false);
+                break;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                stamp = stamp.AddTicks(1);
+            }
+        }
+        await PublishProtectedReceiptAsync(path, receipt);
+        return path;
+    }
+
+    private async Task PublishProtectedReceiptAsync(string path, VerifiedAutosaveLedger.Receipt receipt, bool prune = true)
+    {
+        // A failure before the receipt leaves a complete but unmanaged file.
+        // It cannot evict the older, committed rollback.
+        try { await VerifiedAutosaveLedger.PublishAsync(path, receipt); }
+        catch (IOException) when (IsAcknowledgedRollback(path)) { } // Another window completed this exact publication.
+        // One acknowledged predecessor remains protected even after a new
+        // archive is committed. Unknown files do not count towards these slots.
+        if (prune)
+            await VerifiedAutosaveLedger.PruneAsync(ProtectedAutosaves().Where(CanUseRecoveryArtifact), keep: ProtectedRollbackSlots,
+                (path, recorded) => ProtectedAutosaveHash(path) is { } expected && expected.AsSpan().SequenceEqual(recorded.Sha256),
+                distinctDigests: true);
+    }
+
+    private async Task<string> WriteRollingAutosaveAsync(ReadOnlyMemory<byte> save)
+    {
+        var frame = InspectCheckpointFrame(save.Span, save.Length);
+        if (frame == CheckpointFrame.Incomplete)
+            throw new InvalidDataException("Cannot autosave an incomplete DB3S simulation.");
+        if (frame == CheckpointFrame.UnsupportedVersion)
+            throw new InvalidDataException("Cannot autosave an unsupported DB3S version.");
+        var directory = AutosaveDirectory();
+        var stamp = DateTime.UtcNow;
+        while (true)
+        {
+            var path = Path.Combine(directory, stamp.ToString(CheckpointFileFormat, CultureInfo.InvariantCulture));
+            try
+            {
+                await WriteProfileFileAsync(path, save, overwrite: false);
+                return path;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // Two windows can request a checkpoint on the same clock tick.
+                stamp = stamp.AddTicks(1);
+            }
+        }
+
     }
 
     public async Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken)
@@ -475,8 +924,16 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Path.Combine(AutosaveDirectory(), "Backups");
         var stamp = localBoundary.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var path = Path.Combine(directory, $"autosave-{stamp}.db3s");
-        if (File.Exists(path)) return path;
+        // Do not overwrite an older archive (or one being published by another helper).
+        // If the expected file is incomplete or incompatible, publish beside it and reuse that file on retry.
+        string path;
+        for (var attempt = 0; ; attempt++)
+        {
+            var suffix = attempt == 0 ? "" : $"-recovered-{attempt}";
+            path = Path.Combine(directory, $"autosave-{stamp}{suffix}.db3s");
+            if (!File.Exists(path)) break;
+            if (HasCompatibleCheckpointFrame(path)) return path;
+        }
         if (FindLatestAutosave() is not { } sourcePath) return null;
 
         await using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
@@ -490,8 +947,10 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
                 await source.CopyToAsync(copy, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!HasCompatibleCheckpointFrame(temporary))
+                throw new InvalidDataException("The autosave changed while it was being archived.");
             try { File.Move(temporary, path); }
-            catch (IOException) when (File.Exists(path)) { /* Another window already archived this boundary. */ }
+            catch (IOException) when (HasCompatibleCheckpointFrame(path)) { /* Another window already archived this boundary. */ }
             return path;
         }
         finally { File.Delete(temporary); }
@@ -501,21 +960,27 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     public string? FindLastExitSimulation()
     {
-        var file = new FileInfo(LastExitSimulationPath());
-        return file.Exists && file.Length > 0 ? file.FullName : null;
+        var path = LastExitSimulationPath();
+        return ContainsWorldBytes(path) ? path : null;
     }
 
     public Task SaveLastExitSimulationAsync(ReadOnlyMemory<byte> save) =>
-        WriteLastExitFileAsync(LastExitSimulationPath(), save);
+        WriteRecoveryWorldAsync(LastExitSimulationPath(), save);
 
     public string? FindRestartContinuation()
     {
-        var file = new FileInfo(RestartContinuationPath());
-        return file.Exists ? file.FullName : null;
+        var path = RestartContinuationPath();
+        return ContainsWorldBytes(path) ? path : null;
     }
 
     public Task SaveRestartContinuationAsync(ReadOnlyMemory<byte> save) =>
-        WriteLastExitFileAsync(RestartContinuationPath(), save);
+        WriteRecoveryWorldAsync(RestartContinuationPath(), save);
+
+    private static Task WriteRecoveryWorldAsync(string path, ReadOnlyMemory<byte> save)
+    {
+        RequireWorldBytes(save);
+        return WriteProfileFileAsync(path, save);
+    }
 
     public void ClearRestartContinuation()
     {
@@ -535,16 +1000,16 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     }
 
     public Task SaveLastExitSettingsAsync(DesktopSettings settings) =>
-        WriteLastExitFileAsync(LastExitSettingsPath(), System.Text.Encoding.UTF8.GetBytes(settings.ToJson()));
+        WriteProfileFileAsync(LastExitSettingsPath(), System.Text.Encoding.UTF8.GetBytes(settings.ToJson()));
 
-    private static async Task WriteLastExitFileAsync(string path, ReadOnlyMemory<byte> bytes)
+    internal static async Task WriteProfileFileAsync(string path, ReadOnlyMemory<byte> bytes, bool overwrite = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             await File.WriteAllBytesAsync(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, overwrite);
         }
         finally
         {
@@ -560,12 +1025,54 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
 
     public async Task SaveLastStartAsync(ReadOnlyMemory<byte> settings)
     {
-        var directory = AutosaveDirectory();
-        Directory.CreateDirectory(directory);
         var path = LastStartPath();
-        var temporary = path + ".tmp";
-        await File.WriteAllBytesAsync(temporary, settings.ToArray());
-        File.Move(temporary, path, true);
+        using var gate = await AcquireLastStartWriterAsync(path);
+        await WriteProfileFileAsync(path, settings);
+    }
+
+    // The persistent lock has no payload. Do not unlink it: another desktop process may
+    // already be waiting on the same inode. Recipe copies are still published by rename.
+    private static async Task<FileStream> AcquireLastStartWriterAsync(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (attempt < 40) { await Task.Delay(25); }
+        }
+    }
+
+    public async Task<bool> RepairLastStartRecoverySourceAsync(string startupId, string admittedPath, string? verifiedPath)
+    {
+        var path = LastStartPath();
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(admittedPath, verifiedPath, comparison)) return true;
+        try
+        {
+            using var gate = await AcquireLastStartWriterAsync(path);
+            JsonObject recipe;
+            using (var file = File.OpenRead(path))
+            {
+                // An unrecognized or excessively large *diagnostic recipe* must not be
+                // rewritten. This limit never applies to world/backup file reads.
+                if (file.Length > 8 * 1024 * 1024
+                    || await JsonNode.ParseAsync(file) is not JsonObject value) return false;
+                recipe = value;
+            }
+            if (recipe["StartupId"]?.GetValue<string>() != startupId
+                || !string.Equals(recipe["LoadSavePath"]?.GetValue<string>(), admittedPath, comparison))
+                return true; // A different startup owns the recipe, even if it used the same save name.
+            recipe["LoadSavePath"] = verifiedPath;
+            await WriteProfileFileAsync(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recipe));
+            return true;
+        }
+        catch (FileNotFoundException) { return true; } // nothing there still points at a stale source
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Last-start source was not updated: {error.Message}");
+            return false;
+        }
     }
 
     public async Task MarkFirstRunCompleteAsync()
@@ -574,6 +1081,19 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(FirstRunMarkerPath(), "completed");
     }
+
+    internal bool LoadAlwaysShowButtonLabels()
+    {
+        try { return bool.TryParse(File.ReadAllText(ButtonLabelsPreferencePath()), out var enabled) && enabled; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal Task SaveAlwaysShowButtonLabelsAsync(bool enabled) =>
+        WriteProfileFileAsync(ButtonLabelsPreferencePath(), enabled ? "true"u8.ToArray() : "false"u8.ToArray());
+
+    internal string WorkshopDraftDirectory() => Path.Combine(ProfileDirectory(), "WorkshopDrafts");
+
+    private string ButtonLabelsPreferencePath() => Path.Combine(ProfileDirectory(), "ui-button-labels.txt");
 
     public bool? LoadGraphClosePreference() => LoadGlobalBooleanPreference(GraphClosePreferenceKey, 50);
 

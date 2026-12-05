@@ -1,12 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Views;
+using Darwinbots.Desktop.ViewModels;
 using Xunit;
 
 namespace Darwinbots.Desktop.Tests;
@@ -16,7 +18,7 @@ public sealed class AccessibilityAndPreferencesRenderedTests
     [Fact]
     public async Task CompactHighDpiWindowKeepsPlayfieldVisibleAndAppliesThemeCultureAndNumericInput()
     {
-        await DesktopTestApplication.Session.Dispatch(() =>
+        await DesktopTestApplication.Session.Dispatch(async () =>
         {
             var compactWindow = new MainWindow([], new WorldSetupOptions(), new AuditEngineClientFactory(), new AuditStorageService())
             {
@@ -60,7 +62,13 @@ public sealed class AccessibilityAndPreferencesRenderedTests
                 compactWindow.Close();
             }
 
-            var inputWindow = new MainWindow([], new WorldSetupOptions(), new AuditEngineClientFactory(), new AuditStorageService())
+            var factory = new AuditEngineClientFactory();
+            var setup = new WorldSetupOptions
+            {
+                Vegetation = Db2VegetationOptions.Default with { FeedingToBody = 0.25f },
+                Species = [new SpeciesImport("Feeding fixture", "start\nstop", false, 0xff239ac0, 1, 1_000, 0, false, 1)],
+            };
+            var inputWindow = new MainWindow([], setup, factory, new AuditStorageService())
             {
                 WindowState = WindowState.Normal,
                 Width = 940,
@@ -75,18 +83,35 @@ public sealed class AccessibilityAndPreferencesRenderedTests
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Assert.True(inputWindow.FindControl<Border>("SpeciesPanel")!.IsVisible);
 
+                var model = Assert.IsType<MainWindowViewModel>(inputWindow.DataContext);
+                var readyDeadline = DateTime.UtcNow.AddSeconds(6);
+                while (!model.Status.Contains("WORLD READY", StringComparison.Ordinal) && DateTime.UtcNow < readyDeadline)
+                    await Task.Delay(10);
+                Assert.Contains("WORLD READY", model.Status, StringComparison.Ordinal);
+                var engine = Assert.Single(factory.Clients);
                 inputWindow.FindControl<Expander>("EnergyExpander")!.IsExpanded = true;
-                inputWindow.UpdateLayout();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                UiPreferencesController.ApplyNumericCulture(inputWindow);
-
-                var numeric = inputWindow.FindControl<NumericUpDown>("LiveFeedingToBody")!;
-                numeric.ApplyTemplate();
-                var textBox = Assert.Single(numeric.GetVisualDescendants().OfType<TextBox>());
-                textBox.Focus();
-                textBox.SelectAll();
-                textBox.Text = "0,75";
+                var numeric = inputWindow.FindControl<SettingSlider>("LiveFeedingToBody")!;
+                var language = inputWindow.FindControl<ComboBox>("CultureSelector")!;
+                language.SelectedIndex = 0;
+                RenderedSliderInput.Reveal(inputWindow, numeric);
+                var readout = RenderedSliderInput.Readout(numeric);
+                Assert.Equal("0.25", readout.Content);
+                language.SelectedIndex = 1;
+                Assert.Equal("de-DE", DesktopUiPreferences.Culture.Name);
+                Assert.Equal("0,25", readout.Content);
+                var textBox = RenderedSliderInput.OpenExact(inputWindow, numeric);
+                Assert.Equal("0,25", textBox.Text);
+                inputWindow.KeyTextInput("0,75");
+                RenderedSliderInput.Press(inputWindow, Key.Enter, PhysicalKey.Enter);
+                Assert.False(textBox.IsVisible);
                 Assert.Equal(0.75m, numeric.Value);
+                Assert.Equal("0,75", readout.Content);
+
+                var previous = engine.EnvironmentUpdates.Count;
+                RenderedSliderInput.Click(inputWindow, inputWindow.FindControl<Button>("ApplyEnergyButton")!);
+                var appliedDeadline = DateTime.UtcNow.AddSeconds(6);
+                while (engine.EnvironmentUpdates.Count <= previous && DateTime.UtcNow < appliedDeadline) await Task.Delay(10);
+                Assert.Equal(0.75f, Assert.Single(engine.EnvironmentUpdates.Skip(previous)).Vegetation.FeedingToBody);
             }
             finally
             {

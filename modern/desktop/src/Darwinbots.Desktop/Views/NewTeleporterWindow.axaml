@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Darwinbots.Desktop.Views.NewTeleporterWindow"
         Title="New Teleporter" Width="450" SizeToContent="Height" CanResize="False"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="#F4F0E6">
@@ -13,7 +13,7 @@
     </Grid>
     <Grid ColumnDefinitions="*,200">
       <TextBlock Text="Size" VerticalAlignment="Center" />
-      <NumericUpDown x:Name="PortalSize" Grid.Column="1" Minimum="100" Maximum="1000" Value="300" Increment="10" FormatString="0" />
+      <controls:SettingSlider AutomationProperties.Name="Portal Size" x:Name="PortalSize" Grid.Column="1" Minimum="100" Maximum="1000" Value="300" Increment="10" FormatString="0" />
     </Grid>
     <CheckBox x:Name="FixedPosition" Content="Fixed position" />
     <StackPanel x:Name="PathSettings" Spacing="4">
@@ -27,9 +27,9 @@
     </StackPanel>
     <Grid x:Name="PollingSettings" ColumnDefinitions="*,200" RowDefinitions="Auto,Auto" RowSpacing="8">
       <TextBlock Text="Cycles per poll" VerticalAlignment="Center" />
-      <NumericUpDown x:Name="PollInterval" Grid.Column="1" Minimum="1" Maximum="31999" Value="10" FormatString="0" />
+      <controls:SettingSlider AutomationProperties.Name="Poll Interval" x:Name="PollInterval" Grid.Column="1" Minimum="1" Maximum="31999" Value="10" FormatString="0" />
       <TextBlock Grid.Row="1" Text="Robots per poll" VerticalAlignment="Center" />
-      <NumericUpDown x:Name="Capacity" Grid.Row="1" Grid.Column="1" Minimum="1" Maximum="31999" Value="10" FormatString="0" />
+      <controls:SettingSlider AutomationProperties.Name="Capacity" x:Name="Capacity" Grid.Row="1" Grid.Column="1" Minimum="1" Maximum="31999" Value="10" FormatString="0" />
     </Grid>
     <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#9D3829" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

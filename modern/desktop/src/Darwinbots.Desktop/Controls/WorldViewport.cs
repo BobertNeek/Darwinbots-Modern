@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Core;
 
@@ -10,11 +11,51 @@ namespace Darwinbots.Desktop.Controls;
 
 public sealed class WorldViewport : Control
 {
+    private static readonly Pen SelectionInk = new(Brushes.Black, 2.2);
+    private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
+    private static readonly ImmutableSolidColorBrush DarkDetailInk = new(0xff26302c);
+    private static readonly ImmutableSolidColorBrush LightDetailInk = new(0xfff4f2e8);
+    private static readonly ImmutableSolidColorBrush QuietDarkDetailInk = new(Color.FromUInt32(0xff26302c), 0.36);
+    private static readonly ImmutableSolidColorBrush QuietLightDetailInk = new(Color.FromUInt32(0xfff4f2e8), 0.36);
+    private static readonly ImmutablePen DarkHeading = new(DarkDetailInk, 1.15);
+    private static readonly ImmutablePen LightHeading = new(LightDetailInk, 1.15);
+    private static readonly ImmutablePen DarkEdge = new(0xff4c5752, 0.65);
+    private static readonly ImmutablePen LightEdge = new(0xffd8d8cf, 0.65);
+    private static readonly ImmutablePen DarkSelectedEdge = new(0xff4c5752, 1.1);
+    private static readonly ImmutablePen LightSelectedEdge = new(0xffd8d8cf, 1.1);
+    private static readonly ImmutablePen DarkFallbackEdge = new(0xff4c5752, 0.8);
+    private static readonly ImmutablePen LightFallbackEdge = new(0xffd8d8cf, 0.8);
+    private const int RetainedPigments = 128;
+    private readonly Dictionary<uint, ImmutableSolidColorBrush> _pigments = [];
+    private readonly MicroscopePlate.SurfaceCache _precomposedSurfaces = new();
+    private readonly AquariumBackdrop _aquarium = new();
     private Bitmap? _backgroundImage;
+    // Reused scratch for foreground optical flashes; native impacts always draw even
+    // when a crowded field exhausts the decoration budget. Cleared before each frame.
+    private readonly List<MicroscopeContact> _frameContacts = [];
+    private const int MaxContactGlints = 96;
+    private readonly List<SelectionRim> _selectionRims = [];
+    private SelectionRim? _focusRim;
+    private double _focusBodyRadius;
+    private double _objectiveDpi = 1;
+    private bool _lowLightPlate;
+    private Size _reticleSize;
+    private StreamGeometry? _reticleMarks;
     private EngineSnapshot _snapshot = EngineSnapshot.Empty;
     private IReadOnlyList<OrganismSnapshot> _visibleOrganisms = [];
     private Dictionary<OrganismKey, OrganismSnapshot> _organismsByKey = [];
-    private readonly Pen _gridPen = new(new SolidColorBrush(Color.Parse("#D9D8D0")), 0.6);
+    private static readonly Pen DarkReticle = new(new SolidColorBrush(Color.FromArgb(68, 154, 199, 202)), 0.8);
+    private static readonly Pen VelocityTipShadow = new(new ImmutableSolidColorBrush(0xad10252f), 2.5);
+    private static readonly Pen VelocityTipInk = new(new ImmutableSolidColorBrush(0xebc7edeb), 1.35);
+    private static readonly Pen LightReticle = new(new SolidColorBrush(Color.FromArgb(58, 67, 103, 100)), 0.8);
+    private static readonly Pen ColonySleeve = new(new SolidColorBrush(Color.FromArgb(95, 28, 65, 71)), 2.6);
+    private static readonly Pen ColonyCore = new(new SolidColorBrush(Color.FromArgb(165, 160, 200, 169)), 0.85);
+    private static readonly Pen ClassicTie = new(new SolidColorBrush(Color.Parse("#718A68")), 0.9);
+    private static readonly Pen LightSlideGrid = new(new SolidColorBrush(Color.Parse("#D9D8D0")), 0.6);
+    private static readonly IBrush HabitatLight = new ImmutableSolidColorBrush(Color.FromArgb(43, 232, 209, 152));
+    private static readonly IBrush SlideMount = new ImmutableSolidColorBrush(Color.FromRgb(20, 32, 39));
+    private static readonly Pen DarkArenaLip = new(new ImmutableSolidColorBrush(Color.FromArgb(137, 161, 207, 204)), 1);
+    private static readonly Pen PaleArenaLip = new(new ImmutableSolidColorBrush(Color.FromArgb(122, 32, 58, 63)), 1);
     private double _zoom = 1.0;
     private bool _zoomLocked;
     private Vector _pan;
@@ -36,6 +77,7 @@ public sealed class WorldViewport : Control
     private sealed record GroupDrag(IPointer Pointer, OrganismKey Anchor, OrganismKey Grabbed,
         RobotDragPlacement[] Offsets);
     private bool _renderWaste = true;
+    private bool _showSelectionDiagnostics = true;
     private bool _showSelectedVision = true;
     private bool _wrapX = true;
     private bool _wrapY = true;
@@ -47,6 +89,7 @@ public sealed class WorldViewport : Control
     private EnergyGridSize _energyGridSize = EnergyGridSize.Large;
     private bool _flickerMode;
     private bool _renderSkins = true;
+    private bool _ambientWaterMotion = true;
     private bool _fixedRatio;
     private bool _oldColors;
     private bool _showDeathPoffs = true;
@@ -84,6 +127,17 @@ public sealed class WorldViewport : Control
     private double ScaleY => FixedRatio ? Math.Min(RawScaleX, RawScaleY) : RawScaleY;
     private double RawScaleX => Bounds.Width / Math.Max(1.0, _snapshot.WorldSize[0]);
     private double RawScaleY => Bounds.Height / Math.Max(1.0, _snapshot.WorldSize[1]);
+    // Shell-level presentation gate, not an override of the user's Lab settings.
+    internal bool ShowSelectionDiagnostics
+    {
+        get => _showSelectionDiagnostics;
+        set
+        {
+            if (_showSelectionDiagnostics == value) return;
+            _showSelectionDiagnostics = value;
+            InvalidateVisual();
+        }
+    }
     public bool ShowSelectedVision { get => _showSelectedVision; set { _showSelectedVision = value; InvalidateVisual(); } }
     public bool ToroidalWorld
     {
@@ -108,6 +162,7 @@ public sealed class WorldViewport : Control
     public EnergyGridSize EnergyGridSize { get => _energyGridSize; set { _energyGridSize = value; InvalidateVisual(); } }
     public bool FlickerMode { get => _flickerMode; set { _flickerMode = value; InvalidateVisual(); } }
     public bool RenderSkins { get => _renderSkins; set { _renderSkins = value; InvalidateVisual(); } }
+    public bool AmbientWaterMotion { get => _ambientWaterMotion; set { _ambientWaterMotion = value; InvalidateVisual(); } }
     public bool ShowDeathPoffs { get => _showDeathPoffs; set { _showDeathPoffs = value; InvalidateVisual(); } }
     public double RenderScale => Math.Max(0.1, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
     public double InputHitRadius => 14.0 / RenderScale;
@@ -248,6 +303,13 @@ public sealed class WorldViewport : Control
         InvalidateVisual();
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _precomposedSurfaces.Clear();
+        _aquarium.Clear();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -256,12 +318,24 @@ public sealed class WorldViewport : Control
         var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
             ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
             : defaultArenaArgb;
-        context.FillRectangle(new SolidColorBrush(Color.FromUInt32(arenaArgb)), Bounds);
-        if (overlay.HasBackgroundImage && _backgroundImage is not null) context.DrawImage(_backgroundImage, Bounds);
-        DrawGrid(context);
+        var underwater = _snapshot.NativeCycle.HasValue && _snapshot.NativeScenePalette is not null
+            && !OldColors && RenderSkins && !(overlay.HasBackgroundImage && _backgroundImage is not null);
+        if (underwater)
+        {
+            _aquarium.EnsurePalette(arenaArgb);
+            arenaArgb = _aquarium.Midwater.ToUInt32();
+        }
+        DrawArenaBackdrop(context, overlay, arenaArgb, underwater);
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
         DrawToroidalEdges(context);
+        _frameContacts.Clear();
+        _objectiveDpi = RenderScale;
+        // With a pasted backdrop the arena colour does not describe the pixels
+        // behind a specimen. Keep the standard material rather than guessing.
+        _lowLightPlate = !(overlay.HasBackgroundImage && _backgroundImage is not null)
+            && MicroscopePlate.IsLowLight(underwater ? _aquarium.Deepwater : Color.FromUInt32(arenaArgb));
+        _precomposedSurfaces.BeginFrame(_lowLightPlate);
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
@@ -278,15 +352,25 @@ public sealed class WorldViewport : Control
 
         var scaleX = ScaleX;
         var scaleY = ScaleY;
+        _focusBodyRadius = 0;
+        _selectionRims.Clear();
+        _focusRim = null;
         List<MonitorFrame>? monitorFrames = _rgbMemoryMonitor is null ? null : [];
         if (_snapshot.RenderInstances.Count > 0)
             DrawOrganisms(context, scaleX, scaleY, monitorFrames);
         else
             DrawFallbackOrganisms(context, scaleX, scaleY, monitorFrames);
 
-        DrawSelectedVision(context, scaleX, scaleY);
-        DrawMovementVectors(context, scaleX, scaleY, overlay);
-        DrawResourceGauges(context, scaleX, scaleY, overlay);
+        // Hold focus above overlapping bodies, but below functional inspection overlays.
+        foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
+        if (_focusRim is { } focus) DrawSelectionRim(context, focus);
+        foreach (var contact in _frameContacts) contact.Draw(context);
+        if (ShowSelectionDiagnostics)
+        {
+            DrawSelectedVision(context, scaleX, scaleY);
+            DrawMovementVectors(context, scaleX, scaleY, overlay);
+            DrawResourceGauges(context, scaleX, scaleY, overlay);
+        }
         if (_rgbMemoryMonitor is { } monitor && monitorFrames is { Count: > 0 })
             DrawMonitorFrames(context, monitor, monitorFrames);
         DrawPhylogeny(context, scaleX * _zoom, scaleY * _zoom);
@@ -314,23 +398,22 @@ public sealed class WorldViewport : Control
 
     private void DrawOrganisms(DrawingContext context, double scaleX, double scaleY, List<MonitorFrame>? monitorFrames)
     {
-        var radiusScale = Math.Min(scaleX, scaleY);
+        var scale = Math.Min(scaleX, scaleY) * _zoom;
         var stride = _snapshot.RenderInstances.Count > 100_000 && _zoom < 1 ? 8
             : _snapshot.RenderInstances.Count > 50_000 && _zoom < 2 ? 4
             : _snapshot.RenderInstances.Count > 20_000 && _zoom < 1 ? 2 : 1;
-        var selectedDrawn = false;
+        var focusDrawn = false;
         for (var index = 0; index < _snapshot.RenderInstances.Count; index += stride)
         {
-        var instance = _snapshot.RenderInstances[index];
-            var radius = Math.Clamp(instance.Radius * radiusScale * _zoom, 1.5, 28.0);
-            var details = radius >= 3.25
+            var instance = _snapshot.RenderInstances[index];
+            var details = instance.Radius * scale >= 3.25
                 && !(_snapshot.RenderInstances.Count > 20_000 && _zoom < 1)
                 && stride == 1;
             DrawOrganism(context, instance, scaleX, scaleY, details, monitorFrames);
-            selectedDrawn |= IsSelected(KeyOf(instance));
+            focusDrawn |= _selectedKey == KeyOf(instance);
         }
 
-        if (!selectedDrawn && _selectedKey is { } selected
+        if (!focusDrawn && _selectedKey is { } selected
             && _snapshot.RenderInstances.FirstOrDefault(candidate => KeyOf(candidate) == selected) is { } selectedInstance)
         {
             DrawOrganism(context, selectedInstance, scaleX, scaleY, details: true, monitorFrames);
@@ -347,52 +430,99 @@ public sealed class WorldViewport : Control
     {
         var position = _dragKey == KeyOf(instance) && _dragPosition is not null ? _dragPosition : instance.Position;
         var center = ScreenPoint(position, scaleX, scaleY);
-        var radiusScale = Math.Min(scaleX, scaleY);
-        var radius = Math.Clamp(instance.Radius * radiusScale * _zoom, 1.5, 28.0);
-        // Cull before allocating body/skin/heading drawing resources. Include
-        // the selection outline and heading so partially visible bots remain.
-        if (!IsOnScreen(center, radius + 7)) return;
+        var projectedRadius = instance.Radius * Math.Min(scaleX, scaleY) * _zoom;
+        var selected = IsSelected(KeyOf(instance));
+        var color = Color.FromUInt32(instance.Color);
+        var slide = details && UseMicroscope(instance, projectedRadius, selected);
+        var radius = RenderedRadius(projectedRadius, slide);
+        var ring = selected ? OrganismVisualGeometry.SelectionRingRadius((float)radius) : radius;
+        // Include the optical shell, selection and heading, not just the center.
+        if (!IsOnScreen(center, Math.Max(ring + 3, radius + 7))) return;
         var organism = _organismsByKey.GetValueOrDefault(KeyOf(instance));
         if (organism?.IsHidden == true) return;
         if (monitorFrames is not null && organism is not null && IsOnScreen(center, radius))
             monitorFrames.Add(new MonitorFrame(organism, center, radius));
-        var color = Color.FromUInt32(instance.Color);
-        var selected = IsSelected(KeyOf(instance));
-        var edgeColor = ContrastColor(color, strong: false);
-        context.DrawEllipse(
-            new SolidColorBrush(color),
-            new Pen(new SolidColorBrush(edgeColor), selected ? 1.1 : 0.65),
-            center,
-            radius,
-            radius);
+        if (_selectedKey == KeyOf(instance) && slide) _focusBodyRadius = radius;
+        var pigment = OrganismPigment(instance.Color, color);
+        var pale = HasPalePigment(color);
+        var spent = organism?.IsCorpse == true && RenderSkins && !OldColors;
+        if (slide)
+        {
+            var form = SpecimenForm(instance, organism);
+            // When zoomed out the silhouette reads; subpixel surface detail does not.
+            MicroscopePlate.Draw(context, center, radius, -instance.Aim / 200.0, form, pigment, _objectiveDpi, spent,
+                selected ? null : _precomposedSurfaces, _lowLightPlate);
+        }
+        else
+        {
+            var edge = pale ? (selected ? DarkSelectedEdge : DarkEdge) : (selected ? LightSelectedEdge : LightEdge);
+            if (details && !spent && RenderSkins && !OldColors && _snapshot.NativeCycle.HasValue
+                && instance.Vegetable && organism is { Vegetable: true }
+                && (instance.Color >> 24) == 255
+                && projectedRadius >= SmallPlantSilhouette.MinimumRadius && projectedRadius < SmallPlantSilhouette.MaximumRadius)
+                SmallPlantSilhouette.Draw(context, center, radius, pigment, edge);
+            else
+                context.DrawEllipse(pigment, edge, center, radius, radius);
+            if (spent) MicroscopePlate.MarkCollapsedDot(context, center, radius);
+        }
 
         if (selected)
         {
-            var selectionRadius = OrganismVisualGeometry.SelectionRingRadius((float)radius);
-            context.DrawEllipse(null, new Pen(Brushes.Black, 2.2), center, selectionRadius, selectionRadius);
+            if (ForegroundSelection) QueueSelectionRim(KeyOf(instance), center, ring);
+            else context.DrawEllipse(null, SelectionInk, center, ring, ring);
         }
         if (!details)
         {
             return;
         }
 
-        if (RenderSkins) DrawSkin(context, instance, center, radius, color);
-        DrawHeading(context, instance, center, radius, color);
+        if (RenderSkins) DrawSkin(context, instance, center, radius, pale, spent || (slide && !selected));
+        DrawHeading(context, instance, center, radius, pale);
     }
+
+    private bool ForegroundSelection => RenderSkins && !OldColors;
+
+    private readonly record struct SelectionRim(Point Center, double Radius);
+
+    private void QueueSelectionRim(OrganismKey owner, Point center, double radius)
+    {
+        var rim = new SelectionRim(center, radius);
+        if (owner == _selectedKey) _focusRim = rim;
+        else _selectionRims.Add(rim);
+    }
+
+    private static void DrawSelectionRim(DrawingContext context, SelectionRim rim)
+    {
+        context.DrawEllipse(null, SelectionHalo, rim.Center, rim.Radius + 1.4, rim.Radius + 1.4);
+        context.DrawEllipse(null, SelectionInk, rim.Center, rim.Radius, rim.Radius);
+    }
+
+    private bool UseMicroscope(RenderInstanceSnapshot instance, double projectedRadius, bool selected) =>
+        RenderSkins && !OldColors && (instance.Color >> 24) == 255 && projectedRadius >= 6 &&
+        (selected || _snapshot.RenderInstances.Count <= 20_000 || _zoom >= 2);
+
+    private double RenderedRadius(double projectedRadius, bool microscope) =>
+        // Keep the overview cap. A zooming optical objective continuously reveals the full plate.
+        Math.Clamp(projectedRadius, 1.5, microscope ? Math.Clamp(28 * _zoom, 28, 120) : 28);
+
+    private static int SpecimenForm(RenderInstanceSnapshot instance, OrganismSnapshot? organism) =>
+        MicroscopePlate.Form(instance.Vegetable || organism?.Vegetable == true, instance.LineageId, organism?.Species ?? 0);
 
     private static void DrawSkin(
         DrawingContext context,
         RenderInstanceSnapshot instance,
         Point center,
         double radius,
-        Color fill)
+        bool pale,
+        bool subdued)
     {
         var points = OrganismVisualGeometry.SkinPoints(instance.Skin, (float)radius, instance.Aim);
         if (points.Length < 2)
         {
             return;
         }
-        var pen = new Pen(new SolidColorBrush(ContrastColor(fill, strong: true)), Math.Clamp(radius * 0.09, 0.65, 1.35));
+        var ink = pale ? (subdued ? QuietDarkDetailInk : DarkDetailInk) : (subdued ? QuietLightDetailInk : LightDetailInk);
+        var pen = new ImmutablePen(ink, Math.Clamp(radius * 0.09, 0.65, 1.35));
         for (var index = 1; index < points.Length; index++)
         {
             context.DrawLine(
@@ -407,12 +537,12 @@ public sealed class WorldViewport : Control
         RenderInstanceSnapshot instance,
         Point center,
         double radius,
-        Color fill)
+        bool pale)
     {
         var inner = OrganismVisualGeometry.HeadingPoint((float)(radius * 0.78), instance.Aim);
         var outer = OrganismVisualGeometry.HeadingPoint((float)(radius + Math.Clamp(radius * 0.28, 2.0, 4.0)), instance.Aim);
         context.DrawLine(
-            new Pen(new SolidColorBrush(ContrastColor(fill, strong: true)), 1.15),
+            pale ? DarkHeading : LightHeading,
             new Point(center.X + inner.X, center.Y - inner.Y),
             new Point(center.X + outer.X, center.Y - outer.Y));
     }
@@ -478,18 +608,24 @@ public sealed class WorldViewport : Control
         {
             if (organism.IsHidden) continue;
             var center = ScreenPoint(organism.Position, scaleX, scaleY);
-            if (!IsOnScreen(center, 6)) continue;
+            var key = KeyOf(organism);
+            var selected = IsSelected(key);
+            var ring = selected && ForegroundSelection;
+            if (!IsOnScreen(center, ring ? 8 : 6)) continue;
             const double radius = 3.2;
             if (monitorFrames is not null && IsOnScreen(center, radius))
                 monitorFrames.Add(new MonitorFrame(organism, center, radius));
             var color = Color.FromUInt32(organism.Phenotype.Color);
-            var selected = IsSelected(KeyOf(organism));
+            var classicSelected = selected && !ring;
             context.DrawEllipse(
-                new SolidColorBrush(color),
-                new Pen(selected ? Brushes.Black : new SolidColorBrush(ContrastColor(color, false)), selected ? 2.2 : 0.8),
+                OrganismPigment(organism.Phenotype.Color, color),
+                classicSelected ? (IPen)SelectionInk : (HasPalePigment(color) ? DarkFallbackEdge : LightFallbackEdge),
                 center,
                 radius,
                 radius);
+            if (organism.IsCorpse && RenderSkins && !OldColors)
+                MicroscopePlate.MarkCollapsedDot(context, center, radius);
+            if (ring) QueueSelectionRim(key, center, OrganismVisualGeometry.SelectionRingRadius((float)radius));
         }
     }
 
@@ -513,15 +649,18 @@ public sealed class WorldViewport : Control
         position[0] * scaleX * _zoom + _pan.X,
         position[1] * scaleY * _zoom + _pan.Y);
 
-    private static Color ContrastColor(Color color, bool strong)
+    private ImmutableSolidColorBrush OrganismPigment(uint argb, Color color)
     {
-        var luminance = (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
-        if (luminance > 0.58)
-        {
-            return Color.Parse(strong ? "#26302C" : "#4C5752");
-        }
-        return Color.Parse(strong ? "#F4F2E8" : "#D8D8CF");
+        if (_pigments.TryGetValue(argb, out var cached)) return cached;
+        // A tiny palette covers ordinary species. Unique colours still render as
+        // before without allowing a mutating population to grow this cache forever.
+        var generated = new ImmutableSolidColorBrush(color);
+        if (_pigments.Count < RetainedPigments) _pigments.Add(argb, generated);
+        return generated;
     }
+
+    private static bool HasPalePigment(Color color) =>
+        (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0 > 0.58;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -816,6 +955,26 @@ public sealed class WorldViewport : Control
             bestDistance = distance;
             best = KeyOf(organism);
         }
+        if (best is not null || _zoom <= 1 || !RenderSkins || OldColors) return best;
+        // The legacy center target remains first. In inspection view the visible cell body
+        // itself is also selectable; transparent corners and the filament are not hit targets.
+        var scale = Math.Min(scaleX, scaleY) * _zoom;
+        bestDistance = double.PositiveInfinity;
+        foreach (var instance in _snapshot.RenderInstances)
+        {
+            var projected = instance.Radius * scale;
+            var key = KeyOf(instance);
+            if (projected <= 28 || !UseMicroscope(instance, projected, IsSelected(key))) continue;
+            if (!_organismsByKey.TryGetValue(key, out var organism) || organism.IsHidden) continue;
+            var center = ScreenPoint(instance.Position, scaleX, scaleY);
+            var delta = pointer - center;
+            var radius = RenderedRadius(projected, microscope: true);
+            var distance = delta.X * delta.X + delta.Y * delta.Y;
+            if (distance >= bestDistance || distance > radius * radius) continue;
+            if (!MicroscopePlate.Contains(delta, radius, -instance.Aim / 200.0, SpecimenForm(instance, organism))) continue;
+            best = key;
+            bestDistance = distance;
+        }
         return best;
     }
 
@@ -904,13 +1063,127 @@ public sealed class WorldViewport : Control
         return null;
     }
 
-    private void DrawGrid(DrawingContext context)
+    private void DrawArenaBackdrop(DrawingContext context, WorldOverlayProjection overlay, uint arenaArgb, bool underwater)
+    {
+        var color = Color.FromUInt32(arenaArgb);
+
+        var background = overlay.HasBackgroundImage ? _backgroundImage : null;
+        if (_snapshot.NativeCycle.HasValue && !OldColors && RenderSkins && background is null && (!WrapX || !WrapY))
+        {
+            // Project the same finite axes as the cells, not the screen edge.
+            // A wrapped direction has no physical side to frame here.
+            var chamber = new Rect(
+                WrapX ? Bounds.Left : _pan.X, WrapY ? Bounds.Top : _pan.Y,
+                WrapX ? Bounds.Width : _snapshot.WorldSize[0] * ScaleX * _zoom,
+                WrapY ? Bounds.Height : _snapshot.WorldSize[1] * ScaleY * _zoom);
+            var visible = Bounds.Intersect(chamber);
+            if (visible.Width < Bounds.Width - .5 || visible.Height < Bounds.Height - .5)
+            {
+                if (visible.Width <= 0 || visible.Height <= 0)
+                {
+                    context.FillRectangle(SlideMount, Bounds);
+                    return;
+                }
+
+                // Paint the complementary strips after the etched reticle. Avoid
+                // clipping the drawing layer or clearing the whole surface twice.
+                // A one-pixel underlap gives fractional edges a solid backing.
+                var backing = new Rect(visible.Left - 1, visible.Top - 1, visible.Width + 2, visible.Height + 2);
+                PaintArena(backing.Intersect(Bounds));
+                DrawNativeDirectLight(context);
+                DrawGrid(context, arenaArgb);
+                FillSlideMount(context, visible);
+
+                var lip = 2 * color.R + 7 * color.G + color.B < 1100 ? DarkArenaLip : PaleArenaLip;
+                if (!WrapX && chamber.Left > Bounds.Left)
+                    context.DrawLine(lip, new Point(visible.Left + .5, visible.Top), new Point(visible.Left + .5, visible.Bottom));
+                if (!WrapX && chamber.Right < Bounds.Right)
+                    context.DrawLine(lip, new Point(visible.Right - .5, visible.Top), new Point(visible.Right - .5, visible.Bottom));
+                if (!WrapY && chamber.Top > Bounds.Top)
+                    context.DrawLine(lip, new Point(visible.Left, visible.Top + .5), new Point(visible.Right, visible.Top + .5));
+                if (!WrapY && chamber.Bottom < Bounds.Bottom)
+                    context.DrawLine(lip, new Point(visible.Left, visible.Bottom - .5), new Point(visible.Right, visible.Bottom - .5));
+                return;
+            }
+        }
+
+        PaintArena(Bounds);
+        if (background is not null) context.DrawImage(background, Bounds);
+        else DrawNativeDirectLight(context);
+        DrawGrid(context, arenaArgb);
+
+        void PaintArena(Rect destination)
+        {
+            var baseInk = underwater ? _aquarium.Slate! : new SolidColorBrush(color);
+            context.FillRectangle(baseInk, destination);
+            if (underwater && AmbientWaterMotion && !FlickerMode)
+                _aquarium.DrawGlimmers(context, destination, _snapshot.Tick);
+        }
+    }
+
+    private void DrawNativeDirectLight(DrawingContext context)
+    {
+        if (OldColors || !RenderSkins || _snapshot.NativeSunOn != true
+            || _snapshot.NativeLightField is not { } field || !_snapshot.NativeCycle.HasValue)
+            return;
+
+        // No boundary to reveal under the ordinary full-field sun. The overlay
+        // indicates direct illumination, not depth, plant yield or a physical wall.
+        var primary = field.Primary;
+        if (primary.Left <= 0 && primary.Right >= _snapshot.WorldSize[0]) return;
+
+        var top = WrapY ? Bounds.Top : Math.Max(Bounds.Top, _pan.Y);
+        var bottom = WrapY ? Bounds.Bottom
+            : Math.Min(Bounds.Bottom, _pan.Y + _snapshot.WorldSize[1] * ScaleY * _zoom);
+        if (bottom <= top) return;
+
+        var scaleX = ScaleX * _zoom;
+        DrawDirectLightSpan(context, primary, top, bottom, scaleX);
+        if (field.Overflow is { } overflow)
+            DrawDirectLightSpan(context, overflow, top, bottom, scaleX);
+    }
+
+    private void DrawDirectLightSpan(DrawingContext context, NativeLightSpan span, double top, double bottom, double scaleX)
+    {
+        var left = Math.Max(Bounds.Left, span.Left * scaleX + _pan.X);
+        var right = Math.Min(Bounds.Right, span.Right * scaleX + _pan.X);
+        if (right > left)
+            context.FillRectangle(HabitatLight, new Rect(left, top, right - left, bottom - top));
+    }
+
+    private void FillSlideMount(DrawingContext context, Rect chamber)
+    {
+        if (chamber.Top > Bounds.Top)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, Bounds.Top, Bounds.Width, chamber.Top - Bounds.Top));
+        if (chamber.Bottom < Bounds.Bottom)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, chamber.Bottom, Bounds.Width, Bounds.Bottom - chamber.Bottom));
+        if (chamber.Left > Bounds.Left)
+            context.FillRectangle(SlideMount, new Rect(Bounds.Left, chamber.Top, chamber.Left - Bounds.Left, chamber.Height));
+        if (chamber.Right < Bounds.Right)
+            context.FillRectangle(SlideMount, new Rect(chamber.Right, chamber.Top, Bounds.Right - chamber.Right, chamber.Height));
+    }
+
+    private void DrawGrid(DrawingContext context, uint arenaArgb)
     {
         const double spacing = 48;
+        var bg = Color.FromUInt32(arenaArgb);
+        if (!OldColors && RenderSkins)
+        {
+            // Etched fiducials belong to the eyepiece, not the simulated world. Keep the
+            // slide pigment intact between marks and never invent debris or organisms.
+            var reticle = (2 * bg.R + 7 * bg.G + bg.B) < 1100 ? DarkReticle : LightReticle;
+            if (_reticleMarks is null || _reticleSize != Bounds.Size)
+            {
+                _reticleSize = Bounds.Size;
+                _reticleMarks = MicroscopePlate.EtchReticle(_reticleSize, spacing);
+            }
+            context.DrawGeometry(null, reticle, _reticleMarks);
+            return;
+        }
         for (double x = spacing; x < Bounds.Width; x += spacing)
-            context.DrawLine(_gridPen, new Point(x, 0), new Point(x, Bounds.Height));
+            context.DrawLine(LightSlideGrid, new Point(x, 0), new Point(x, Bounds.Height));
         for (double y = spacing; y < Bounds.Height; y += spacing)
-            context.DrawLine(_gridPen, new Point(0, y), new Point(Bounds.Width, y));
+            context.DrawLine(LightSlideGrid, new Point(0, y), new Point(Bounds.Width, y));
     }
 
     private void DrawWorldFeatures(DrawingContext context, WorldOverlayProjection overlay)
@@ -921,16 +1194,14 @@ public sealed class WorldViewport : Control
         var nativeDrawWidth = Math.Clamp(Math.Floor(50.0 / (visibleWorldWidth / 120.0) + 1.0), 1.0, 2.0);
         if (_snapshot.Ties.Count > 0)
         {
-            var positions = _snapshot.Organisms.ToDictionary(
-                organism => new OrganismKey(organism.Slot, organism.Generation),
-                organism => organism.Position);
-            var tiePen = new Pen(new SolidColorBrush(Color.Parse("#718A68")), 0.9);
+            var sleeve = RenderSkins && !OldColors && _zoom >= 2;
             foreach (var tie in _snapshot.Ties)
             {
-                if (!positions.TryGetValue(tie.First, out var first) || !positions.TryGetValue(tie.Second, out var second)) continue;
-                context.DrawLine(tiePen,
-                    new Point(first[0] * scaleX + _pan.X, first[1] * scaleY + _pan.Y),
-                    new Point(second[0] * scaleX + _pan.X, second[1] * scaleY + _pan.Y));
+                if (!_organismsByKey.TryGetValue(tie.First, out var first) || !_organismsByKey.TryGetValue(tie.Second, out var second)) continue;
+                var start = new Point(first.Position[0] * scaleX + _pan.X, first.Position[1] * scaleY + _pan.Y);
+                var end = new Point(second.Position[0] * scaleX + _pan.X, second.Position[1] * scaleY + _pan.Y);
+                if (sleeve) context.DrawLine(ColonySleeve, start, end);
+                context.DrawLine(sleeve ? ColonyCore : ClassicTie, start, end);
             }
         }
         foreach (var shot in _snapshot.Shots)
@@ -962,6 +1233,26 @@ public sealed class WorldViewport : Control
                 _ => ShotOwnerColor(shot.Owner),
             };
             var end = new Point(shot.End[0] * scaleX + _pan.X, shot.End[1] * scaleY + _pan.Y);
+            // Distinguish an airborne courier from an ordinary point shot at play
+            // scale. The saved-color endpoint and typed impacts remain authoritative.
+            if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 1
+                && IsOnScreen(end, _zoom >= 2 ? 19 : 4))
+            {
+                if (_zoom >= 2)
+                {
+                    var shellRadius = Math.Clamp(2.5 * _zoom, 5, 18);
+                    MicroscopePlate.Draw(context, end, shellRadius, 0, MicroscopePlate.Virus,
+                        new SolidColorBrush(color), _objectiveDpi);
+                }
+                else if (!shot.ImpactFlash)
+                {
+                    var halfWidth = nativeDrawWidth / 2;
+                    var center = shot.Color.HasValue
+                        ? new Point(Math.Floor(end.X) + halfWidth, Math.Floor(end.Y) + halfWidth)
+                        : end;
+                    MicroscopePlate.DrawCompactCourier(context, center);
+                }
+            }
             if (!drawFlash && shot.Color is not null)
             {
                 // Native saved-color shots use source PSet, with DrawWidth capped at two pixels.
@@ -970,13 +1261,18 @@ public sealed class WorldViewport : Control
                     new Rect(Math.Floor(end.X), Math.Floor(end.Y), nativeDrawWidth, nativeDrawWidth));
                 continue;
             }
-            var pen = new Pen(new SolidColorBrush(color), drawFlash ? 1.2 : 1.0);
+            var pigment = new SolidColorBrush(color);
+            var pen = new Pen(pigment, drawFlash ? 1.2 : 1.0);
             if (drawFlash)
             {
                 var start = new Point(shot.Start[0] * scaleX + _pan.X, shot.Start[1] * scaleY + _pan.Y);
                 var radius = Math.Clamp(20.0 * Math.Min(scaleX, scaleY), 2.0, 8.0);
                 // Source FillStyle0/FillColor produces a solid typed-color flash.
-                context.DrawEllipse(new SolidColorBrush(color), pen, start, radius, radius);
+                context.DrawEllipse(pigment, pen, start, radius, radius);
+                if (RenderSkins && !OldColors && _snapshot.Organisms.Count != 0 &&
+                    _frameContacts.Count < MaxContactGlints && IsOnScreen(start, 26))
+                    _frameContacts.Add(MicroscopeContact.At(start, shot.Velocity, scaleX, scaleY, radius, _zoom,
+                        pigment, openSpark: _snapshot.NativeCycle.HasValue && shot.Kind == -2 && _zoom >= 1 && _zoom < 2));
             }
             else
             {
@@ -1035,7 +1331,7 @@ public sealed class WorldViewport : Control
                 radius,
                 radius);
         }
-        if (!ShowDeathPoffs) return;
+        if (!ShowDeathPoffs || _snapshot.Corpses.Count == 0) return;
         var arenaBodies = _snapshot.Organisms
             .Select(robot => (robot.UniqueId, robot.Position[0], robot.Position[1])).ToHashSet();
         foreach (var corpse in _snapshot.Corpses)
@@ -1086,6 +1382,25 @@ public sealed class WorldViewport : Control
             start.X + organism.Velocity[0] * scaleX * _zoom * 12,
             start.Y + organism.Velocity[1] * scaleY * _zoom * 12);
         context.DrawLine(pen, start, end);
+        if (!ForegroundSelection) return;
+
+        // An arrowhead marks the existing measured velocity in the direction of
+        // travel, not the cell's own heading. A short or stationary vector stays
+        // quiet. When the line extends far, keep the tip near the selected cell.
+        var flow = new Vector(end.X - start.X, end.Y - start.Y);
+        var length = flow.Length;
+        var clearance = Math.Max(16, _focusBodyRadius + 8);
+        if (!double.IsFinite(length) || length < clearance) return;
+        var forward = flow / length;
+        var lateral = new Vector(-forward.Y, forward.X);
+        var tip = start + forward * Math.Min(length, clearance + 10);
+        var root = tip - forward * 5.4;
+        var left = root + lateral * 3.0;
+        var right = root - lateral * 3.0;
+        context.DrawLine(VelocityTipShadow, left, tip);
+        context.DrawLine(VelocityTipShadow, right, tip);
+        context.DrawLine(VelocityTipInk, left, tip);
+        context.DrawLine(VelocityTipInk, right, tip);
     }
 
     private void DrawResourceGauges(
@@ -1096,30 +1411,38 @@ public sealed class WorldViewport : Control
     {
         if (!overlay.ShowResourceGauges || overlay.Gauges.Count == 0
             || !_organismsByKey.TryGetValue(overlay.Gauges[0].Organism, out var organism)) return;
-            var center = ScreenPoint(organism.Position, scaleX, scaleY);
-            if (!IsOnScreen(center, 160)) return;
-            var width = 26.0;
-            var origin = new Point(center.X - width / 2, center.Y - 17);
-            for (var gaugeIndex = 0; gaugeIndex < overlay.Gauges.Count; gaugeIndex++)
-            {
-                var gauge = overlay.Gauges[gaugeIndex];
-                var row = gaugeIndex;
-                var rowOrigin = new Point(origin.X, origin.Y + row * 6);
-                context.FillRectangle(
-                    new SolidColorBrush(Color.Parse("#A0D0CEC5")),
-                    new Rect(rowOrigin, new Size(width, 3.5)));
-                context.FillRectangle(
-                    new SolidColorBrush(Color.Parse(gauge.Color)),
-                    new Rect(rowOrigin, new Size(width * gauge.Ratio, 3.5)));
-                var text = new FormattedText(
-                    gauge.Text,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    new Typeface(DesktopFonts.Heading),
-                    7,
-                    new SolidColorBrush(Color.Parse(gauge.Color)));
-                context.DrawText(text, new Point(origin.X + width + 4, rowOrigin.Y - 2));
-            }
+        var center = ScreenPoint(organism.Position, scaleX, scaleY);
+        if (!IsOnScreen(center, 160)) return;
+        var width = 26.0;
+        var top = center.Y - 17;
+        if (_focusBodyRadius > 28)
+        {
+            var stackHeight = 6 * overlay.Gauges.Count + 5;
+            top = center.Y - _focusBodyRadius - stackHeight;
+            if (top < 3) top = center.Y + _focusBodyRadius + 5;
+            top = Math.Clamp(top, 3, Math.Max(3, Bounds.Height - stackHeight));
+        }
+        var origin = new Point(center.X - width / 2, top);
+        for (var gaugeIndex = 0; gaugeIndex < overlay.Gauges.Count; gaugeIndex++)
+        {
+            var gauge = overlay.Gauges[gaugeIndex];
+            var row = gaugeIndex;
+            var rowOrigin = new Point(origin.X, origin.Y + row * 6);
+            context.FillRectangle(
+                new SolidColorBrush(Color.Parse("#A0D0CEC5")),
+                new Rect(rowOrigin, new Size(width, 3.5)));
+            context.FillRectangle(
+                new SolidColorBrush(Color.Parse(gauge.Color)),
+                new Rect(rowOrigin, new Size(width * gauge.Ratio, 3.5)));
+            var text = new FormattedText(
+                gauge.Text,
+                System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(DesktopFonts.Heading),
+                7,
+                new SolidColorBrush(Color.Parse(gauge.Color)));
+            context.DrawText(text, new Point(origin.X + width + 4, rowOrigin.Y - 2));
+        }
     }
 
     private bool IsOnScreen(Point center, double extent) =>

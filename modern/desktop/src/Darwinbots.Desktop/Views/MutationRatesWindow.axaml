@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:typography="using:Darwinbots.Desktop"
+<Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:typography="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.MutationRatesWindow"
         Title="Detailed Mutation Rates" Width="980" Height="720" MinWidth="820" MinHeight="600"
         WindowStartupLocation="CenterOwner" Background="#F4F0E6">
@@ -29,7 +29,7 @@
               <CheckBox x:Name="GlobalMutationsEnabled" Content="Enable mutations"/>
               <Grid ColumnDefinitions="*,150" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
                 <TextBlock Text="Current multiplier" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="GlobalMultiplier" Minimum="0" Maximum="100" Increment="0.05" FormatString="0.#####"/>
+                <controls:SettingSlider AutomationProperties.Name="Global Multiplier" Grid.Column="1" x:Name="GlobalMultiplier" Minimum="0" Maximum="100" Increment="0.05" FormatString="0.#####"/>
                 <TextBlock Grid.Row="1" Text="Oscillation mode" VerticalAlignment="Center"/>
                 <ComboBox Grid.Row="1" Grid.Column="1" x:Name="GlobalOscillationMode" HorizontalAlignment="Stretch" AutomationProperties.Name="Oscillation mode"/>
                 <TextBlock Grid.Row="2" Text="High-rate cycles" VerticalAlignment="Center"/>
@@ -45,11 +45,11 @@
               <CheckBox x:Name="Enabled" Content="Class enabled"/>
               <Grid ColumnDefinitions="*,150" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
                 <TextBlock Text="One in N" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="OneIn" Minimum="1" Maximum="1000000000000000000" Increment="1" FormatString="0.###"/>
+                <controls:SettingSlider AutomationProperties.Name="one in" Grid.Column="1" x:Name="OneIn" Minimum="1" Maximum="1000000000000000000" Increment="1" FormatString="0.###"/>
                 <TextBlock Grid.Row="1" Text="Gaussian mean" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="Mean" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" FormatString="0.###"/>
+                <controls:SettingSlider AutomationProperties.Name="Mean" Grid.Row="1" Grid.Column="1" x:Name="Mean" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" FormatString="0.###"/>
                 <TextBlock Grid.Row="2" Text="Gaussian standard deviation" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="StdDev" Minimum="0" Maximum="1000000000" Increment="0.1" FormatString="0.###"/>
+                <controls:SettingSlider AutomationProperties.Name="Std Dev" Grid.Row="2" Grid.Column="1" x:Name="StdDev" Minimum="0" Maximum="1000000000" Increment="0.1" FormatString="0.###"/>
               </Grid>
               <Grid x:Name="PreferencePanel" ColumnDefinitions="*,150" Margin="0,4,0,0">
                 <TextBlock Text="Change value vs token type" VerticalAlignment="Center"/>
@@ -63,12 +63,12 @@
               <TextBlock Classes="section" Text="CATEGORY DISTRIBUTION"/>
               <TextBlock Classes="muted" Text="Percent of replacement outcomes. The six values must total 100%." TextWrapping="Wrap"/>
               <Grid ColumnDefinitions="*,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
-                <TextBlock Text="Number" VerticalAlignment="Center"/><NumericUpDown Grid.Column="1" x:Name="NumberCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
-                <TextBlock Grid.Row="1" Text="Dereference" VerticalAlignment="Center"/><NumericUpDown Grid.Row="1" Grid.Column="1" x:Name="DereferenceCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
-                <TextBlock Grid.Row="2" Text="Operator" VerticalAlignment="Center"/><NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="OperatorCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
-                <TextBlock Grid.Row="3" Text="Logic" VerticalAlignment="Center"/><NumericUpDown Grid.Row="3" Grid.Column="1" x:Name="LogicCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
-                <TextBlock Grid.Row="4" Text="Comparison" VerticalAlignment="Center"/><NumericUpDown Grid.Row="4" Grid.Column="1" x:Name="ComparisonCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
-                <TextBlock Grid.Row="5" Text="Flow" VerticalAlignment="Center"/><NumericUpDown Grid.Row="5" Grid.Column="1" x:Name="FlowCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Text="Number" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Number Category" Grid.Column="1" x:Name="NumberCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Grid.Row="1" Text="Dereference" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Dereference Category" Grid.Row="1" Grid.Column="1" x:Name="DereferenceCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Grid.Row="2" Text="Operator" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Operator Category" Grid.Row="2" Grid.Column="1" x:Name="OperatorCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Grid.Row="3" Text="Logic" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Logic Category" Grid.Row="3" Grid.Column="1" x:Name="LogicCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Grid.Row="4" Text="Comparison" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Comparison Category" Grid.Row="4" Grid.Column="1" x:Name="ComparisonCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
+                <TextBlock Grid.Row="5" Text="Flow" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Flow Category" Grid.Row="5" Grid.Column="1" x:Name="FlowCategory" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.##'%'"/>
               </Grid>
               <TextBlock x:Name="CategoryTotal" Classes="muted" HorizontalAlignment="Right"/>
             </StackPanel>

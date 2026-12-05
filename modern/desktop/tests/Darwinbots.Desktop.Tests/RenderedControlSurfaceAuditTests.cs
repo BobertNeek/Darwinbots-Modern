@@ -829,22 +829,22 @@ public sealed class RenderedControlSurfaceAuditTests
 
             var rowNumbers = rowControls.OfType<NumericUpDown>()
                 .Where(control => control.IsEffectivelyVisible && ReferenceEquals(control.DataContext, firstRow)).ToArray();
-            Assert.Equal(2, rowNumbers.Length);
-            AssertKeyboardIncrement(window, rowNumbers[0]);
-            AssertKeyboardIncrement(window, rowNumbers[1]);
+            Assert.Equal(3, rowNumbers.Length);
+            var founder = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Initial count");
+            var energy = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Initial energy");
+            var rate = Assert.Single(rowNumbers, n => AutomationProperties.GetName(n) == "Legacy mutation rate");
+            AssertKeyboardIncrement(window, founder);
+            AssertKeyboardIncrement(window, energy);
 
-            var slider = rowControls.OfType<Slider>().First(control => ReferenceEquals(control.DataContext, firstRow));
+            var slider = Assert.Single(rate.GetVisualDescendants().OfType<Slider>(), control => control.Name == "SettingTrack");
             DragSlider(window, slider, 0.20);
             var lowMutationRate = firstRow.MutationRate;
             DragSlider(window, slider, 0.80);
             var highMutationRate = firstRow.MutationRate;
-            Assert.True(
-                highMutationRate > lowMutationRate + 40,
+            Assert.True(highMutationRate > lowMutationRate + 40,
                 $"Mutation slider did not traverse its range: low={lowMutationRate:0.##}, high={highMutationRate:0.##}.");
-            var mutationLabel = rowControls.OfType<TextBlock>()
-                .First(control => ReferenceEquals(control.DataContext, firstRow)
-                    && control.Text?.Contains('%', StringComparison.Ordinal) == true);
-            Assert.Contains('%', mutationLabel.Text!);
+            var readout = Assert.Single(rate.GetVisualDescendants().OfType<Button>(), button => button.Name == "SettingReadout");
+            Assert.Contains('%', Assert.IsType<string>(readout.Content));
 
             var remove = rowControls.OfType<Button>()
                 .Last(control => control.IsEffectivelyVisible && control.Tag is SetupSpeciesRow);
@@ -859,7 +859,7 @@ public sealed class RenderedControlSurfaceAuditTests
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "PopulationCap"));
             AssertKeyboardIncrement(window, Named<NumericUpDown>(window, "VegetablePopulationCap"));
             AssertComboSelection(window, Named<ComboBox>(window, "Backend"), 1);
-            AssertComboSelection(window, Named<ComboBox>(window, "Speed"), 1);
+            AssertSpeedSelection(window, Named<PlaybackSlider>(window, "Speed"), 1);
 
             Click(window, Named<RadioButton>(window, "ZerobotMode"));
             var sustenance = Named<ComboBox>(window, "Sustenance");
@@ -895,7 +895,7 @@ public sealed class RenderedControlSurfaceAuditTests
 
             ActivateMenu(Named<MenuItem>(window, "NewWorldMenuItem"));
             Assert.True(Named<RadioButton>(window, "StarterMode").IsChecked);
-            Assert.Equal(3, Named<ComboBox>(window, "Speed").SelectedIndex);
+            Assert.Equal(3, Named<PlaybackSlider>(window, "Speed").SelectedIndex);
             Capture(window, "setup-exercised.png");
             window.Close();
 
@@ -1349,10 +1349,11 @@ public sealed class RenderedControlSurfaceAuditTests
     }
 
     [Theory]
+    [InlineData(720)]
     [InlineData(760)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public async Task RuntimeUsesOneScrollableToolbarWithoutDuplicateTransportActions(int width)
+    public async Task RuntimePinsPlaybackWhileNavigatingLabToolsWithoutDuplicateActions(int width)
     {
         await DesktopTestApplication.Session.Dispatch(() =>
         {
@@ -1360,6 +1361,7 @@ public sealed class RenderedControlSurfaceAuditTests
             try
             {
                 ShowForInteraction(window, width, 900);
+                RenderedSliderInput.ShowLabDetails(window);
                 var toolbar = Named<StackPanel>(window, "LegacyToolbar");
                 var scroller = Named<ScrollViewer>(window, "LegacyToolbarScroller");
                 var shell = Named<Border>(window, "RuntimeToolbarShell");
@@ -1368,13 +1370,16 @@ public sealed class RenderedControlSurfaceAuditTests
                 Assert.Equal(0, Named<Grid>(window, "MainSurfaceGrid").RowDefinitions[1].ActualHeight);
                 Assert.True(scroller.Extent.Width > scroller.Viewport.Width);
 
-                var buttons = toolbar.Children.OfType<Button>().ToArray();
+                var buttons = shell.GetVisualDescendants().OfType<Button>().ToArray();
                 foreach (var action in new[] { "RUN", "PAUSE", "STEP", "LOAD", "SAVE", "GRAPHS", "CONTEST RESULTS", "TRAY" })
                     Assert.Single(buttons, button => Equals(button.Content, action));
 
+                var clock = Named<StackPanel>(window, "ClockControls");
+                foreach (var name in new[] { "RunButton", "PauseButton", "StepButton", "RuntimeSpeed", "TurboButton" })
+                    Assert.Contains(clock, Named<Control>(window, name).GetVisualAncestors());
                 foreach (var name in new[]
                 {
-                    "RunButton", "PauseButton", "StepButton", "ImportButton", "RuntimeSpeed", "BackendButton",
+                    "ImportButton", "BackendButton",
                     "ToolbarSlot09", "ToolbarSlot10", "ToolbarSlot11", "ToolbarSlot12", "ToolbarSlot13", "ToolbarSlot14",
                     "ToolbarSlot16", "ToolbarSlot17", "ToolbarSlot18", "ToolbarSlot21", "IgnoreErrorsToggle",
                 })
@@ -1383,14 +1388,43 @@ public sealed class RenderedControlSurfaceAuditTests
                 foreach (var obsoleteDuplicate in new[] { "ToolbarSlot02", "ToolbarSlot03", "ToolbarSlot05", "ToolbarSlot06", "ToolbarSlot07", "ToolbarSlot19", "ToolbarSlot23", "ToolbarSlot24", "ContestIndicator" })
                     Assert.Null(window.FindControl<Control>(obsoleteDuplicate));
 
-                // The transport style is 34px high; ordinary buttons use the
-                // theme height and are centered in the same toolbar row.
+                // Navigate with real pointer and keyboard actions. No drawer, proxy click
+                // or lateral panning back to the clock is necessary.
                 var runButton = Named<Button>(window, "RunButton");
-                var graphicsButton = Named<Button>(window, "ToolbarSlot14");
-                var run = runButton.TranslatePoint(new Point(runButton.Bounds.Width / 2, runButton.Bounds.Height / 2), window);
-                var graphics = graphicsButton.TranslatePoint(new Point(graphicsButton.Bounds.Width / 2, graphicsButton.Bounds.Height / 2), window);
-                Assert.True(run.HasValue && graphics.HasValue);
-                Assert.InRange(Math.Abs(run.Value.Y - graphics.Value.Y), 0, 1);
+                var initialRun = RenderedSliderInput.LayoutOrigin(window, runButton);
+                var tools = new[]
+                {
+                    ("JumpObserve", "GraphsButton"), ("JumpTuning", "ToolbarSlot09"),
+                    ("JumpSpecimens", "ImportButton"), ("JumpWorld", "ToolbarSlot01"),
+                };
+                foreach (var (jumpName, targetName) in tools)
+                {
+                    var jump = Named<Button>(window, jumpName);
+                    if (jumpName == "JumpTuning")
+                    {
+                        Assert.True(jump.Focus());
+                        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                    }
+                    else Click(window, jump);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    var target = Named<Control>(window, targetName);
+                    Assert.Same(target, window.FocusManager.GetFocusedElement());
+                    var x = target.TranslatePoint(default, scroller)!.Value.X;
+                    Assert.InRange(x, -1, scroller.Viewport.Width - target.Bounds.Width + 1);
+                    Assert.Equal(initialRun, RenderedSliderInput.LayoutOrigin(window, runButton));
+                    if (jumpName != "JumpWorld") Assert.True(scroller.Offset.X > 0);
+                    else Assert.InRange(scroller.Offset.X, 0, 1);
+                    if (jumpName != "JumpSpecimens") continue;
+                    var offset = scroller.Offset.X;
+                    Click(window, runButton);
+                    Assert.True(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
+                    Click(window, Named<Button>(window, "PauseButton"));
+                    Assert.False(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
+                    Assert.Equal(offset, scroller.Offset.X);
+                    Capture(window, $"lab-clock-specimens-{width}.png");
+                }
                 Assert.True(Named<WorldViewport>(window, "Viewport").Bounds.Height > 250);
                 Capture(window, $"single-runtime-toolbar-{width}.png");
             }
@@ -1448,11 +1482,17 @@ public sealed class RenderedControlSurfaceAuditTests
             Assert.True(Named<WorldViewport>(window, "Viewport").IsVisible);
             Click(window, Named<Button>(window, "PauseButton"));
 
-            AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 2);
+            AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 2);
             Click(window, Named<Button>(window, "BackendButton"));
             Click(window, Named<Button>(window, "ImportButton"));
             Click(window, Named<Button>(window, "SaveButton"));
+            // These commands serialize around the shared file dialog. A second
+            // immediate click can be correctly rejected while Save is in flight.
+            await WaitFor(() => viewModel.Status == "SAVED" && storage.SavedSimulation is not null,
+                () => $"Save did not finish before Load: {viewModel.Status}");
             Click(window, Named<Button>(window, "LoadButton"));
+            await WaitFor(() => viewModel.Status == "LOADED" && engine.Calls.Contains("Load"),
+                () => $"Load did not finish: {viewModel.Status}");
 
             ToggleAndAssert(window, Named<CheckBox>(window, "ToroidalWorldToggle"));
             ToggleAndAssert(window, Named<CheckBox>(window, "RenderWasteToggle"));
@@ -1918,9 +1958,9 @@ public sealed class RenderedControlSurfaceAuditTests
                     System.Text.Json.JsonSerializer.Serialize(engine.MutationUpdates.Last()));
                 Assert.Contains("LIVE SETTINGS APPLIED", viewModel.Status, StringComparison.Ordinal);
 
-                AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 1);
-                Assert.Contains("5 TICKS/FRAME", viewModel.Status, StringComparison.Ordinal);
-                AssertComboSelection(window, Named<ComboBox>(window, "RuntimeSpeed"), 3);
+                AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 1);
+                Assert.Contains("5 TICKS/UPDATE", viewModel.Status, StringComparison.Ordinal);
+                AssertSpeedSelection(window, Named<PlaybackSlider>(window, "RuntimeSpeed"), 3);
                 Assert.Contains("MAXIMUM", viewModel.Status, StringComparison.Ordinal);
                 Click(window, Named<Button>(window, "RunButton"));
                 Assert.True(Field<DispatcherTimer>(window, "_runTimer").IsEnabled);
@@ -2205,6 +2245,17 @@ public sealed class RenderedControlSurfaceAuditTests
         Assert.True(numeric.Value > before, $"{numeric.Name} did not increment from {before}.");
     }
 
+    private static void AssertSpeedSelection(Window window, PlaybackSlider slider, int index)
+    {
+        StabilizeForInput(window, slider);
+        slider.SelectedIndex = index - 1;
+        slider.Focus();
+        window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(index, slider.SelectedIndex);
+    }
+
     private static void AssertComboSelection(Window window, ComboBox combo, int targetIndex)
     {
         StabilizeForInput(window, combo);
@@ -2415,7 +2466,7 @@ internal sealed class AuditEngineClientFactory(bool includeWorldObjects = true, 
     }
 }
 
-internal sealed class AuditEngineClient : IEngineClient
+internal class AuditEngineClient : IEngineClient
 {
     private ulong _tick;
     private string _backend = "CPU";
@@ -2493,7 +2544,7 @@ internal sealed class AuditEngineClient : IEngineClient
         return spare;
     }
 
-    public EngineCapabilities Capabilities() => new(1, _backend, true, null);
+    public virtual EngineCapabilities Capabilities() => new(1, _backend, true, null);
     public void Tick(uint count = 1)
     {
         _tick += count;
@@ -2583,7 +2634,7 @@ internal sealed class AuditEngineClient : IEngineClient
         Calls.Enqueue($"Reproduce:{firstSlot}:{firstGeneration}");
         return new OrganismKey(41, 0);
     }
-    public void SwitchBackend(string backend) { _backend = backend.ToUpperInvariant(); Calls.Enqueue($"Switch:{backend}"); }
+    public virtual void SwitchBackend(string backend) { _backend = backend.ToUpperInvariant(); Calls.Enqueue($"Switch:{backend}"); }
     public void AddObstacle(ObstacleSnapshot obstacle) { Calls.Enqueue("AddObstacle"); _snapshot = _snapshot with { Obstacles = [.. _snapshot.Obstacles, obstacle] }; }
     public void UpdateObstacle(ObstacleSnapshot obstacle) { Calls.Enqueue("UpdateObstacle"); _snapshot = _snapshot with { Obstacles = _snapshot.Obstacles.Select(value => value.Id == obstacle.Id ? obstacle : value).ToArray() }; }
     public void RemoveObstacle(uint id) { Calls.Enqueue($"RemoveObstacle:{id}"); _snapshot = _snapshot with { Obstacles = _snapshot.Obstacles.Where(value => value.Id != id).ToArray() }; }

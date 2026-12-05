@@ -63,7 +63,20 @@ public interface IDesktopStorageService
     Task<bool> SaveOrganismAsync(TopLevel owner, string suggestedFileName, Func<Stream, Task> writeAsync,
         string? mainDirectory = null);
     string? FindLatestAutosave();
+    (string? Path, bool SkippedNewer) FindLatestAutosaveForRecovery() =>
+        (FindLatestAutosave(), false);
+    IEnumerable<string> EnumerateAutosaveRecoveryCandidates() =>
+        FindLatestAutosave() is { } path ? [path] : [];
+    bool CanUseRecoveryArtifact(string path) => File.Exists(path);
     Task SaveAutosaveAsync(ReadOnlyMemory<byte> save);
+    async Task<string?> SaveCapturedAutosaveAsync(AutosaveCapture capture)
+    {
+        await SaveAutosaveAsync(capture.Bytes);
+        return FindLatestAutosave();
+    }
+    Task<byte[]> ReadAutosaveRecoveryCandidateAsync(string path, CancellationToken cancellationToken) =>
+        File.ReadAllBytesAsync(path, cancellationToken);
+    Task<string?> AcknowledgeReopenedAutosaveAsync(AutosaveCapture capture, string? reopenedPath = null) => Task.FromResult(reopenedPath);
     Task<string?> ArchiveLatestAutosaveAsync(DateTime localBoundary, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     bool SupportsLastExitSimulation => false;
     string? FindLastExitSimulation() => null;
@@ -80,6 +93,9 @@ public interface IDesktopStorageService
     Task MarkFirstRunCompleteAsync() => Task.CompletedTask;
     string? FindLastStart() => null;
     Task SaveLastStartAsync(ReadOnlyMemory<byte> settings) => Task.CompletedTask;
+    // Only official startup-recipe writers participate. Providers without one are unaffected.
+    Task<bool> RepairLastStartRecoverySourceAsync(string startupId, string admittedPath, string? verifiedPath) =>
+        Task.FromResult(true);
     GlobalSettings? LoadGlobalSettings() => null;
     Task SaveGlobalSettingsAsync(GlobalSettings settings) => Task.CompletedTask;
     bool? LoadGraphClosePreference() => null;

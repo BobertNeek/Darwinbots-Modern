@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Bot workshop"
+        Width="510" Height="480" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource WindowBrush}">
+    <StackPanel Margin="18,16,18,8" Spacing="4">
+      <TextBlock Text="Build a founder" FontSize="23" FontWeight="SemiBold"/>
+      <TextBlock Text="Choose how it lives. Its offspring inherit its DNA and can evolve from there."
+                 TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="18,4,18,8" Spacing="8">
+        <StackPanel x:Name="StartingRecipePanel" IsVisible="False" Spacing="4">
+          <TextBlock x:Name="StartingRecipeSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
+          <TextBlock Text="This makes a new draft. It won’t change the selected cell or copy its later DNA changes."
+                     TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+          <Button x:Name="UseStartingRecipeButton" Content="Use its starting recipe" Click="UseStartingRecipeClicked"
+                  AutomationProperties.Name="Use the selected founder’s starting recipe"/>
+        </StackPanel>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Name" FontWeight="SemiBold"/>
+            <TextBox x:Name="FounderName" Watermark="Your bot’s name" MaxLength="36" AutomationProperties.Name="Founder name"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="How it survives" FontWeight="SemiBold"/>
+            <ComboBox x:Name="StyleSelector" SelectionChanged="StyleChanged" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="Founder behavior">
+              <ComboBoxItem Content="Grazer"/>
+              <ComboBoxItem Content="Roamer"/>
+              <ComboBoxItem Content="Sun cell"/>
+            </ComboBox>
+          </StackPanel>
+        </Grid>
+        <StackPanel x:Name="DraftActions" IsVisible="False" Spacing="3">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SaveWorkshopDraftButton" Content="Save draft" Click="SaveWorkshopDraftClicked"
+                    ToolTip.Tip="Save these starting settings without adding a founder."/>
+            <Button x:Name="LoadWorkshopDraftButton" Content="Load draft…" Click="LoadWorkshopDraftClicked"
+                    ToolTip.Tip="Open a saved set of starting settings without adding a founder."/>
+          </StackPanel>
+          <TextBlock x:Name="WorkshopDraftStatus" IsVisible="False" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+        <StackPanel x:Name="ThrustPanel" Spacing="2">
+          <TextBlock x:Name="ThrustReadout" FontWeight="SemiBold"/>
+          <Slider x:Name="ThrustSlider" Minimum="0" Maximum="60" Value="30" SmallChange="5" LargeChange="10"
+                  TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+                  AutomationProperties.Name="Swimming effort"/>
+        </StackPanel>
+        <StackPanel Spacing="2">
+          <TextBlock x:Name="EnergyReadout" FontWeight="SemiBold"/>
+          <Slider x:Name="EnergySlider" Minimum="1000" Maximum="12000" Value="5000" SmallChange="500" LargeChange="2000"
+                  TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+                  AutomationProperties.Name="Energy at release"/>
+        </StackPanel>
+        <StackPanel Spacing="2">
+          <TextBlock x:Name="SplitReadout" FontWeight="SemiBold"/>
+          <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="500" LargeChange="2000"
+                  TickFrequency="500" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
+                  AutomationProperties.Name="Energy before splitting"/>
+          <TextBlock x:Name="SplitHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+        </StackPanel>
+        <Expander Header="See generated DNA" IsExpanded="False" HorizontalAlignment="Stretch">
+          <TextBox x:Name="DnaPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                   Height="136" FontFamily="monospace" AutomationProperties.Name="Generated DNA"/>
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" Background="{DynamicResource ToolbarBrush}" Padding="10,8">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="ErrorText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" IsCancel="True" Click="CancelClicked"/>
+        <Button x:Name="ReleaseButton" Grid.Column="2" Content="Release into pond" IsDefault="True" Click="ReleaseClicked"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

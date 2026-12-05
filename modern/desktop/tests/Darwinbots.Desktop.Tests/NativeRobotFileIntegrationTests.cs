@@ -221,6 +221,7 @@ public sealed class NativeRobotFileIntegrationTests
 
                 ShowInfo(first);
                 await WaitFor(() => memory.Text?.EndsWith("\t-713\r\n", StringComparison.Ordinal) == true);
+                var savedTick = session.LatestSnapshot.Tick;
                 var save = await session.SaveAsync();
                 watch.IsChecked = true;
                 await session.StepAsync();
@@ -258,14 +259,31 @@ public sealed class NativeRobotFileIntegrationTests
                 Assert.Equal("This robot is dead", memory.Text);
                 Assert.Equal("This robot is dead", memoryBeforeNextStep);
 
+                var retired = session.LatestSnapshot;
                 var restore = typeof(MainWindow).GetMethod("LoadSimulationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                await Assert.IsAssignableFrom<Task>(restore.Invoke(window, [save]));
-                Assert.Contains(session.LatestSnapshot.Organisms,
-                    actor => actor.Slot == first.Slot && actor.Generation == first.Generation);
-                Assert.Null(model.SelectedKey);
-                Assert.Empty(memory.Text!);
-                ShowInfo(first);
-                await WaitFor(() => memory.Text?.EndsWith("\t-713\r\n", StringComparison.Ordinal) == true);
+                using (var delivery = new DeferredMainWorldPublication(session, info,
+                    snapshot => snapshot.Tick == savedTick && snapshot.Organisms.Any(actor =>
+                        actor.Slot == first.Slot && actor.Generation == first.Generation)))
+                {
+                    await Assert.IsAssignableFrom<Task>(restore.Invoke(window, [save]));
+                    Assert.True(delivery.HasPending);
+                    Assert.Contains(session.LatestSnapshot.Organisms,
+                        actor => actor.Slot == first.Slot && actor.Generation == first.Generation);
+                    Assert.Equal(2, model.Population);
+                    Assert.Equal(2, Field<EngineSnapshot>(window.FindControl<WorldViewport>("Viewport")!, "_snapshot").Population);
+                    Assert.Null(model.SelectedKey);
+                    Assert.Empty(memory.Text!);
+                    ShowInfo(first);
+                    Assert.Equal(first, model.SelectedKey);
+                    Assert.EndsWith("\t-713\r\n", memory.Text!);
+                    // The inspector receives an authentic retired frame after the new selection.
+                    delivery.DeliverRetiredInspectorFrame(retired);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Assert.EndsWith("\t-713\r\n", memory.Text!);
+                }
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(first, model.SelectedKey);
+                Assert.EndsWith("\t-713\r\n", memory.Text!);
                 await session.ConfigureLocalModeAsync(LocalModeConfig.Default);
                 await session.RestartLocalModeAsync();
                 await WaitFor(() => model.LocalMode.RestartCount == 1 && model.SelectedKey is null
@@ -826,6 +844,43 @@ public sealed class NativeRobotFileIntegrationTests
     private sealed class FixedFactory(IEngineClient engine) : IEngineClientFactory
     {
         public IEngineClient Create(WorldSetupOptions setup) => engine;
+    }
+
+    private sealed class DeferredMainWorldPublication : IDisposable
+    {
+        private static readonly FieldInfo EventField = typeof(SimulationSession)
+            .GetField("SnapshotPublished", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        private readonly SimulationSession _session;
+        private readonly Action<EngineSnapshot> _original;
+        private readonly Action<EngineSnapshot> _main;
+        private readonly Action<EngineSnapshot> _inspector;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<EngineSnapshot> _pending = new();
+
+        public DeferredMainWorldPublication(SimulationSession session, RobotDetailsWindow inspector,
+            Func<EngineSnapshot, bool> shouldDefer)
+        {
+            _session = session;
+            _original = (Action<EngineSnapshot>)EventField.GetValue(session)!;
+            var observers = _original.GetInvocationList().Cast<Action<EngineSnapshot>>().ToArray();
+            _main = Assert.Single(observers, observer => observer.Target != inspector);
+            _inspector = Assert.Single(observers, observer => observer.Target == inspector);
+            EventField.SetValue(session, (Action<EngineSnapshot>)(snapshot =>
+            {
+                if (shouldDefer(snapshot)) _pending.Enqueue(snapshot);
+                else _main(snapshot);
+                _inspector(snapshot);
+            }));
+        }
+
+        public bool HasPending => !_pending.IsEmpty;
+
+        public void DeliverRetiredInspectorFrame(EngineSnapshot retired) => _inspector(retired);
+
+        public void Dispose()
+        {
+            EventField.SetValue(_session, _original);
+            while (_pending.TryDequeue(out var snapshot)) _main(snapshot);
+        }
     }
 
     private sealed class MenuInputSynchronizationContext(TaskCompletionSource continuationQueued) : SynchronizationContext

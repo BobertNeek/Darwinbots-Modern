@@ -15,7 +15,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _cycleLabel = "0";
     private int _population;
     private string _backend = "STARTING";
+    private string _backendBadge = "STARTING";
+    private string _backendHelp = "Waiting for the simulation engine.";
+    private EngineCapabilities? _displayedComputeCapabilities;
     private string _status = "INITIALIZING ENGINE";
+    private string? _playStatusSummary;
+    private bool _showPlayStatusSummary;
     private string _selectedId = "NONE";
     private string _selectedColor = "#858982";
     private int _selectedEnergy;
@@ -41,6 +46,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private int _selectedParalyzed;
     private int _selectedPoisoned;
     private string _selectedVelocity = "0.0, 0.0";
+    private const string SelectCellHint = "Click a cell, then choose Cell info.";
+    private string _selectedCellCaption = SelectCellHint;
+    private bool _canFindOffspring;
+    private string _findOffspringLabel = "Find newborn";
+    private string _evolutionSummary = "Evolution · Waiting for a world";
+    private string _evolutionCell = "Click a cell to see its family.";
     private string _selectedParents = "NONE / NONE";
     private string _selectedActivity = "NONE";
     private double _ticksPerSecond;
@@ -77,7 +88,31 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public string CycleLabel { get => _cycleLabel; private set => Set(ref _cycleLabel, value); }
     public int Population { get => _population; private set => Set(ref _population, value); }
     public string Backend { get => _backend; private set => Set(ref _backend, value); }
-    public string Status { get => _status; set => Set(ref _status, value); }
+    public string BackendBadge { get => _backendBadge; private set => Set(ref _backendBadge, value); }
+    public string BackendHelp { get => _backendHelp; private set => Set(ref _backendHelp, value); }
+    public string Status { get => _status; set => PublishStatus(value); }
+    public string StatusForDisplay => _showPlayStatusSummary ? _playStatusSummary ?? _status : _status;
+
+    internal void ShowPlayStatusSummary(bool show)
+    {
+        var before = StatusForDisplay;
+        _showPlayStatusSummary = show;
+        NotifyDisplayStatusChanged(before);
+    }
+
+    internal void PublishStatus(string status, string? playSummary = null)
+    {
+        var before = StatusForDisplay;
+        _playStatusSummary = playSummary;
+        Set(ref _status, status, nameof(Status));
+        NotifyDisplayStatusChanged(before);
+    }
+
+    private void NotifyDisplayStatusChanged(string before)
+    {
+        if (before != StatusForDisplay)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusForDisplay)));
+    }
     public string SelectedId { get => _selectedId; private set => Set(ref _selectedId, value); }
     public string SelectedColor { get => _selectedColor; private set => Set(ref _selectedColor, value); }
     public int SelectedEnergy { get => _selectedEnergy; private set => Set(ref _selectedEnergy, value); }
@@ -103,6 +138,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public int SelectedParalyzed { get => _selectedParalyzed; private set => Set(ref _selectedParalyzed, value); }
     public int SelectedPoisoned { get => _selectedPoisoned; private set => Set(ref _selectedPoisoned, value); }
     public string SelectedVelocity { get => _selectedVelocity; private set => Set(ref _selectedVelocity, value); }
+    public string SelectedCellCaption { get => _selectedCellCaption; private set => Set(ref _selectedCellCaption, value); }
+    public bool CanFindOffspring { get => _canFindOffspring; private set => Set(ref _canFindOffspring, value); }
+    public string FindOffspringLabel { get => _findOffspringLabel; private set => Set(ref _findOffspringLabel, value); }
+    public string EvolutionSummary { get => _evolutionSummary; private set => Set(ref _evolutionSummary, value); }
+    public string EvolutionCell { get => _evolutionCell; private set => Set(ref _evolutionCell, value); }
     public string SelectedParents { get => _selectedParents; private set => Set(ref _selectedParents, value); }
     public string SelectedActivity { get => _selectedActivity; private set => Set(ref _selectedActivity, value); }
     public double TicksPerSecond { get => _ticksPerSecond; private set => Set(ref _ticksPerSecond, value); }
@@ -118,9 +158,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public OrganismSnapshot? SelectedOrganism => _selectedKey is { } key
-        ? _snapshot.Organisms.FirstOrDefault(organism => organism.Slot == key.Slot && organism.Generation == key.Generation)
-        : null;
+    internal OrganismSnapshot? FindPresentedOrganism(OrganismKey key) =>
+        _snapshot.Organisms.FirstOrDefault(organism => organism.Slot == key.Slot && organism.Generation == key.Generation);
+
+    public OrganismSnapshot? SelectedOrganism => _selectedKey is { } key ? FindPresentedOrganism(key) : null;
     public uint? SelectedSlot => _selectedKey?.Slot;
     public OrganismKey? SelectedKey => _selectedKey;
 
@@ -160,7 +201,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         CycleLabel = snapshot.NativeCycle?.ToString(CultureInfo.InvariantCulture)
             ?? snapshot.Tick.ToString(CultureInfo.InvariantCulture);
         Population = snapshot.Population;
-        Backend = snapshot.Backend;
+        PresentComputeBackend(snapshot);
         if (_selectedKey is null && !_selectionWasLost)
             _selectedKey = snapshot.PlayerBot.Enabled ? snapshot.PlayerBot.Focus : SelectDefaultOrganism(snapshot);
         if (_selectedKey is { } selected && !Contains(selected))
@@ -178,6 +219,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         Births = snapshot.Stats.Births;
         Deaths = snapshot.Stats.Deaths;
         Mutations = snapshot.Stats.Mutations;
+        uint? deepest = null;
+        foreach (var cell in snapshot.Organisms)
+        {
+            if (cell is { Exists: true, IsCorpse: false, IsHidden: false, LineageGeneration: { } depth }
+                && (deepest is null || depth > deepest.Value))
+                deepest = depth;
+        }
+        var family = deepest is { } generation ? $" · generation {generation:N0}" : string.Empty;
+        EvolutionSummary = $"Evolution · {Population:N0} alive · {snapshot.Stats.SelfReproductions:N0} natural births · {Deaths:N0} deaths · {Mutations:N0} mutations{family}";
         Shots = snapshot.Stats.ShotsFired;
         ProjectileImpacts = snapshot.Stats.ProjectileImpacts;
         PlantEnergyGenerated = snapshot.Stats.PlantEnergyGenerated;
@@ -270,9 +320,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         SelectedColor = selected is null ? "#858982" : $"#{selected.Phenotype.Color & 0x00ffffff:X6}";
         SelectedEnergy = selected?.Energy ?? 0;
         SelectedAge = selected?.Age ?? 0;
-        SelectedSpecies = selected is null || selected.Species >= _snapshot.Species.Count
-            ? "NONE"
-            : _snapshot.Species[(int)selected.Species].Name;
+        var species = selected is not null && selected.Species < _snapshot.Species.Count
+            ? _snapshot.Species[(int)selected.Species].Name : null;
+        SelectedSpecies = species ?? "NONE";
+        SelectedCellCaption = selected is null
+            ? SelectCellHint
+            : $"{(selected.Vegetable ? "Plant" : "Cell")} · {species ?? "Unknown species"}";
+        var hasSelectedChild = selected is { Offspring: > 0 } && PhylogenyModel.LatestLivingChild(_snapshot, selected) is not null;
+        CanFindOffspring = hasSelectedChild || (_snapshot.Stats.Births > 0 && PhylogenyModel.LatestLivingChild(_snapshot) is not null);
+        FindOffspringLabel = hasSelectedChild ? "Find offspring" : "Find newborn";
+        EvolutionCell = selected is { Exists: true, IsCorpse: false, IsHidden: false }
+            ? $"{SelectedCellCaption} · {(selected.LineageGeneration is { } depth ? $"generation {depth:N0}" : "generation unknown")} · {selected.Offspring:N0} offspring"
+            : "Click a cell to see its family.";
         SelectedBody = selected?.Body ?? 0;
         SelectedWaste = selected?.Waste ?? 0;
         SelectedShell = selected?.Shell ?? 0;
@@ -312,6 +371,54 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }) is { } selected
             ? new OrganismKey(selected.Slot, selected.Generation)
             : null;
+    }
+
+    // A switch finishes on the session worker. Its ordinary posted snapshot
+    // and the UI continuation are independently scheduled. Publish only the
+    // backend fields here so the completion and the displayed badge agree;
+    // never apply a whole extra frame or count a second simulation tick.
+    internal void PresentComputeBackend(EngineSnapshot snapshot)
+    {
+        if (Backend == snapshot.Backend && ReferenceEquals(_displayedComputeCapabilities, snapshot.ComputeCapabilities))
+            return;
+        Backend = snapshot.Backend;
+        _displayedComputeCapabilities = snapshot.ComputeCapabilities;
+        (BackendBadge, BackendHelp) = DescribeComputeBackend(Backend, _displayedComputeCapabilities);
+    }
+
+    internal static (string Badge, string Help) DescribeComputeBackend(string backend, EngineCapabilities? reported)
+    {
+        if (string.Equals(backend, "Gpu", StringComparison.OrdinalIgnoreCase))
+        {
+            const string switchCpu = " Select the backend button to switch to CPU.";
+            if (reported?.Adapter is { } adapter &&
+                string.Equals(reported.ActiveBackend, backend, StringComparison.OrdinalIgnoreCase))
+            {
+                var identity = $"{adapter.Name} ({adapter.Api})";
+                return adapter.DeviceType.ToUpperInvariant() switch
+                {
+                    "CPU" => ("Software GPU", $"Active: GPU compute through a software adapter on CPU: {identity}." + switchCpu),
+                    "DISCRETEGPU" or "INTEGRATEDGPU" => ("Hardware GPU", $"Active: hardware GPU compute adapter: {identity}. This is not a speed measurement." + switchCpu),
+                    "VIRTUALGPU" => ("Virtual GPU", $"Active: virtual GPU adapter: {identity}. Host hardware acceleration is unverified." + switchCpu),
+                    _ => ("GPU (unverified)", $"Active: GPU adapter: {identity}. Hardware acceleration is unverified." + switchCpu),
+                };
+            }
+            return ("GPU (unverified)", "Active: GPU compute path. The adapter type is not reported, so hardware acceleration is unverified." + switchCpu);
+        }
+        if (!string.Equals(backend, "Cpu", StringComparison.OrdinalIgnoreCase))
+            return ("BACKEND UNKNOWN", "The active simulation backend is not reported.");
+
+        const string tryGpu = " Select the backend button to try GPU compute.";
+        if (reported is { } capabilities
+            && string.Equals(capabilities.ActiveBackend, backend, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(capabilities.FallbackReason))
+        {
+            // Auto's receipt carries a policy reason, not a benchmark of this machine.
+            if (capabilities.GpuAvailable)
+                return ("CPU (Auto)", "Active: CPU under the current Auto policy. GPU compute is available as an opt-in; adapter type and speed are not implied." + tryGpu);
+            return ("CPU fallback", $"Active: CPU fallback. The GPU path was unavailable: {capabilities.FallbackReason}" + tryGpu);
+        }
+        return ("CPU", "Active: CPU. No GPU acceleration is in use." + tryGpu);
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

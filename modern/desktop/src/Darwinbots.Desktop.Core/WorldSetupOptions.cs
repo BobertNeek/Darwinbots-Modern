@@ -21,6 +21,8 @@ public sealed record Db2ShapeCreationOptions(bool Black, bool Transparent, bool 
 public sealed record WorldSetupOptions
 {
     public StartingMode StartingMode { get; init; } = StartingMode.StarterBotsAndVegetables;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PreferPondView { get; init; }
     public ZerobotSustenance ZerobotSustenance { get; init; } = ZerobotSustenance.DisabledMetabolism;
     public bool AutomaticZerobotProgression { get; init; } = true;
     public bool OrdinaryRestartOnExtinction { get; init; }

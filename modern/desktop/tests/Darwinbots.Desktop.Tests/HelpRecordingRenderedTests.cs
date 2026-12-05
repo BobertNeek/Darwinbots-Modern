@@ -148,10 +148,11 @@ public sealed class HelpRecordingRenderedTests
                 window.UpdateLayout();
                 var entrants = window.FindControl<TextBox>("ModeEntrantOrder")!;
                 entrants.Text = "1,2";
-                var cycles = window.FindControl<NumericUpDown>("ModeMaximumCycles")!;
-                var cycleText = Assert.Single(cycles.GetVisualDescendants().OfType<TextBox>());
+                var cycles = window.FindControl<SettingSlider>("ModeMaximumCycles")!;
+                CheckSelectAll(entrants);
+                CheckSelectAll(RenderedSliderInput.OpenExact(window, cycles));
 
-                foreach (var editor in new[] { entrants, cycleText })
+                void CheckSelectAll(TextBox editor)
                 {
                     Assert.False(string.IsNullOrEmpty(editor.Text));
                     Assert.True(editor.Focus());
