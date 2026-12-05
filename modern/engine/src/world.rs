@@ -62,6 +62,9 @@ mod native_io;
 #[path = "world/native_reproduction.rs"]
 mod native_reproduction;
 
+#[path = "world/live_nursery.rs"]
+mod live_nursery;
+
 #[path = "world/dna_ancestry.rs"]
 mod dna_ancestry;
 
@@ -2600,6 +2603,8 @@ pub struct Engine {
     pending_gpu_collision_pairs: Option<Vec<(usize, usize)>>,
     #[serde(skip, default)]
     snapshot_publication_count: u64,
+    #[serde(skip)]
+    live_nursery: Option<live_nursery::LiveNurseryAttempt>,
 }
 
 struct CycleCheckpoint {
@@ -2843,6 +2848,7 @@ impl Engine {
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
             snapshot_publication_count: 0,
+            live_nursery: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
             native_console_gene_capture: None,
             native_buckets: native_collisions::NativeBuckets::default(),
@@ -3076,6 +3082,7 @@ impl Engine {
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
             snapshot_publication_count: 0,
+            live_nursery: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
             native_console_gene_capture: None,
             native_buckets: native_collisions::NativeBuckets::default(),
@@ -6210,6 +6217,9 @@ impl Engine {
         native_redraw: NativeRedrawCadence,
     ) -> Result<(), EngineError> {
         for index in 0..count {
+            if self.nursery_finished() {
+                break;
+            }
             let previous_tick = self.tick;
             self.tick_transactional(
                 index + 1 == count,
@@ -6236,6 +6246,10 @@ impl Engine {
         cancelled_repopulation_lineages: Option<&[u64]>,
         native_redraw: NativeRedrawCadence,
     ) -> Result<Option<crate::CycleTrace>, EngineError> {
+        if self.nursery_finished() {
+            return Ok(trace_enabled.then(|| CycleRecorder::enabled(self.tick).finish()).flatten());
+        }
+        let nursery_observing = self.live_nursery.is_some();
         // A headless or batched caller may continue without the desktop's
         // explicit post-recording restart command.
         self.finish_pending_ordinary_restart(publish)?;
@@ -6263,8 +6277,8 @@ impl Engine {
         self.update_dynamic_cost_state();
         match self
             .tick_internal(
-                publish,
-                trace_enabled,
+                publish || nursery_observing,
+                trace_enabled || nursery_observing,
                 &mut transfers,
                 next_native_cycle,
                 cancelled_repopulation_lineages,
@@ -6275,7 +6289,12 @@ impl Engine {
                 self.finish_native_console_gene_cycle();
                 Ok(trace)
             }) {
-            Ok(trace) => Ok(trace),
+            Ok(trace) => {
+                if nursery_observing && let Some(sample) = &trace {
+                    self.observe_nursery_commit(sample);
+                }
+                Ok(if trace_enabled { trace } else { None })
+            }
             Err(error) => {
                 let file_rollback = transfers.rollback();
                 if let Some(checkpoint) = checkpoint {
@@ -6793,6 +6812,7 @@ impl Engine {
             pending_gpu_render_instances: self.pending_gpu_render_instances.clone(),
             pending_gpu_collision_pairs: self.pending_gpu_collision_pairs.clone(),
             snapshot_publication_count: self.snapshot_publication_count,
+            live_nursery: self.live_nursery.clone(),
         }))
     }
 

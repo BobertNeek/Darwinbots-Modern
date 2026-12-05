@@ -1741,6 +1741,21 @@ public sealed partial class NativeEngineClient : IEngineClient
 
     public void Load(byte[] save) => LoadWithNativeSeed(save, 0);
 
+    internal void LoadNurseryAttempt(byte[] checkpoint, string sha256, string dna)
+    {
+        var command = new
+        {
+            type = "load_nursery_attempt",
+            checkpoint = Array.ConvertAll(checkpoint, value => (int)value),
+            sha256,
+            dna,
+        };
+        ExecuteBatch(new { version = 1, commands = new[] { command } }, "start the Nursery");
+        var loaded = Snapshot();
+        CacheWorldDimensions(loaded);
+        UpdateRestartClockPolicy(loaded.LocalMode);
+    }
+
     public void LoadWithNativeSeed(byte[] save, int seed) => Load(save, seed, recovering: false);
 
     internal void LoadRecoveryArtifact(byte[] save) => Load(save, 0, recovering: true);

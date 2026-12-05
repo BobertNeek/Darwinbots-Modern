@@ -1080,6 +1080,15 @@ public sealed class SimulationSession : IAsyncDisposable
         CancellationToken cancellationToken = default, int nativeSeed = 0) =>
         LoadCoreAsync(save, resolveSource, cancellationToken, nativeSeed, recovering: false);
 
+    public Task LoadNurseryAttemptAsync(byte[] checkpoint, string sha256, string dna,
+        CancellationToken cancellationToken = default) => Enqueue(engine =>
+    {
+        if (engine is not NativeEngineClient native)
+            throw new InvalidOperationException("The Nursery requires the native CPU engine.");
+        native.LoadNurseryAttempt(checkpoint, sha256, dna);
+        ResetLoadedWorld();
+    }, cancellationToken);
+
     public async Task<AutosaveCapture?> LoadRecoveryArtifactAsync(byte[] save, Func<NativeRestartSource, string?> resolveSource,
         CancellationToken cancellationToken)
     {
@@ -1096,9 +1105,7 @@ public sealed class SimulationSession : IAsyncDisposable
             if (recovering && engine is NativeEngineClient native) native.LoadRecoveryArtifact(save);
             else if (nativeSeed != 0 && !save.AsSpan().StartsWith("DB3S"u8)) engine.LoadWithNativeSeed(save, nativeSeed);
             else engine.Load(save);
-            _capabilitiesBackend = null;
-            _appliedPlayerBotPointer = null;
-            SetPlayerBotPointer(null);
+            ResetLoadedWorld();
             // Modern checkpoints already contain their original source bindings.
             if (resolveSource is not null && !save.AsSpan().StartsWith("DB3S"u8))
             {
@@ -1113,6 +1120,13 @@ public sealed class SimulationSession : IAsyncDisposable
                 }
             }
         }, cancellationToken);
+    }
+
+    private void ResetLoadedWorld()
+    {
+        _capabilitiesBackend = null;
+        _appliedPlayerBotPointer = null;
+        SetPlayerBotPointer(null);
     }
 
     private Task Enqueue(Action<IEngineClient> action, CancellationToken cancellationToken, bool measureTicks = false,

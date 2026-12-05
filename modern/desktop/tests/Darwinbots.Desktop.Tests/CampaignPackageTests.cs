@@ -12,7 +12,7 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class CampaignPackageTests
 {
     [Fact]
-    public async Task CampaignStartLoadsTheVerifiedPondAndRejectsAChangedCheckpoint()
+    public async Task CampaignStartChecksTheDigestAndNativeAdmissionBeforeReplacingThePond()
     {
         var directory = Directory.CreateTempSubdirectory("db2-campaign-package-");
         var nursery = directory.CreateSubdirectory("nursery");
@@ -21,12 +21,10 @@ public sealed class CampaignPackageTests
         try
         {
             byte[] checkpoint;
-            int? expectedCycle;
             using (var engine = new NativeEngineClient(new WorldSetupOptions { Backend = "Cpu", Seed = 751 }))
             {
                 engine.ImportSpecies(new("Checkpoint colony", "start stop", false, 0xff52ab76, 1, 4_000, 0, false, 0));
                 engine.Tick(3);
-                expectedCycle = engine.Snapshot().NativeCycle;
                 checkpoint = engine.Save();
             }
 
@@ -35,6 +33,7 @@ public sealed class CampaignPackageTests
             {
                 version = 1,
                 id = "nursery",
+                qualification = "qualified",
                 checkpoint = "fixture.db3s",
                 sha256 = Convert.ToHexString(SHA256.HashData(checkpoint)),
                 objective = "Open the qualification fixture.",
@@ -77,10 +76,18 @@ public sealed class CampaignPackageTests
                         return opening.WaitAsync(TimeSpan.FromSeconds(10));
                     }
 
-                    await StartMission();
-                    Assert.Equal("CAMPAIGN · The Nursery", model.Status);
-                    Assert.Equal(expectedCycle, session.LatestSnapshot.NativeCycle);
-                    Assert.Equal("Checkpoint colony", Colony(session.LatestSnapshot));
+                    var starting = StartMission();
+                    await Until(() => window.OwnedWindows.OfType<BotWorkshopWindow>().Any(draft => draft.IsVisible));
+                    var workshop = Assert.Single(window.OwnedWindows.OfType<BotWorkshopWindow>(), draft => draft.IsVisible);
+                    Assert.Equal("Original colony", Colony(session.LatestSnapshot));
+                    var run = Assert.IsType<Button>(workshop.FindControl<Button>("ReleaseButton"));
+                    RenderedSliderInput.Click(workshop, run);
+                    var error = Assert.IsType<TextBlock>(workshop.FindControl<TextBlock>("ErrorText"));
+                    await Until(() => error.Text?.Contains("Nursery", StringComparison.OrdinalIgnoreCase) == true);
+                    Assert.Equal("Original colony", Colony(session.LatestSnapshot));
+                    Assert.Null(session.LatestSnapshot.CampaignProgress);
+                    workshop.Close(false);
+                    await starting;
 
                     checkpoint[^1] ^= 1;
                     await File.WriteAllBytesAsync(file, checkpoint);
@@ -103,6 +110,12 @@ public sealed class CampaignPackageTests
             nursery.Delete();
             directory.Delete();
         }
+    }
+
+    private static async Task Until(Func<bool> predicate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!predicate()) await Task.Delay(15, timeout.Token);
     }
 
     private static string Colony(EngineSnapshot snapshot)

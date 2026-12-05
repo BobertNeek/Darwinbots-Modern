@@ -3121,6 +3121,7 @@ public sealed partial class MainWindow : Window
                     var previousInfoActor = _nativeRobotInfoWindow is { IsVisible: true }
                         ? _viewModel.SelectedOrganism : null;
                     _viewModel.Update(snapshot, _runtimeClock.Elapsed, _activeCostMultiplier);
+                    PresentCampaignProgress(snapshot.CampaignProgress);
                     if (replacedByRestart) RefreshEvolutionNextAction();
                     else if (_setup.PreferPondView && _workshopRecipes.Count != 0) RefreshWorkshopEvolutionActions();
                     if (_nativeRobotInfoWindow is { } info)
@@ -4640,6 +4641,7 @@ public sealed partial class MainWindow : Window
                 // let a queued presentation callback define when Load is ready.
                 var loaded = session.LatestSnapshot;
                 _viewModel.Update(loaded, _runtimeClock.Elapsed, _activeCostMultiplier);
+                PresentCampaignProgress(loaded.CampaignProgress);
                 Viewport.SetSnapshot(loaded);
                 Viewport.SelectKeys(_playerBotHighlights, _viewModel.SelectedKey);
                 _nativeRobotInfoWindow?.SetFollowedSnapshot(loaded, refreshDna: true);

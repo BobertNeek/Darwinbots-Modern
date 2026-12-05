@@ -250,6 +250,7 @@ public static class NativeSnapshotParser
         return new EngineSnapshot(native.Tick, organisms.Length, backend, organisms)
         {
             NativeCycle = native.NativeCycle,
+            CampaignProgress = native.CampaignProgress,
             NativeSunOn = native.NativeSunOn,
             NativeLightField = ParseNativeLightField(native.LightField, native.WorldSize),
             NativeF1Enabled = native.NativeF1Enabled,
@@ -626,7 +627,8 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("ordinary_restart_pending")] bool OrdinaryRestartPending = false,
         [property: JsonPropertyName("ordinary_restart_count")] ulong OrdinaryRestartCount = 0,
         [property: JsonPropertyName("ordinary_restart_available")] bool OrdinaryRestartAvailable = false,
-        [property: JsonPropertyName("native_f1_enabled")] bool NativeF1Enabled = false);
+        [property: JsonPropertyName("native_f1_enabled")] bool NativeF1Enabled = false,
+        [property: JsonPropertyName("campaign_progress")] CampaignProgress? CampaignProgress = null);
 
     private sealed record NativePostDnaMemory(
         [property: JsonPropertyName("request_id")] ulong RequestId,

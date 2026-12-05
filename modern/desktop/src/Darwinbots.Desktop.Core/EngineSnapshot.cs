@@ -399,6 +399,7 @@ public sealed record EngineSnapshot(
     public bool? ViewportFrame { get; init; }
     public double? SimTickMilliseconds { get; init; }
     public double? FfiTransferMilliseconds { get; init; }
+    public CampaignProgress? CampaignProgress { get; init; }
     public NativeScenePaletteSnapshot? NativeScenePalette { get; init; }
     public IReadOnlyList<RenderInstanceSnapshot> RenderInstances { get; init; } = [];
     public IReadOnlyList<SpeciesSnapshot> Species { get; init; } = [];

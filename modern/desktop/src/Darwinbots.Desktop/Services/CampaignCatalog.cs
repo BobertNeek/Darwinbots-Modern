@@ -56,6 +56,11 @@ internal static class CampaignCatalog
             if (manifest.GetProperty("version").GetInt32() != 1
                 || manifest.GetProperty("id").GetString() != mission.Id)
                 return Unavailable("This mission package is incompatible.");
+            if (!manifest.TryGetProperty("qualification", out var qualification)
+                || qualification.GetString() != "qualified")
+                return Unavailable("Awaiting scenario qualification.");
+            if (mission.Id != "nursery")
+                return Unavailable("Live scoring is unavailable for this mission.");
 
             var sha256 = manifest.GetProperty("sha256").GetString();
             var checkpointName = manifest.GetProperty("checkpoint").GetString();

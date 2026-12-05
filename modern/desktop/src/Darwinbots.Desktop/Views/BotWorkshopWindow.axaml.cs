@@ -42,6 +42,14 @@ public sealed partial class BotWorkshopWindow : Window
 
     public string ResultMessage { get; private set; } = string.Empty;
 
+    internal void UseMissionStarter(string? restrictions)
+    {
+        WorkshopTitle.Text = "Program the Nursery starter";
+        WorkshopBrief.Text = restrictions ?? "The starter keeps the pond’s opening energy and chloroplasts.";
+        StartingEnergyPanel.IsVisible = false;
+        SplitHint.IsVisible = false;
+    }
+
     private FounderStyle Style => (FounderStyle)Math.Max(0, StyleSelector.SelectedIndex);
 
     private void StyleChanged(object? sender, SelectionChangedEventArgs e)

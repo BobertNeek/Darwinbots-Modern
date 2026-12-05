@@ -25,6 +25,7 @@ mod robot_tools;
 mod senses;
 mod shot;
 mod simulation_cycle;
+pub mod nursery;
 mod spatial;
 mod species;
 mod stats;

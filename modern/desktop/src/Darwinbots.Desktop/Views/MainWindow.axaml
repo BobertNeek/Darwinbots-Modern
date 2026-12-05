@@ -332,6 +332,15 @@
     <Border x:Name="PlayfieldPanel" Grid.Row="2" Grid.Column="1" Classes="panel" Margin="4,8,4,4" ClipToBounds="True">
       <Grid>
         <controls:WorldViewport x:Name="Viewport" Focusable="True" AutomationProperties.Name="Simulation playfield" AutomationProperties.HelpText="Click a robot to select it. Click an empty world position for insertion or placement tools." />
+        <Border x:Name="CampaignProgressOverlay" IsVisible="False" IsHitTestVisible="False"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"
+                MaxWidth="200" CornerRadius="6" Background="#F2252C2B" BorderBrush="#56605B" BorderThickness="1" Padding="8,5">
+          <StackPanel Spacing="2">
+            <TextBlock x:Name="CampaignProgressTitle" Foreground="#F0F3EE" FontWeight="SemiBold"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+            <TextBlock x:Name="CampaignProgressObjective" Foreground="#B0B9B2" FontSize="11" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Spacing="6" IsHitTestVisible="False">
           <Border x:Name="RuntimeOverlay" IsVisible="False" Background="#EAF7E6" BorderBrush="#3E7B36" BorderThickness="1" Padding="8,4">
             <TextBlock x:Name="OverlayText" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#1C4F28" />

@@ -70,6 +70,11 @@ enum ManualReproductionMutationMode {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EngineCommand {
+    LoadNurseryAttempt {
+        checkpoint: Vec<u8>,
+        sha256: String,
+        dna: String,
+    },
     Tick {
         count: u32,
         #[serde(default)]
@@ -700,7 +705,10 @@ pub extern "C" fn db_engine_import_dna(
         Err(error) => return fail(DbStatus::EngineError, error),
     };
     match engine.spawn(dna) {
-        Ok(_) => DbStatus::Ok,
+        Ok(_) => {
+            engine.invalidate_nursery("pond_edited_during_attempt");
+            DbStatus::Ok
+        }
         Err(error) => fail(DbStatus::EngineError, error),
     }
 }
@@ -724,14 +732,21 @@ pub extern "C" fn db_engine_snapshot_json(
     struct SnapshotWithDiagnostic<'a> {
         #[serde(flatten)]
         snapshot: &'a crate::Snapshot,
-        native_post_dna_memory: &'a NativePostDnaMemorySample,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        native_post_dna_memory: Option<&'a NativePostDnaMemorySample>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        campaign_progress: Option<serde_json::Value>,
     }
-    let snapshot = match engine.native_post_dna_memory_sample() {
-        Some(sample) => serde_json::to_vec(&SnapshotWithDiagnostic {
+    let diagnostic = engine.native_post_dna_memory_sample();
+    let campaign_progress = engine.nursery_progress();
+    let snapshot = if diagnostic.is_some() || campaign_progress.is_some() {
+        serde_json::to_vec(&SnapshotWithDiagnostic {
             snapshot: engine.snapshot(),
-            native_post_dna_memory: sample,
-        }),
-        None => serde_json::to_vec(engine.snapshot()),
+            native_post_dna_memory: diagnostic,
+            campaign_progress,
+        })
+    } else {
+        serde_json::to_vec(engine.snapshot())
     };
     match snapshot {
         Ok(mut bytes) => {
@@ -820,6 +835,33 @@ fn db_engine_command_batch_impl(
             DbStatus::InvalidCommand,
             format!("unsupported command batch version {}", batch.version),
         );
+    }
+    if let [EngineCommand::LoadNurseryAttempt { checkpoint, sha256, dna }] = batch.commands.as_slice() {
+        let candidate = match Engine::from_nursery_attempt(checkpoint, sha256, dna) {
+            Ok(candidate) => candidate,
+            Err(error) => return fail_engine(error),
+        };
+        let founder = candidate.nursery_founder().expect("admitted attempt has a founder");
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": candidate.snapshot().tick,
+            "population": candidate.population(),
+            "backend": "Cpu",
+            "results": [{"slot": founder.slot(), "generation": founder.generation()}],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => {
+                let status = write_buffer(out_buffer, bytes);
+                if status == DbStatus::Ok {
+                    *engine = candidate;
+                }
+                status
+            }
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    if batch.commands.iter().any(|command| matches!(command, EngineCommand::LoadNurseryAttempt { .. })) {
+        return fail(DbStatus::InvalidCommand, "Nursery attempts must load in a standalone command");
     }
     // A prior tick could already have committed file transfers. A relinkable
     // failure must roll back the whole batch, including the optional seed.
@@ -1070,7 +1112,19 @@ fn db_engine_command_batch_impl(
     let engine = &mut candidate;
 
     for command in batch.commands {
+        if engine.nursery_founder().is_some() && !matches!(
+            command,
+            EngineCommand::Tick { .. }
+                | EngineCommand::NativeRedraw { .. }
+                | EngineCommand::ConfigureGraphSampling { .. }
+                | EngineCommand::SetNativeRestartSeed { .. }
+                | EngineCommand::SetPlayerBotTargets { .. }
+                | EngineCommand::SetPlayerBotPointer { .. }
+        ) {
+            engine.invalidate_nursery("pond_edited_during_attempt");
+        }
         let result = match command {
+            EngineCommand::LoadNurseryAttempt { .. } => unreachable!("standalone load handled above"),
             EngineCommand::SetOrdinaryRestart { enabled } => engine
                 .set_ordinary_restart(enabled)
                 .map(|_| serde_json::Value::Null),
