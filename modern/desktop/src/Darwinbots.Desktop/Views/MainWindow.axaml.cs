@@ -3229,11 +3229,14 @@ public sealed partial class MainWindow : Window
             // A new world is a recovery source only after its saves, bots and mode all loaded.
             var recipe = System.Text.Json.JsonSerializer.SerializeToNode(startupRecipe)!.AsObject();
             recipe["StartupId"] = _startupRecipeId;
+            // Last-start is advisory after a successful ordinary Open/Resume/New.
+            // Leave the dedicated automatic restart-continuation contract unchanged.
             try { await _storage.SaveLastStartAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(recipe)); }
-            catch (Exception error) when (_setup.IsAutosaveRecovery && error is (IOException or UnauthorizedAccessException))
+            catch (Exception error) when ((!_setup.ResumeRestartMode || _setup.IsAutosaveRecovery)
+                && error is (IOException or UnauthorizedAccessException))
             {
                 _lastStartRecipeUnavailable = true;
-                System.Diagnostics.Trace.TraceWarning($"Recovered world is active; last-start settings could not be saved: {error.Message}");
+                System.Diagnostics.Trace.TraceWarning($"World is active; last-start settings could not be saved: {error.Message}");
             }
             if (_windowClosed) return;
             _diagnostics.BeginSession(_lastStartRecipeUnavailable ? null : _storage.FindLastStart());

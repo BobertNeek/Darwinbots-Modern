@@ -236,6 +236,118 @@ public sealed class PositionalStartupSaveTests
         }
     }
 
+    [Theory]
+    [InlineData("resume", false)]
+    [InlineData("open", false)]
+    [InlineData("new", false)]
+    [InlineData("resume", true)]
+    public async Task OrdinaryColdWorldOnlyFailsForWorldErrorsNotUnavailableRecipe(string route, bool rejectSave)
+    {
+        var profile = Directory.CreateTempSubdirectory("darwinbots-cold-metadata-write-");
+        try
+        {
+            var storage = new AvaloniaDesktopStorageService(profile.FullName);
+            var setup = new WorldSetupOptions { Backend = "Cpu", Seed = 63, PopulationCapacity = 16 };
+            var priorRecipe = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(setup);
+            await storage.SaveLastStartAsync(priorRecipe);
+            var recipePath = Assert.IsType<string>(storage.FindLastStart());
+            // A directory at the diagnostic-only writer lock produces a real, isolated I/O denial.
+            // The native archive and all other profile paths are still ordinary writable files.
+            File.Delete(recipePath + ".lock");
+            Directory.CreateDirectory(recipePath + ".lock");
+            const ulong expectedTick = 3;
+            byte[] fileBytes = [];
+            string? path = null;
+            if (route != "new")
+            {
+                using var engine = new NativeEngineClient(setup);
+                engine.ImportSpecies(new("Saved colony", "start stop", false, 0xff123456, 1, 1200, 0, false, 0));
+                engine.Tick((uint)expectedTick);
+                var healthy = engine.Save();
+                fileBytes = rejectSave ? healthy[..^1] : healthy;
+                if (route == "resume")
+                {
+                    await storage.SaveLastExitSimulationAsync(fileBytes);
+                    path = Assert.IsType<string>(storage.FindLastExitSimulation());
+                }
+                else
+                {
+                    path = Path.Combine(profile.FullName, "Saved colony.db3s");
+                    await File.WriteAllBytesAsync(path, fileBytes);
+                }
+            }
+
+            await DesktopTestApplication.Session.Dispatch(async () =>
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var startupComplete = typeof(MainWindow).GetField("_startupComplete", flags)!;
+                var skipExitCheckpoint = typeof(MainWindow).GetField("_skipLastExitCheckpoint", flags)!;
+                var sessionField = typeof(MainWindow).GetField("_session", flags)!;
+                var all = new List<Window>();
+                var initial = Assert.IsType<SetupWindow>(CreateStartupWindow([], storage, window =>
+                {
+                    if (window is MainWindow game) skipExitCheckpoint.SetValue(game, true);
+                    all.Add(window);
+                }));
+                all.Add(initial);
+                try
+                {
+                    if (route == "open")
+                    {
+                        var file = StorageProxy.Create<IStorageFile>((method, _) => method.Name == "get_Path"
+                            ? new Uri(path!) : throw new NotSupportedException(method.Name));
+                        var chooser = StorageProxy.Create<IStorageProvider>((method, _) =>
+                            method.Name == nameof(IStorageProvider.OpenFilePickerAsync)
+                                ? Task.FromResult<IReadOnlyList<IStorageFile>>([file])
+                                : throw new NotSupportedException(method.Name));
+                        typeof(TopLevel).GetField("_storageProvider", flags)!.SetValue(initial, chooser);
+                    }
+                    initial.Show();
+                    if (route == "new")
+                        initial.FindControl<Button>("CreateWorldButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else
+                        initial.FindControl<MenuItem>(route == "resume" ? "ResumeMenuItem" : "OpenSaveMenuItem")!
+                            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+                    await WaitFor(() => all[^1] is SetupWindow { IsVisible: true } returned && returned != initial
+                        || all[^1] is MainWindow { IsVisible: true, DataContext: MainWindowViewModel model } active
+                        && (startupComplete.GetValue(active) is true || model.Status.StartsWith("ENGINE ERROR", StringComparison.Ordinal)));
+                    if (rejectSave)
+                    {
+                        var fallback = Assert.IsType<SetupWindow>(all[^1]);
+                        var status = fallback.FindControl<TextBlock>("SetupStatus")!.Text;
+                        Assert.Contains("payload length does not match header", status);
+                        Assert.DoesNotContain("last-start.json.lock", status);
+                        Assert.DoesNotContain(all.OfType<MainWindow>(), game => game.IsVisible);
+                    }
+                    else
+                    {
+                        var active = Assert.IsType<MainWindow>(all[^1]);
+                        Assert.True(startupComplete.GetValue(active) is true);
+                        var status = Assert.IsType<MainWindowViewModel>(active.DataContext).Status;
+                        Assert.Contains("LAST START SETTINGS COULD NOT BE UPDATED", status);
+                        var session = Assert.IsType<SimulationSession>(sessionField.GetValue(active));
+                        if (route != "new")
+                            Assert.Equal(expectedTick, session.LatestSnapshot.Tick);
+                        var prior = session.LatestSnapshot.Tick;
+                        Assert.True(session.LatestSnapshot.Population > 0);
+                        active.FindControl<Button>("StepButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await WaitFor(() => session.LatestSnapshot.Tick == prior + 1);
+                    }
+                }
+                finally
+                {
+                    foreach (var window in all.Where(w => w.IsVisible).Reverse().ToArray())
+                        window.Close();
+                }
+            }, CancellationToken.None);
+
+            Assert.Equal(priorRecipe, await File.ReadAllBytesAsync(recipePath));
+            if (path is not null) Assert.Equal(fileBytes, await File.ReadAllBytesAsync(path));
+        }
+        finally { profile.Delete(recursive: true); }
+    }
+
     private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window>? changed = null) =>
         Assert.IsAssignableFrom<Window>(typeof(App).GetMethod("CreateStartupWindow", BindingFlags.Static | BindingFlags.NonPublic)!
             .Invoke(null, [arguments, storage, changed ?? (_ => { })]));
