@@ -39,11 +39,13 @@ public sealed class ParentDnaComparisonRenderedTests
                 window.Show();
                 Paint(window);
                 var before = await session.SaveAsync();
+                Assert.Equal(-1, session.LatestSnapshot.NativeCycle);
                 var comparison = await Open(window);
-                AssertPlainResult(comparison, "One extra piece of DNA in this cell", 0);
+                AssertPlainResult(comparison, "One extra piece of DNA in this cell", "before the first cycle");
                 Capture(comparison, "parent-dna-added.png");
                 var reading = ShowTechnicalDetails(comparison);
                 Assert.Equal("DNA comparison result", AutomationProperties.GetName(reading));
+                Assert.Contains("before the first cycle, not at birth", reading.Text, StringComparison.Ordinal);
                 Assert.Contains("1 DNA block difference.", reading.Text, StringComparison.Ordinal);
                 Assert.Contains("Added in selected cell, block 5: mod", reading.Text, StringComparison.Ordinal);
                 Assert.DoesNotContain("Removed", reading.Text, StringComparison.Ordinal);
@@ -63,7 +65,7 @@ public sealed class ParentDnaComparisonRenderedTests
                 match.Width = match.MinWidth;
                 match.Height = match.MinHeight;
                 Paint(match);
-                AssertPlainResult(match, "Their DNA code matches", 0);
+                AssertPlainResult(match, "Their DNA code matches", "before the first cycle");
                 Capture(match, "parent-dna-match-minimum.png");
                 Assert.Contains("Their DNA instructions match at this cycle.", ShowTechnicalDetails(match).Text, StringComparison.Ordinal);
                 Assert.Equal(before, await session.SaveAsync());
@@ -118,7 +120,7 @@ public sealed class ParentDnaComparisonRenderedTests
             window.Show();
             Paint(window);
             var dialog = await Open(window);
-            AssertPlainResult(dialog, headline, cycle);
+            AssertPlainResult(dialog, headline, $"at cycle {cycle}");
             Assert.Contains($"Cell #{id}", GetText(dialog, "ParentDnaWhoAndWhen").Text, StringComparison.Ordinal);
             Capture(dialog, $"{capture}.png");
             var reading = ShowTechnicalDetails(dialog);
@@ -149,7 +151,7 @@ public sealed class ParentDnaComparisonRenderedTests
     private static TextBox Result(Window window) =>
         Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), element => element.Name == "ParentDnaComparisonDetails");
 
-    private static void AssertPlainResult(Window dialog, string expected, int cycle)
+    private static void AssertPlainResult(Window dialog, string expected, string when)
     {
         var headline = GetText(dialog, "ParentDnaPlainResult");
         var who = GetText(dialog, "ParentDnaWhoAndWhen");
@@ -166,7 +168,8 @@ public sealed class ParentDnaComparisonRenderedTests
         Assert.Equal(expected, headline.Text);
         Assert.Equal(expected, AutomationProperties.GetName(headline));
         Assert.Same(headline, dialog.FocusManager?.GetFocusedElement());
-        Assert.Contains($"at cycle {cycle}", who.Text, StringComparison.Ordinal);
+        Assert.Contains(when, who.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("cycle -1", who.Text, StringComparison.Ordinal);
         Assert.Contains("now, not at birth", limit.Text, StringComparison.Ordinal);
         Assert.Contains("doesn’t tell you how either cell behaves", limit.Text, StringComparison.Ordinal);
         Assert.False(Result(dialog).IsEffectivelyVisible);

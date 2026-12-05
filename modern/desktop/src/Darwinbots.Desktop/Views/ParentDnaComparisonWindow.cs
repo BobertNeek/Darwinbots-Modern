@@ -119,7 +119,7 @@ internal sealed class ParentDnaComparisonWindow : Window
     private static string Explain(DnaParentComparison comparison)
     {
         if (comparison.Pair is { } pair)
-            return $"Cell #{pair.Child.AbsoluteId} and its parent #{pair.Parent.AbsoluteId} at cycle {pair.Cycle:N0}.";
+            return $"Cell #{pair.Child.AbsoluteId} and its parent #{pair.Parent.AbsoluteId} {AtCut(pair.Cycle)}.";
 
         return comparison.Status switch
         {
@@ -131,11 +131,14 @@ internal sealed class ParentDnaComparisonWindow : Window
         };
     }
 
+    private static string AtCut(int cycle) =>
+        cycle == -1 ? "before the first cycle" : $"at cycle {cycle:N0}";
+
     private static string Describe(LiveDnaParentPair pair)
     {
         var lines = new List<string>
         {
-            $"Compared with the live parent at cycle {pair.Cycle:N0}, not at birth.",
+            $"Compared with the live parent {AtCut(pair.Cycle)}, not at birth.",
             $"Selected cell #{pair.Child.AbsoluteId}: {pair.ChildBlocks:N0} DNA blocks.",
             $"Primary parent #{pair.Parent.AbsoluteId}: {pair.ParentBlocks:N0} DNA blocks.",
             "",
