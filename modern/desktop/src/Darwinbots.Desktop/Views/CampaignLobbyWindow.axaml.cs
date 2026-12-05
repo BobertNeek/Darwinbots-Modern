@@ -33,7 +33,7 @@ public sealed partial class CampaignLobbyWindow : Window
             var title = new TextBlock { Text = mission.Title, TextWrapping = TextWrapping.Wrap };
             var state = new TextBlock
             {
-                Text = mission.UnavailableReason ?? "Ready",
+                Text = mission.UnavailableReason ?? (mission.IsTutorial ? "Tutorial" : "Field level"),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brush.Parse("#B0B9B2"),
                 FontSize = 13,

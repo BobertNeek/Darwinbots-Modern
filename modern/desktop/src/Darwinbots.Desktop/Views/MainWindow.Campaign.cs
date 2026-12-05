@@ -99,6 +99,20 @@ public sealed partial class MainWindow
     {
         if (_session is not { } owner || _windowClosed || _savingLastExit || _loadingSimulation
             || _navigationInFlight || RecoveryPanel.IsVisible) return;
+        if (owner.LatestSnapshot.CampaignProgress?.Fen is { } fen)
+        {
+            var next = fen.RetryAvailable ? "retry" : fen.Phase switch
+            {
+                "station" => "leave_station",
+                "arrival" => "open_marsh",
+                _ => null,
+            };
+            if (next is null)
+                _viewModel.Status = "SELECT A LIVING DAUGHTER IN THE POND, THEN CHOOSE A ROUTE";
+            else
+                await UseFenActionAsync(new(next), resume: true);
+            return;
+        }
 
         var generation = _worldLoadGeneration;
         var cancellationToken = _recoveryLifetime.Token;
@@ -134,6 +148,7 @@ public sealed partial class MainWindow
             "nursery" => "The Nursery",
             "cannibal" => "The Cannibal Problem",
             "leviathan" => "The Armored Leviathan",
+            "divided_fen" => "The Divided Fen",
             _ => null,
         };
         var wasVisible = CampaignProgressOverlay.IsVisible;
@@ -155,7 +170,8 @@ public sealed partial class MainWindow
         };
         CampaignReviseButton.IsVisible = _activeCampaign is not null;
         CampaignReviseButton.Content = refit ? "Refit for this stage" : "Revise draft";
-        CampaignProgressOverlay.IsHitTestVisible = CampaignContinueButton.IsVisible || CampaignReviseButton.IsVisible;
+        PresentFenControls(progress);
+        CampaignProgressOverlay.IsHitTestVisible = CampaignContinueButton.IsVisible || CampaignReviseButton.IsVisible || FenActions.IsVisible;
 
         var headline = progress.Status switch
         {
@@ -173,6 +189,7 @@ public sealed partial class MainWindow
                 "nursery" => progress.Culture is { } culture ? CultureObjective(progress, culture) : NurseryObjective(progress),
                 "cannibal" => CannibalObjective(progress),
                 "leviathan" => LeviathanObjective(progress),
+                "divided_fen" => FenObjective(progress),
                 _ => "",
             };
         var changed = !wasVisible || CampaignProgressTitle.Text != headline || CampaignProgressObjective.Text != objective;

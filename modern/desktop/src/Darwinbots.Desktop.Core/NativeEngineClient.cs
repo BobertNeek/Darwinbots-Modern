@@ -1762,6 +1762,17 @@ public sealed partial class NativeEngineClient : IEngineClient
         RefreshLoadedWorld();
     }
 
+    internal void ManageDividedFen(DividedFenAction action)
+    {
+        var donor = action.Donor is { } cell ? new { slot = cell.Slot, generation = cell.Generation } : null;
+        var command = new
+        {
+            type = "manage_divided_fen",
+            action = new { kind = action.Kind, donor, route = action.Route, bank = action.Bank },
+        };
+        ExecuteBatch(new { version = 1, commands = new[] { command } }, "manage the Divided Fen");
+    }
+
     public void LoadWithNativeSeed(byte[] save, int seed) => Load(save, seed, recovering: false);
 
     internal void LoadRecoveryArtifact(byte[] save) => Load(save, 0, recovering: true);

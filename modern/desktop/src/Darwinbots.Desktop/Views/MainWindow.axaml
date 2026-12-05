@@ -341,6 +341,14 @@
             <TextBlock x:Name="CampaignProgressObjective" Foreground="#B0B9B2" FontSize="11" TextWrapping="Wrap" />
             <Button x:Name="CampaignContinueButton" IsVisible="False" Click="ContinueCampaign_Click"/>
             <Button x:Name="CampaignReviseButton" Content="Revise draft" IsVisible="False" Click="ReviseCampaign_Click"/>
+            <StackPanel x:Name="FenActions" IsVisible="False" Spacing="3">
+              <ComboBox x:Name="FenDonorSelector" IsVisible="False" HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="Choose an expedition daughter"/>
+              <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
+              <Button x:Name="FenSecondaryButton" Click="FenSecondary_Click"/>
+              <Button x:Name="FenTreatButton" Click="FenTreat_Click"/>
+              <Button x:Name="FenExportButton" Click="FenExport_Click"/>
+            </StackPanel>
           </StackPanel>
         </Border>
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Spacing="6" IsHitTestVisible="False">

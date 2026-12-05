@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "divided_fen",
+  "qualification": "qualified",
+  "rules": "divided_fen",
+  "checkpoint": "source.db3s",
+  "sha256": "15c57568f75dc50f130fbe9d9a4faf606b18a0bc63bc4b1ff49ad3657784cec8",
+  "objective": "Raise four relatives in the source pond. Select a daughter and take her through the fen. Raise her own offspring across the channel, then manage the shared lamp to ship two charged energy samples from each bank.",
+  "restrictions": "Start with chloroplasts and at most 59 DNA blocks. No shots or feeding ties. Keep three source cells alive and raise a daughter in the east. Treat fading pigment and draw each full collector before it can fill again. Treatments and draws spend actual cell energy."
+}

@@ -1,3 +1,4 @@
+use super::divided_fen::{DividedFen, FenAction};
 use crate::campaign_cannibal::{
     Arm, ArmOutcome, ArmVerdict, CannibalObserver, PreTick, prepare_room, reduce_pair,
 };
@@ -29,6 +30,7 @@ pub(crate) enum CampaignScenario {
     CannibalFieldwork,
     Leviathan,
     LeviathanFieldwork,
+    DividedFen,
 }
 
 #[derive(Clone)]
@@ -42,6 +44,7 @@ enum CampaignRun {
     Nursery(NurseryObserver),
     Cannibal(Box<CannibalRun>),
     Leviathan(Box<LeviathanRun>),
+    Fen(Box<DividedFen>),
 }
 
 struct CampaignOpening {
@@ -119,6 +122,7 @@ pub(super) enum CampaignBeforeTick {
     Cannibal(PreTick),
     Leviathan(LeviathanBeforeTick),
     Extraction,
+    Fen,
 }
 
 impl Engine {
@@ -134,6 +138,19 @@ impl Engine {
             ));
         }
         let (mut world, run) = match scenario {
+            CampaignScenario::DividedFen => {
+                const SEAL: &str =
+                    "15c57568f75dc50f130fbe9d9a4faf606b18a0bc63bc4b1ff49ad3657784cec8";
+                if !SEAL.eq_ignore_ascii_case(digest) {
+                    return Err(EngineError::InvalidSave(
+                        "The Divided Fen opening does not match its seal".into(),
+                    ));
+                }
+                let (world, observer, _) = load_attempt(checkpoint, SEAL, dna)
+                    .map_err(|error| EngineError::Invariant(error.to_string()))?;
+                let observer = DividedFen::new(observer, world.config.metabolism_cost);
+                (world, CampaignRun::Fen(Box::new(observer)))
+            }
             CampaignScenario::Nursery | CampaignScenario::NurseryCulture => {
                 let (world, mut observer, _) = load_attempt(checkpoint, digest, dna)
                     .map_err(|error| EngineError::Invariant(error.to_string()))?;
@@ -196,6 +213,23 @@ impl Engine {
             invalid_reason: None,
         });
         Ok(world)
+    }
+
+    pub(crate) fn apply_fen_action(&self, action: &FenAction) -> Result<Self, EngineError> {
+        let unavailable = || EngineError::Invariant("No active Divided Fen expedition".into());
+        let mut candidate = self.fork_cpu_command_candidate()?.ok_or_else(unavailable)?;
+        let Some(mut attempt) = candidate.live_campaign.take() else {
+            return Err(unavailable());
+        };
+        let CampaignRun::Fen(fen) = &mut attempt.run else {
+            return Err(unavailable());
+        };
+        if attempt.invalid_reason.is_some() {
+            return Err(unavailable());
+        }
+        fen.apply(&mut candidate, action)?;
+        candidate.live_campaign = Some(attempt);
+        Ok(candidate)
     }
 
     pub(crate) fn continue_campaign_attempt(
@@ -346,6 +380,7 @@ impl Engine {
             CampaignRun::Nursery(observer) => observer.founder_id(),
             CampaignRun::Cannibal(run) => run.observer.starter_id(),
             CampaignRun::Leviathan(run) => run.observer.progress().player,
+            CampaignRun::Fen(run) => run.starter(),
         })
     }
 
@@ -361,6 +396,7 @@ impl Engine {
                     CampaignRun::Leviathan(run) => {
                         run.survey_complete() || run.extraction_ready() || run.finished()
                     }
+                    CampaignRun::Fen(run) => run.paused(),
                 }
         })
     }
@@ -374,6 +410,7 @@ impl Engine {
                         && !(run.fieldwork && !run.contested && run.passed == Some(true))
                 }
                 CampaignRun::Leviathan(run) => run.finished(),
+                CampaignRun::Fen(run) => run.finished(),
             };
             if !finished && attempt.invalid_reason.is_none() {
                 attempt.invalid_reason = Some(reason.to_owned());
@@ -388,6 +425,7 @@ impl Engine {
             return Ok(None);
         };
         Ok(Some(match &attempt.run {
+            CampaignRun::Fen(_) => CampaignBeforeTick::Fen,
             CampaignRun::Nursery(_) => CampaignBeforeTick::Nursery,
             CampaignRun::Cannibal(run) => CampaignBeforeTick::Cannibal(
                 run.observer
@@ -409,13 +447,14 @@ impl Engine {
         &mut self,
         before: CampaignBeforeTick,
         trace: Option<&CycleTrace>,
+        sunlight: u64,
     ) {
         let Some(attempt) = self.live_campaign.as_mut() else {
             return;
         };
         let result = trace
             .ok_or_else(|| "campaign commit has no native trace".to_owned())
-            .and_then(|trace| attempt.run.advance(before, &self.snapshot, trace));
+            .and_then(|trace| attempt.run.advance(before, &self.snapshot, trace, sunlight));
         if let Err(reason) = result {
             attempt.invalid_reason = Some(reason);
         }
@@ -438,8 +477,10 @@ impl CampaignRun {
         before: CampaignBeforeTick,
         snapshot: &Snapshot,
         trace: &CycleTrace,
+        sunlight: u64,
     ) -> Result<(), String> {
         match (self, before) {
+            (Self::Fen(run), CampaignBeforeTick::Fen) => run.advance(snapshot, trace, sunlight),
             (Self::Nursery(observer), CampaignBeforeTick::Nursery) => observer
                 .observe(snapshot, trace)
                 .map(|_| ())
@@ -473,6 +514,7 @@ impl CampaignRun {
 
     fn progress(&self) -> Value {
         match self {
+            Self::Fen(run) => run.progress(),
             Self::Nursery(observer) => {
                 let (status, reason) = match observer.verdict() {
                     Some(NurseryVerdict::Won) => ("won", None),

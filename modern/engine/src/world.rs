@@ -64,6 +64,9 @@ mod native_reproduction;
 
 #[path = "world/live_campaign.rs"]
 mod live_campaign;
+#[path = "world/divided_fen.rs"]
+mod divided_fen;
+pub(crate) use divided_fen::FenAction;
 pub(crate) use live_campaign::CampaignScenario;
 
 #[path = "world/dna_ancestry.rs"]
@@ -6297,9 +6300,9 @@ impl Engine {
                 self.finish_native_console_gene_cycle();
                 Ok(trace)
             }) {
-            Ok(trace) => {
+            Ok((trace, sunlight)) => {
                 if let Some(before) = campaign_before {
-                    self.observe_campaign_commit(before, trace.as_ref());
+                    self.observe_campaign_commit(before, trace.as_ref(), sunlight);
                 }
                 Ok(if trace_enabled { trace } else { None })
             }
@@ -6469,7 +6472,7 @@ impl Engine {
         next_native_cycle: Option<i32>,
         cancelled_repopulation_lineages: Option<&[u64]>,
         native_redraw: NativeRedrawCadence,
-    ) -> Result<Option<crate::CycleTrace>, EngineError> {
+    ) -> Result<(Option<crate::CycleTrace>, u64), EngineError> {
         let cycle_started = Instant::now();
         self.phase_timings = PhaseTimings::default();
         let next_tick = self.tick.saturating_add(1);
@@ -6490,7 +6493,7 @@ impl Engine {
             trace.phase(CyclePhase::Restart);
             self.stats.completed_cycles = self.stats.completed_cycles.saturating_add(1);
             self.finish_cycle_timing(publish, cycle_started);
-            return Ok(trace.finish());
+            return Ok((trace.finish(), 0));
         }
         trace.phase(CyclePhase::Bookkeeping);
         self.begin_native_energy_cycle()?;
@@ -6676,7 +6679,9 @@ impl Engine {
         self.phase_timings.vegetation = elapsed_ms(started);
         trace.phase(CyclePhase::Sunlight);
         let started = Instant::now();
+        let energy_before_sunlight = self.stats.plant_energy_generated;
         self.vegetation_feed_phase();
+        let sunlight = self.stats.plant_energy_generated.saturating_sub(energy_before_sunlight);
         self.phase_timings.vegetation += elapsed_ms(started);
         if self.local_mode.status == LocalModeStatus::Running
             && self.local_mode.series.is_population_census()
@@ -6700,7 +6705,7 @@ impl Engine {
         // completes this cycle, including recording and Safe Mode, first.
         self.ordinary_restart.pending = ordinary_extinct;
         self.finish_cycle_timing(publish, cycle_started);
-        Ok(trace.finish())
+        Ok((trace.finish(), sunlight))
     }
 
     fn finish_cycle_timing(&mut self, publish: bool, cycle_started: Instant) {

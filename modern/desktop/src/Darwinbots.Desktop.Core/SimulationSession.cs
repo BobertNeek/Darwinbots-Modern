@@ -1094,6 +1094,14 @@ public sealed class SimulationSession : IAsyncDisposable
     public Task RefitCampaignAttemptAsync(string dna, CancellationToken cancellationToken = default) =>
         LoadCampaignWorldAsync(native => native.ContinueCampaignAttempt(dna), cancellationToken);
 
+    public Task ManageDividedFenAsync(DividedFenAction action, CancellationToken cancellationToken = default) =>
+        Enqueue(engine =>
+        {
+            if (engine is not NativeEngineClient native)
+                throw new InvalidOperationException("The Divided Fen requires the native CPU engine.");
+            native.ManageDividedFen(action);
+        }, cancellationToken);
+
     private Task LoadCampaignWorldAsync(Action<NativeEngineClient> load, CancellationToken cancellationToken) => Enqueue(engine =>
     {
         if (engine is not NativeEngineClient native)

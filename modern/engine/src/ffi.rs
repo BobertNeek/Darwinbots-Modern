@@ -1,5 +1,5 @@
 use crate::persistence::SaveFile;
-use crate::world::{CampaignScenario, NativePostDnaMemorySample, NativeProcessCaches};
+use crate::world::{CampaignScenario, FenAction, NativePostDnaMemorySample, NativeProcessCaches};
 use crate::{
     Engine, EngineConfig, EngineError, LegacyOrganismFile, NativeRedrawCadence, OrganismId,
     SpeciesDefinition,
@@ -82,6 +82,7 @@ enum EngineCommand {
         dna: String,
     },
     ContinueCampaignAttempt { dna: Option<String> },
+    ManageDividedFen { action: FenAction },
     Tick {
         count: u32,
         #[serde(default)]
@@ -850,6 +851,7 @@ fn db_engine_command_batch_impl(
             Some(Engine::from_campaign_attempt(*scenario, checkpoint, sha256, dna)),
         [EngineCommand::ContinueCampaignAttempt { dna }] =>
             Some(engine.continue_campaign_attempt(dna.as_deref())),
+        [EngineCommand::ManageDividedFen { action }] => Some(engine.apply_fen_action(action)),
         _ => None,
     };
     if let Some(candidate) = campaign_candidate {
@@ -883,6 +885,7 @@ fn db_engine_command_batch_impl(
         EngineCommand::LoadNurseryAttempt { .. }
             | EngineCommand::LoadCampaignAttempt { .. }
             | EngineCommand::ContinueCampaignAttempt { .. }
+            | EngineCommand::ManageDividedFen { .. }
     )) {
         return fail(DbStatus::InvalidCommand, "Campaign loads require a standalone command");
     }
@@ -1149,7 +1152,8 @@ fn db_engine_command_batch_impl(
         let result = match command {
             EngineCommand::LoadNurseryAttempt { .. }
             | EngineCommand::LoadCampaignAttempt { .. }
-            | EngineCommand::ContinueCampaignAttempt { .. } => unreachable!("standalone campaign load handled above"),
+            | EngineCommand::ContinueCampaignAttempt { .. }
+            | EngineCommand::ManageDividedFen { .. } => unreachable!("standalone campaign command handled above"),
             EngineCommand::SetOrdinaryRestart { enabled } => engine
                 .set_ordinary_restart(enabled)
                 .map(|_| serde_json::Value::Null),

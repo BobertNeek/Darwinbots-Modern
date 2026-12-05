@@ -15,6 +15,7 @@ internal sealed record CampaignMission(
     string? Rules = null)
 {
     public bool CanStart => UnavailableReason is null;
+    public bool IsTutorial => Id is "nursery" or "cannibal" or "leviathan";
     public string NativeScenario => Rules ?? Id;
 
     public async Task<byte[]> ReadCheckpointAsync(CancellationToken cancellationToken)
@@ -40,6 +41,8 @@ internal static class CampaignCatalog
             "Spare your offspring, then feed on a stranger while a rival competes for it."),
         ("leviathan", "The Armored Leviathan", "Feed past an opponent’s heavy shell and poison.",
             "Use a feeding tie to drain the armored strain and survive."),
+        ("divided_fen", "The Divided Fen", "Two colonies share a single lamp. Establish the source, guide a daughter through the shallows, and support both banks.",
+            "Bring the two settlements into production and ship two energy samples from each bank."),
     ];
 
     public static IReadOnlyList<CampaignMission> Read(string directory) =>
@@ -66,7 +69,12 @@ internal static class CampaignCatalog
             var objective = manifest.GetProperty("objective").GetString();
             var restrictions = manifest.GetProperty("restrictions").GetString();
             var rules = manifest.TryGetProperty("rules", out var rulesValue) ? rulesValue.GetString() : null;
-            var expectedRules = mission.Id == "nursery" ? "nursery_culture" : mission.Id + "_fieldwork";
+            var expectedRules = mission.Id switch
+            {
+                "nursery" => "nursery_culture",
+                "divided_fen" => "divided_fen",
+                _ => mission.Id + "_fieldwork",
+            };
             if (rules is not null && rules != expectedRules)
                 return Unavailable("This mission package uses unsupported rules.");
             if (sha256 is not { Length: 64 } || !sha256.All(Uri.IsHexDigit)
