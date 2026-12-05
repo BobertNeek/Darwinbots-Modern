@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Core.LegacyMenus;
@@ -71,6 +72,36 @@ public sealed partial class MainWindow
             && WorkshopFounderIdentity.From(actor) is { } founder
             && _workshopRecipes.ContainsKey(founder);
         EvolutionNextAction.IsVisible = show;
+        RefreshWorkshopFounderReturn();
+    }
+
+    private WorkshopFounderIdentity? WorkshopFounderReturnTarget()
+    {
+        if (_windowClosed || !_controlsReady || !_startupComplete || !_setup.PreferPondView
+            || LabDetailsToggle.IsChecked == true || _loadingSimulation || _safeModeRecoveryWorld
+            || RecoveryPanel.IsVisible || _session?.LatestSnapshot is not { } snapshot
+            || FindNewestLivingWorkshopFounder(snapshot) is not { } founder
+            || WorkshopFounderIdentity.From(_viewModel.SelectedOrganism) == founder
+            || WorkshopFounderIdentity.From(_viewModel.FindPresentedOrganism(founder.Key)) != founder)
+            return null;
+        return founder;
+    }
+
+    private void RefreshWorkshopFounderReturn() =>
+        FindMyFounderButton.IsVisible = WorkshopFounderReturnTarget() is not null;
+
+    private void FindMyFounder_Click(object? sender, RoutedEventArgs e)
+    {
+        // Recheck both the actual world and the presented frame. A queued click
+        // must never follow a new owner of the same slot or a reopened archive.
+        if (WorkshopFounderReturnTarget() is not { } founder)
+        {
+            RefreshWorkshopFounderReturn();
+            return;
+        }
+        if (ReferenceEquals(FocusManager?.GetFocusedElement(), FindMyFounderButton))
+            Viewport.Focus(NavigationMethod.Tab);
+        FollowEvolutionCell(founder.Key, "Following your founder.");
     }
 
     private void FindOffspring_Click(object? sender, RoutedEventArgs e)
@@ -81,12 +112,17 @@ public sealed partial class MainWindow
         var child = (selected is { Offspring: > 0 } ? PhylogenyModel.LatestLivingChild(snapshot, selected) : null)
             ?? PhylogenyModel.LatestLivingChild(snapshot);
         if (child is not { } key) return;
+        FollowEvolutionCell(key, "Following the newest living offspring.");
+    }
+
+    private void FollowEvolutionCell(OrganismKey key, string status)
+    {
         _playerBotHighlights.Clear();
         _viewModel.Select(key);
         Viewport.SelectKey(key);
         _following = true;
         Viewport.FollowKey(key);
-        _viewModel.Status = "Following the newest living offspring.";
+        _viewModel.Status = status;
         RefreshLegacyMenuStates();
     }
 

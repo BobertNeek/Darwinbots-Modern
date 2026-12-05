@@ -158,9 +158,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public OrganismSnapshot? SelectedOrganism => _selectedKey is { } key
-        ? _snapshot.Organisms.FirstOrDefault(organism => organism.Slot == key.Slot && organism.Generation == key.Generation)
-        : null;
+    internal OrganismSnapshot? FindPresentedOrganism(OrganismKey key) =>
+        _snapshot.Organisms.FirstOrDefault(organism => organism.Slot == key.Slot && organism.Generation == key.Generation);
+
+    public OrganismSnapshot? SelectedOrganism => _selectedKey is { } key ? FindPresentedOrganism(key) : null;
     public uint? SelectedSlot => _selectedKey?.Slot;
     public OrganismKey? SelectedKey => _selectedKey;
 

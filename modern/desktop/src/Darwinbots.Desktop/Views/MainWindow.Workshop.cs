@@ -5,7 +5,7 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class MainWindow
 {
-    private readonly Dictionary<WorkshopFounderIdentity, WorkshopFounderRecipe> _workshopRecipes = [];
+    private readonly Dictionary<WorkshopFounderIdentity, WorkshopRelease> _workshopRecipes = [];
     private WorkshopWorldCut? _workshopRecipeWorld;
 
     // These are the original settings of founders deliberately released from the
@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         if (_viewModel.SelectedKey is not { } key) return null;
         var selected = snapshot.Organisms.FirstOrDefault(cell => cell.Slot == key.Slot && cell.Generation == key.Generation);
         return WorkshopFounderIdentity.From(selected) is { } identity
-            && _workshopRecipes.TryGetValue(identity, out var recipe) ? recipe : null;
+            && _workshopRecipes.TryGetValue(identity, out var release) ? release.Recipe : null;
     }
 
     private void RememberWorkshopRecipe(int generation, EngineSnapshot snapshot, OrganismSnapshot founder,
@@ -35,8 +35,32 @@ public sealed partial class MainWindow
             || !string.Equals(snapshot.Species[(int)founder.Species].Name, recipe.Name, StringComparison.Ordinal))
             return;
 
-        _workshopRecipes[identity] = recipe;
+        _workshopRecipes.TryAdd(identity, new(recipe, _workshopRecipes.Count));
     }
+
+    private WorkshopFounderIdentity? FindNewestLivingWorkshopFounder(EngineSnapshot snapshot)
+    {
+        if (!snapshot.NativeCycle.HasValue || _workshopRecipes.Count == 0
+            || _workshopRecipeWorld != WorkshopWorldCut.From(_worldLoadGeneration, snapshot))
+            return null;
+
+        // The player's latest living release, never a descendant or a matching
+        // name. Release order also distinguishes two drafts released on one tick.
+        WorkshopFounderIdentity? newest = null;
+        var last = -1;
+        foreach (var cell in snapshot.Organisms)
+        {
+            if (WorkshopFounderIdentity.From(cell) is not { } identity
+                || !_workshopRecipes.TryGetValue(identity, out var release) || release.Ordinal <= last)
+                continue;
+            newest = identity;
+            last = release.Ordinal;
+            if (last == _workshopRecipes.Count - 1) break;
+        }
+        return newest;
+    }
+
+    private readonly record struct WorkshopRelease(WorkshopFounderRecipe Recipe, int Ordinal);
 
     private readonly record struct WorkshopWorldCut(int LoadGeneration, ulong OrdinaryRestarts, uint LocalRestarts, uint Round)
     {

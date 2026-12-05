@@ -315,9 +315,13 @@
                      Text="Press Play to see if your founder divides." TextWrapping="Wrap"
                      Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
-        <Button x:Name="FindOffspringButton" Grid.Column="1" Content="{Binding FindOffspringLabel}" VerticalAlignment="Center"
-                IsVisible="{Binding CanFindOffspring}" Click="FindOffspring_Click"
-                ToolTip.Tip="Follow the latest living offspring of this cell, or the latest newborn in the pond."/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+          <Button x:Name="FindOffspringButton" Content="{Binding FindOffspringLabel}"
+                  IsVisible="{Binding CanFindOffspring}" Click="FindOffspring_Click"
+                  ToolTip.Tip="Follow the latest living offspring of this cell, or the latest newborn in the pond."/>
+          <Button x:Name="FindMyFounderButton" Content="Find my founder" IsVisible="False" Click="FindMyFounder_Click"
+                  AutomationProperties.HelpText="Return to the last living bot you released from the Workshop in this pond."/>
+        </StackPanel>
       </Grid>
     </Border>
     <Border x:Name="PlayfieldPanel" Grid.Row="2" Grid.Column="1" Classes="panel" Margin="4,8,4,4" ClipToBounds="True">

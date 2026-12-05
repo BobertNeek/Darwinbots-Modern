@@ -3101,6 +3101,7 @@ public sealed partial class MainWindow : Window
                         ? _viewModel.SelectedOrganism : null;
                     _viewModel.Update(snapshot, _runtimeClock.Elapsed, _activeCostMultiplier);
                     if (replacedByRestart) RefreshEvolutionNextAction();
+                    else if (_setup.PreferPondView && _workshopRecipes.Count != 0) RefreshWorkshopFounderReturn();
                     if (_nativeRobotInfoWindow is { } info)
                     {
                         if (replacedByRestart || !snapshot.NativeCycle.HasValue)
@@ -4556,6 +4557,7 @@ public sealed partial class MainWindow : Window
             if (_session is not { } session || _savingLastExit) return null;
             beforeLoad?.Invoke(session);
             _loadingSimulation = true;
+            RefreshWorkshopFounderReturn();
             // Tag replacement publications from the engine thread even before
             // native load reports success. Rejected loads do not advance the live cut.
             Volatile.Write(ref _loadingSnapshotGeneration, _worldLoadGeneration + 1);
@@ -4623,6 +4625,7 @@ public sealed partial class MainWindow : Window
         {
             Volatile.Write(ref _loadingSnapshotGeneration, 0);
             _loadingSimulation = false;
+            RefreshWorkshopFounderReturn();
             _graphRecording.IsSuspended = false;
             _advanceGate.Release();
         }
