@@ -2,8 +2,9 @@
   "version": 1,
   "id": "leviathan",
   "qualification": "qualified",
+  "rules": "leviathan_fieldwork",
   "checkpoint": "pond.db3s",
   "sha256": "bd430b0397967b654e7e7f8c6882ffdd8b4697fd094ba64ffacfa97f31975d50",
-  "objective": "Drain the armored cell and keep your own bot alive. You have 60 cycles.",
-  "restrictions": "Start with one Workshop design. The armor and poison both work normally."
+  "objective": "Prove a feeding route. Cross a viscous channel to defeat an armored cell that shoots back. Then get that same starter to the extraction bank with 900 energy.",
+  "restrictions": "You can refit after the feeding trial. The channel target starts beyond tie range. Your draft must swim after the fight as well as feed during it."
 }

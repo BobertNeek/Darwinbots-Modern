@@ -1089,7 +1089,10 @@ public sealed class SimulationSession : IAsyncDisposable
         LoadCampaignWorldAsync(native => native.LoadCampaignAttempt(scenario, checkpoint, sha256, dna), cancellationToken);
 
     public Task ContinueCampaignAttemptAsync(CancellationToken cancellationToken = default) =>
-        LoadCampaignWorldAsync(native => native.ContinueCampaignAttempt(), cancellationToken);
+        LoadCampaignWorldAsync(native => native.ContinueCampaignAttempt(null), cancellationToken);
+
+    public Task RefitCampaignAttemptAsync(string dna, CancellationToken cancellationToken = default) =>
+        LoadCampaignWorldAsync(native => native.ContinueCampaignAttempt(dna), cancellationToken);
 
     private Task LoadCampaignWorldAsync(Action<NativeEngineClient> load, CancellationToken cancellationToken) => Enqueue(engine =>
     {

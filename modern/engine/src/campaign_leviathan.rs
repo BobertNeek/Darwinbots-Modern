@@ -15,6 +15,11 @@ pub const MAX_CANDIDATE_DNA_BYTES: usize = 16 * 1024;
 const MAX_CANDIDATE_BLOCKS: usize = 1000;
 pub const PLAYER_NAME: &str = "Player.txt";
 pub const LEVIATHAN_NAME: &str = "Leviathan.txt";
+const CHANNEL_DEFENSE_DNA: &str = "
+cond *.shell 600 < start 100 .mkshell store stop
+cond *.poison 380 < start 100 .mkpoison store stop
+cond *.eye5 0 > *.robage 22 mod 0 = start -1 .shoot store stop
+end";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -29,6 +34,86 @@ pub enum LeviathanLoss {
     PlayerDefeated,
     OpponentDefeatedWithoutQualifiedAttack,
     Deadline,
+}
+
+pub(crate) const EXTRACTION_LIMIT: u64 = 480;
+const EXTRACTION_RESERVE: i32 = 900;
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct ExtractionRun {
+    pub(crate) destination_x: f32,
+    pub(crate) player_x: f32,
+    pub(crate) energy: i32,
+    pub(crate) elapsed: u64,
+    #[serde(skip)]
+    player: OrganismId,
+    #[serde(skip)]
+    identity: u64,
+    #[serde(skip)]
+    start_tick: u64,
+    #[serde(skip)]
+    east: bool,
+    #[serde(skip)]
+    pub(crate) outcome: Option<Result<(), &'static str>>,
+}
+
+impl ExtractionRun {
+    pub(crate) fn open(world: &mut Engine, player: OrganismId) -> Result<Self, EngineError> {
+        let snapshot = world.snapshot();
+        let bot = live(snapshot, player).ok_or(EngineError::StaleOrganismId)?;
+        let east = bot.position[0] <= snapshot.world_size[0] * 0.5;
+        let destination_x = if east {
+            snapshot.world_size[0] - 320.0
+        } else {
+            320.0
+        };
+        let run = Self {
+            destination_x,
+            player_x: bot.position[0],
+            energy: bot.energy,
+            elapsed: 0,
+            player,
+            identity: bot.unique_id,
+            start_tick: snapshot.tick,
+            east,
+            outcome: None,
+        };
+        world.set_organism_aim(player, if east { 0 } else { 628 })?;
+        Ok(run)
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        snapshot: &Snapshot,
+        trace: &CycleTrace,
+    ) -> Result<(), String> {
+        if snapshot.tick != self.start_tick + self.elapsed + 1 || trace.tick != snapshot.tick {
+            return Err("Extraction requires the next committed native cycle".into());
+        }
+        self.elapsed += 1;
+        if let Some(bot) = live(snapshot, self.player).filter(|bot| bot.unique_id == self.identity)
+        {
+            self.player_x = bot.position[0];
+            self.energy = bot.energy;
+            let at_bank = if self.east {
+                self.player_x >= self.destination_x
+            } else {
+                self.player_x <= self.destination_x
+            };
+            if at_bank {
+                self.outcome = Some(if self.energy >= EXTRACTION_RESERVE {
+                    Ok(())
+                } else {
+                    Err("insufficient_extraction_reserve")
+                });
+            } else if self.elapsed >= EXTRACTION_LIMIT {
+                self.outcome = Some(Err("extraction_deadline"));
+            }
+        } else {
+            self.outcome = Some(Err("player_defeated"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -84,6 +169,8 @@ pub struct LeviathanProgress {
 pub struct LeviathanObserver {
     progress: LeviathanProgress,
     returned_body_packet: bool,
+    channel: bool,
+    tie_exhaustion_tick: Option<u64>,
 }
 
 /// A capability to score exactly the next ordered tick for these two actors.
@@ -97,6 +184,7 @@ pub struct LeviathanBeforeTick {
     opponent_vitals: LeviathanVitals,
     tie_present: bool,
     opponent_return_packet_present: bool,
+    player_kills: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -207,6 +295,8 @@ fn observe_opening(engine: &Engine) -> Result<LeviathanObserver, EngineError> {
             verdict: LeviathanVerdict::InProgress,
         },
         returned_body_packet: false,
+        channel: false,
+        tie_exhaustion_tick: None,
     })
 }
 
@@ -231,6 +321,24 @@ pub fn prepare_leviathan_source(
     let engine = open_frozen(checkpoint)?;
     let dna = engine.load_dna_source(source)?;
     install_candidate(engine, dna)
+}
+
+pub(crate) fn prepare_leviathan_channel(
+    checkpoint: &[u8],
+    source: &str,
+) -> Result<(Engine, LeviathanObserver), EngineError> {
+    let (mut world, mut observer) = prepare_leviathan_source(checkpoint, source)?;
+    let player = observer.progress.player;
+    let opponent = observer.progress.opponent;
+    let opponent_dna = world.load_dna_source(CHANNEL_DEFENSE_DNA)?;
+    world.replace_dna(opponent, opponent_dna)?;
+    world.move_organism(player, [700.0, 1000.0])?;
+    world.move_organism(opponent, [1880.0, 1012.0])?;
+    world.set_organism_energy(opponent, 24_000)?;
+    observer.progress.opponent_vitals = live(world.snapshot(), opponent).map(Into::into);
+    observer.progress.tick_limit = 560;
+    observer.channel = true;
+    Ok((world, observer))
 }
 
 fn install_candidate(
@@ -261,7 +369,8 @@ impl LeviathanObserver {
         snapshot: &Snapshot,
     ) -> Result<LeviathanBeforeTick, EngineError> {
         let p = &self.progress;
-        let player_vitals: Option<LeviathanVitals> = live(snapshot, p.player).map(Into::into);
+        let player = live(snapshot, p.player);
+        let player_vitals: Option<LeviathanVitals> = player.map(Into::into);
         let opponent_vitals: Option<LeviathanVitals> = live(snapshot, p.opponent).map(Into::into);
         let tie_present = has_tie(snapshot, p.player, p.opponent);
         if p.verdict != LeviathanVerdict::InProgress
@@ -286,6 +395,7 @@ impl LeviathanObserver {
                 .shots
                 .iter()
                 .any(|shot| shot.owner == p.opponent && shot.kind == -2 && shot.alive),
+            player_kills: player.ok_or(EngineError::StaleOrganismId)?.kills,
         })
     }
 
@@ -315,7 +425,8 @@ impl LeviathanObserver {
                 "expected next committed native Leviathan snapshot and publication trace".into(),
             ));
         }
-        let player_after: Option<LeviathanVitals> = live(committed, p.player).map(Into::into);
+        let player = live(committed, p.player);
+        let player_after: Option<LeviathanVitals> = player.map(Into::into);
         let opponent_after: Option<LeviathanVitals> = live(committed, p.opponent).map(Into::into);
         let player_gain = player_after.map_or(0, |bot| bot.energy) - before.player_vitals.energy;
         let opponent_loss =
@@ -323,6 +434,8 @@ impl LeviathanObserver {
         let mut effects = Vec::new();
         let (mut paid_tie_this_tick, mut body_impact_this_tick, mut return_this_tick) =
             (false, false, false);
+        let mut tied_energy_this_tick = false;
+        let mut shot_impact_this_tick = false;
         for event in &trace.events {
             let CycleEvent::Effect {
                 tick: effect_tick,
@@ -349,15 +462,21 @@ impl LeviathanObserver {
                             && opponent_loss >= 650
                             && before.opponent_vitals.shell >= 300 =>
                     {
+                        tied_energy_this_tick = true;
                         paid_tie_this_tick = true;
                         p.established_tie_payment = true;
                         p.first_payment_tick.get_or_insert(tick);
                     }
+                    (CyclePhase::Tie, "tie_resource_energy") => tied_energy_this_tick = true,
                     (CyclePhase::ShotUpdate, "ReleaseBody") => {
                         p.body_shot_hit = true;
                         body_impact_this_tick = true;
+                        shot_impact_this_tick = true;
                     }
-                    (CyclePhase::ShotUpdate, "ReleaseEnergy") => p.energy_shot_hit = true,
+                    (CyclePhase::ShotUpdate, "ReleaseEnergy") => {
+                        p.energy_shot_hit = true;
+                        shot_impact_this_tick = true;
+                    }
                     _ => (),
                 }
             } else if *source == p.opponent
@@ -399,6 +518,19 @@ impl LeviathanObserver {
             self.returned_body_packet = true;
             p.first_payment_tick.get_or_insert(tick);
         }
+        // An already proven tie may take the last few energy units. The fixed
+        // payout threshold for the first full transfer must not veto that kill.
+        if self.channel
+            && p.established_tie_payment
+            && before.tie_present
+            && tied_energy_this_tick
+            && !shot_impact_this_tick
+            && before.opponent_vitals.energy > 0
+            && opponent_after.is_none_or(|bot| bot.energy <= 0)
+            && player.is_some_and(|bot| bot.kills > before.player_kills)
+        {
+            self.tie_exhaustion_tick = Some(tick);
+        }
         p.tick = tick;
         p.elapsed = tick - p.start_tick;
         p.player_vitals = player_after;
@@ -409,7 +541,11 @@ impl LeviathanObserver {
                 reason: LeviathanLoss::PlayerDefeated,
             }
         } else if opponent_after.is_none() {
-            if paid_tie_this_tick {
+            if paid_tie_this_tick
+                || self
+                    .tie_exhaustion_tick
+                    .is_some_and(|exhaustion| tick - exhaustion <= 1)
+            {
                 LeviathanVerdict::Won {
                     route: LeviathanRoute::FeedingTie,
                 }

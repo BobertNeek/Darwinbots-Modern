@@ -42,12 +42,14 @@ public sealed partial class BotWorkshopWindow : Window
 
     public string ResultMessage { get; private set; } = string.Empty;
 
-    internal void UseMissionStarter(string? restrictions)
+    internal void UseMissionStarter(string? restrictions, WorkshopFounderRecipe? retry = null, bool refit = false)
     {
         WorkshopTitle.Text = "Program the mission starter";
         WorkshopBrief.Text = restrictions ?? "The starter keeps the pond’s opening energy and chloroplasts.";
         StartingEnergyPanel.IsVisible = false;
         SplitHint.IsVisible = false;
+        ReleaseButton.Content = refit ? "Deploy revised draft" : retry is null ? "Start mission" : "Retry with this draft";
+        if (retry is not null) ApplyRecipe(retry, retry.Name);
     }
 
     private FounderStyle Style => (FounderStyle)Math.Max(0, StyleSelector.SelectedIndex);

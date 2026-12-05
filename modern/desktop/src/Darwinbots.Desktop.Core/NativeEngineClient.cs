@@ -1755,10 +1755,10 @@ public sealed partial class NativeEngineClient : IEngineClient
         RefreshLoadedWorld();
     }
 
-    internal void ContinueCampaignAttempt()
+    internal void ContinueCampaignAttempt(string? dna)
     {
-        ExecuteBatch(new { version = 1, commands = new[] { new { type = "continue_campaign_attempt" } } },
-            "start the feeding trial");
+        ExecuteBatch(new { version = 1, commands = new[] { new { type = "continue_campaign_attempt", dna } } },
+            "continue campaign mission");
         RefreshLoadedWorld();
     }
 

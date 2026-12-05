@@ -84,6 +84,11 @@ impl VegetationRuntime {
         (self.sun_position, self.sun_range)
     }
 
+    pub(crate) fn open_recovery_lamp(&mut self) {
+        self.sun_position = 0.5;
+        self.sun_range = 1.0;
+    }
+
     pub(crate) fn native_light_availability(&self) -> f64 {
         self.native_light_availability
     }

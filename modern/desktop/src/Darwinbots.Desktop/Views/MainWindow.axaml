@@ -335,10 +335,12 @@
         <Border x:Name="CampaignProgressOverlay" IsVisible="False" IsHitTestVisible="False"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"
                 MaxWidth="200" CornerRadius="6" Background="#F2252C2B" BorderBrush="#56605B" BorderThickness="1" Padding="8,5">
-          <StackPanel Spacing="2">
+          <StackPanel Spacing="4">
             <TextBlock x:Name="CampaignProgressTitle" Foreground="#F0F3EE" FontWeight="SemiBold"
                        AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             <TextBlock x:Name="CampaignProgressObjective" Foreground="#B0B9B2" FontSize="11" TextWrapping="Wrap" />
+            <Button x:Name="CampaignContinueButton" IsVisible="False" Click="ContinueCampaign_Click"/>
+            <Button x:Name="CampaignReviseButton" Content="Revise draft" IsVisible="False" Click="ReviseCampaign_Click"/>
           </StackPanel>
         </Border>
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Spacing="6" IsHitTestVisible="False">

@@ -44,6 +44,12 @@ const MIN_EAST_TRAVEL: f32 = 20.0;
 const MIN_SOLAR: u64 = 35;
 const FAMILY_SIZE: usize = 3;
 pub const FAMILY_CYCLES: u64 = 12;
+pub(crate) const CULTURE_POPULATION: usize = 4;
+pub(crate) const CULTURE_DEADLINE: u64 = 480;
+pub(crate) const BLACKOUT_CYCLES: u64 = 240;
+pub(crate) const RECOVERY_DEADLINE: u64 = 480;
+pub(crate) const RECOVERY_RESERVE: u64 = 1_200;
+pub(crate) const BLACKOUT_UPKEEP: i32 = 2;
 pub const WIDTH: f32 = 3000.0;
 pub const HEIGHT: f32 = 2000.0;
 pub const FOUNDER_NAME: &str = "Nursery founder.txt";
@@ -163,6 +169,36 @@ pub enum NurseryVerdict {
     Lost(&'static str),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CulturePhase {
+    Establish,
+    ReadyForBlackout,
+    Blackout,
+    ReadyForRecovery,
+    Recovery,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct NurseryCulture {
+    pub(crate) phase: CulturePhase,
+    pub(crate) phase_ticks: u64,
+    pub(crate) living: usize,
+    pub(crate) reserve_recovered: u64,
+    pub(crate) reserve_energy: u64,
+    pub(crate) baseline_metabolism: i32,
+    pub(crate) new_births: usize,
+}
+
+impl NurseryCulture {
+    pub(crate) fn waiting(&self) -> bool {
+        matches!(
+            self.phase,
+            CulturePhase::ReadyForBlackout | CulturePhase::ReadyForRecovery
+        )
+    }
+}
+
 /// Admission must use the independently digest-verified native checkpoint.
 /// This read-only observer accepts only immediately consecutive committed ticks.
 /// It is external to World, so inactive worlds and checkpoint encoding do not change.
@@ -183,6 +219,7 @@ pub struct NurseryObserver {
     max_pre_birth_east_travel: f32,
     last_tick: u64,
     verdict: Option<NurseryVerdict>,
+    culture: Option<NurseryCulture>,
 }
 
 impl NurseryObserver {
@@ -209,6 +246,7 @@ impl NurseryObserver {
             max_pre_birth_east_travel: 0.0,
             last_tick: 0,
             verdict: None,
+            culture: None,
         })
     }
 
@@ -237,14 +275,44 @@ impl NurseryObserver {
         self.verdict
     }
 
-    pub fn observe(&mut self, s: &Snapshot, trace: &CycleTrace) -> Outcome<Option<NurseryVerdict>> {
+    pub(crate) fn enable_culture(&mut self, baseline_metabolism: i32) {
+        self.culture = Some(NurseryCulture {
+            phase: CulturePhase::Establish,
+            phase_ticks: 0,
+            living: 1,
+            reserve_recovered: 0,
+            reserve_energy: 0,
+            baseline_metabolism,
+            new_births: 0,
+        });
+    }
+
+    pub(crate) fn culture(&self) -> Option<&NurseryCulture> {
+        self.culture.as_ref()
+    }
+
+    pub(crate) fn continue_culture(&mut self) -> Option<CulturePhase> {
+        let culture = self.culture.as_mut()?;
         if self.verdict.is_some() {
+            return None;
+        }
+        culture.phase = match culture.phase {
+            CulturePhase::ReadyForBlackout => CulturePhase::Blackout,
+            CulturePhase::ReadyForRecovery => CulturePhase::Recovery,
+            _ => return None,
+        };
+        culture.phase_ticks = 0;
+        Some(culture.phase)
+    }
+
+    pub fn observe(&mut self, s: &Snapshot, trace: &CycleTrace) -> Outcome<Option<NurseryVerdict>> {
+        if self.verdict.is_some() || self.culture.as_ref().is_some_and(NurseryCulture::waiting) {
             return Err("Nursery attempt already ended".into());
         }
         let next_tick = self.last_tick + 1;
         let mut decision = self.observe_tick(s, trace, next_tick)?;
         self.last_tick = next_tick;
-        if decision.is_none() && next_tick == MAX_TICKS {
+        if decision.is_none() && self.culture.is_none() && next_tick == MAX_TICKS {
             decision = Some(NurseryVerdict::Lost(if self.o.light_entry_tick.is_none() {
                 "did_not_swim_into_moving_light"
             } else if self.o.pre_birth_solar_energy < MIN_SOLAR {
@@ -286,6 +354,7 @@ impl NurseryObserver {
         }
         // Trace order is intentional: natural births commit before the Sunlight phase.
         // Ignore unrelated births and insist on real lineage from both cut identities.
+        let mut births_this_tick = 0;
         for e in &trace.events {
             let CycleEvent::Effect {
                 phase: CyclePhase::CommitBirthsDeaths,
@@ -311,7 +380,7 @@ impl NurseryObserver {
             }) else {
                 continue;
             };
-            self.family.insert(child.unique_id);
+            births_this_tick += usize::from(self.family.insert(child.unique_id));
             if self.o.first_natural_birth_tick.is_none() {
                 self.o.first_natural_birth_tick = Some(next_tick);
                 if self.o.pre_birth_solar_energy < MIN_SOLAR {
@@ -354,11 +423,11 @@ impl NurseryObserver {
             }
         }
         self.last_plant_energy = s.stats.plant_energy_generated;
-        let count = s
+        let family = s
             .organisms
             .iter()
-            .filter(|b| alive(b) && self.family.contains(&b.unique_id))
-            .count();
+            .filter(|b| alive(b) && self.family.contains(&b.unique_id));
+        let count = family.clone().count();
         self.o.peak_family_alive = self.o.peak_family_alive.max(count);
         self.current_streak = if count >= FAMILY_SIZE {
             self.current_streak + 1
@@ -366,14 +435,56 @@ impl NurseryObserver {
             0
         };
         self.o.sustained_cycles = self.o.sustained_cycles.max(self.current_streak);
-        if self.current_streak >= FAMILY_CYCLES {
-            return Ok(Some(NurseryVerdict::Won));
-        }
         if count == 0 {
             return Ok(Some(NurseryVerdict::Lost("family_died_out")));
         }
         self.pre_ids = identities(s);
-        Ok(None)
+        if let Some(culture) = &mut self.culture {
+            culture.phase_ticks += 1;
+            culture.living = count;
+            let reserve: u64 = family.map(|bot| bot.energy as u64).sum();
+            match culture.phase {
+                CulturePhase::Establish => {
+                    if count >= CULTURE_POPULATION {
+                        culture.phase = CulturePhase::ReadyForBlackout;
+                    } else if culture.phase_ticks == CULTURE_DEADLINE {
+                        return Ok(Some(NurseryVerdict::Lost("colony_too_small_for_blackout")));
+                    }
+                }
+                CulturePhase::Blackout => {
+                    if s.native_sun_on != Some(false) {
+                        return Err("Nursery blackout ended outside the experiment".into());
+                    }
+                    if count < 3 {
+                        return Ok(Some(NurseryVerdict::Lost("colony_lost_during_blackout")));
+                    }
+                    if culture.phase_ticks == BLACKOUT_CYCLES {
+                        culture.phase = CulturePhase::ReadyForRecovery;
+                        culture.reserve_energy = reserve;
+                    }
+                }
+                CulturePhase::Recovery => {
+                    if s.native_sun_on != Some(true) {
+                        return Err("Nursery recovery requires restored sunlight".into());
+                    }
+                    culture.reserve_recovered = reserve.saturating_sub(culture.reserve_energy);
+                    culture.new_births += births_this_tick;
+                    if count >= CULTURE_POPULATION && culture.reserve_recovered >= RECOVERY_RESERVE
+                    {
+                        return Ok(Some(NurseryVerdict::Won));
+                    }
+                    if culture.phase_ticks == RECOVERY_DEADLINE {
+                        return Ok(Some(NurseryVerdict::Lost("colony_did_not_recover")));
+                    }
+                }
+                CulturePhase::ReadyForBlackout | CulturePhase::ReadyForRecovery => {
+                    return Err("Nursery experiment is awaiting the player".into());
+                }
+            }
+            Ok(None)
+        } else {
+            Ok((self.current_streak >= FAMILY_CYCLES).then_some(NurseryVerdict::Won))
+        }
     }
 }
 

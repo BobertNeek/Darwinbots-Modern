@@ -81,7 +81,7 @@ enum EngineCommand {
         sha256: String,
         dna: String,
     },
-    ContinueCampaignAttempt,
+    ContinueCampaignAttempt { dna: Option<String> },
     Tick {
         count: u32,
         #[serde(default)]
@@ -848,7 +848,8 @@ fn db_engine_command_batch_impl(
             Some(Engine::from_campaign_attempt(CampaignScenario::Nursery, checkpoint, sha256, dna)),
         [EngineCommand::LoadCampaignAttempt { scenario, checkpoint, sha256, dna }] =>
             Some(Engine::from_campaign_attempt(*scenario, checkpoint, sha256, dna)),
-        [EngineCommand::ContinueCampaignAttempt] => Some(engine.continue_campaign_attempt()),
+        [EngineCommand::ContinueCampaignAttempt { dna }] =>
+            Some(engine.continue_campaign_attempt(dna.as_deref())),
         _ => None,
     };
     if let Some(candidate) = campaign_candidate {
@@ -881,7 +882,7 @@ fn db_engine_command_batch_impl(
         command,
         EngineCommand::LoadNurseryAttempt { .. }
             | EngineCommand::LoadCampaignAttempt { .. }
-            | EngineCommand::ContinueCampaignAttempt
+            | EngineCommand::ContinueCampaignAttempt { .. }
     )) {
         return fail(DbStatus::InvalidCommand, "Campaign loads require a standalone command");
     }
@@ -1148,7 +1149,7 @@ fn db_engine_command_batch_impl(
         let result = match command {
             EngineCommand::LoadNurseryAttempt { .. }
             | EngineCommand::LoadCampaignAttempt { .. }
-            | EngineCommand::ContinueCampaignAttempt => unreachable!("standalone campaign load handled above"),
+            | EngineCommand::ContinueCampaignAttempt { .. } => unreachable!("standalone campaign load handled above"),
             EngineCommand::SetOrdinaryRestart { enabled } => engine
                 .set_ordinary_restart(enabled)
                 .map(|_| serde_json::Value::Null),

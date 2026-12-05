@@ -11,9 +11,11 @@ internal sealed record CampaignMission(
     string? Restrictions,
     string? Checkpoint,
     string? ExpectedSha256,
-    string? UnavailableReason)
+    string? UnavailableReason,
+    string? Rules = null)
 {
     public bool CanStart => UnavailableReason is null;
+    public string NativeScenario => Rules ?? Id;
 
     public async Task<byte[]> ReadCheckpointAsync(CancellationToken cancellationToken)
     {
@@ -63,6 +65,10 @@ internal static class CampaignCatalog
             var checkpointName = manifest.GetProperty("checkpoint").GetString();
             var objective = manifest.GetProperty("objective").GetString();
             var restrictions = manifest.GetProperty("restrictions").GetString();
+            var rules = manifest.TryGetProperty("rules", out var rulesValue) ? rulesValue.GetString() : null;
+            var expectedRules = mission.Id == "nursery" ? "nursery_culture" : mission.Id + "_fieldwork";
+            if (rules is not null && rules != expectedRules)
+                return Unavailable("This mission package uses unsupported rules.");
             if (sha256 is not { Length: 64 } || !sha256.All(Uri.IsHexDigit)
                 || string.IsNullOrWhiteSpace(checkpointName)
                 || checkpointName.IndexOfAny(['/', '\\', ':']) >= 0
@@ -72,7 +78,7 @@ internal static class CampaignCatalog
 
             var checkpoint = Path.Combine(missionDirectory, checkpointName);
             return File.Exists(checkpoint)
-                ? new(mission.Id, mission.Title, mission.Brief, objective, restrictions, checkpoint, sha256, null)
+                ? new(mission.Id, mission.Title, mission.Brief, objective, restrictions, checkpoint, sha256, null, rules)
                 : Unavailable("The verified checkpoint is missing.");
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)

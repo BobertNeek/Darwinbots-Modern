@@ -2,8 +2,9 @@
   "version": 1,
   "id": "cannibal",
   "qualification": "qualified",
+  "rules": "cannibal_fieldwork",
   "checkpoint": "pond.db3s",
   "sha256": "b74302ffdd7581e2f1b548f1685ab0a864d37bc1638f2f8b824dd2f29e8f856d",
-  "objective": "Spot your offspring and keep it safe. Then land a hit and get energy back from a stranger while a rival tries to feed.",
-  "restrictions": "Use the same Workshop design in both trials. Each trial gives you up to 20 cycles."
+  "objective": "Prove your hunter can recognize kin and feed on strangers. Then repeat the test across a wider lane where the rival has a shorter shot and fires twice as often.",
+  "restrictions": "Kin broadcast 73. Strangers broadcast 37. Use the same DNA for both tests in each lane. You can refit before the contested lane, where you need two return packets and a confirmed rival hit."
 }

@@ -15,6 +15,69 @@ namespace Darwinbots.Desktop.Tests;
 public sealed class CampaignPackageTests
 {
     [Theory]
+    [InlineData("nursery", 2)]
+    [InlineData("cannibal", 3)]
+    [InlineData("leviathan", 2)]
+    public async Task PackagedFieldMissionRequiresEveryNativeStage(string id, int expectedTransitions)
+    {
+        var package = Path.Combine(AppContext.BaseDirectory, "Campaign", "m1", id);
+        using var manifest = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(package, "mission.json")));
+        var mission = manifest.RootElement;
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(package, mission.GetProperty("checkpoint").GetString()!));
+        var seal = mission.GetProperty("sha256").GetString()!;
+        var rack = id switch
+        {
+            "nursery" => new WorkshopGeneRackRecipe(Cruise: new(30, 35)),
+            "cannibal" => new WorkshopGeneRackRecipe(Hunt: new(1, 0, WorkshopShot.Energy), Family: new(73)),
+            _ => new WorkshopGeneRackRecipe(Tie: new(968, WorkshopTieMode.Drain)),
+        };
+        var starter = BotWorkshop.Build("Training specimen", FounderStyle.Roamer, 0, 4_500,
+            id == "nursery" ? 4_650 : 24_000, id == "nursery" ? 15 : 35, rack);
+        var channel = BotWorkshop.Build("Channel specimen", FounderStyle.Roamer, 0, 4_500, 24_000, 35,
+            rack with { Cruise = new(25, 14) });
+        await using var session = new SimulationSession(new NativeEngineClient(new WorldSetupOptions { Backend = "Cpu" }));
+        await session.LoadCampaignAttemptAsync(mission.GetProperty("rules").GetString()!, bytes, seal, starter.Dna);
+        for (var stage = 0; stage <= expectedTransitions; stage++)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.ContinueCampaignAttemptAsync());
+            for (var batch = 0; batch < 40 && session.LatestSnapshot.CampaignProgress?.Status == "running"; batch++)
+                await session.StepAsync(30);
+
+            var snapshot = session.LatestSnapshot;
+            var progress = Assert.IsType<CampaignProgress>(snapshot.CampaignProgress);
+            if (stage < expectedTransitions)
+            {
+                Assert.True(progress.IsBetweenTrials, $"Stage {stage} ended as {progress.Status} ({progress.Reason}).");
+                await session.StepAsync(75);
+                Assert.Equal(snapshot.Tick, session.LatestSnapshot.Tick);
+                if (progress.NextAction == "enter_armored_channel")
+                    await session.RefitCampaignAttemptAsync(channel.Dna);
+                else
+                    await session.ContinueCampaignAttemptAsync();
+            }
+            else
+            {
+                Assert.True(progress.Status == "won", $"Final stage ended as {progress.Status} ({progress.Reason}).");
+                switch (id)
+                {
+                    case "nursery":
+                        Assert.True(snapshot.Tick > 480);
+                        Assert.True(progress.Culture?.ReserveRecovered >= progress.Culture?.ReserveRequired);
+                        break;
+                    case "cannibal":
+                        Assert.Equal("contested_lane", progress.Stage);
+                        Assert.True(progress.Cannibal?.PaidReturns >= 2 && progress.Cannibal.RivalHits > 0);
+                        break;
+                    default:
+                        Assert.Equal("extract_the_starter", progress.Stage);
+                        Assert.True(progress.Extraction?.Energy >= 900);
+                        break;
+                }
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("nursery", 0UL, 240UL, "did_not_swim_into_moving_light")]
     [InlineData("cannibal", 7UL, 27UL, "no_stranger_hit")]
     [InlineData("leviathan", 6UL, 66UL, "deadline")]

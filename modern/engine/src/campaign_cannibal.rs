@@ -19,6 +19,8 @@ const STRANGER_TAG: i32 = 37;
 const MAX_RECORDED_IMPACTS: usize = 100;
 const RIVAL_DNA: &str =
     "cond\n*.eye5 0 >\n*.in1 37 =\n*.robage 4 mod 0 =\nstart\n-1 .shoot store\nstop\nend\n";
+const CONTESTED_RIVAL_DNA: &str =
+    "cond\n*.eye5 0 >\n*.in1 37 =\n*.robage 2 mod 0 =\nstart\n-1 .shoot store\nstop\nend\n";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +165,7 @@ impl ArmVerdict {
 struct TrialStamp {
     checkpoint: Box<[u8]>,
     dna: Box<str>,
+    contested: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +243,15 @@ pub fn prepare_arm(
     submitted_dna: &str,
     arm: Arm,
 ) -> Result<(Engine, CannibalObserver), CannibalError> {
+    prepare_room(checkpoint, submitted_dna, arm, false)
+}
+
+pub(crate) fn prepare_room(
+    checkpoint: &[u8],
+    submitted_dna: &str,
+    arm: Arm,
+    contested: bool,
+) -> Result<(Engine, CannibalObserver), CannibalError> {
     if checkpoint.len() > MAX_CHECKPOINT_BYTES || !checkpoint.starts_with(b"DB3S\x04\x00") {
         return Err(CannibalError::Input(
             "expected a bounded DB3S v4 checkpoint",
@@ -284,6 +296,7 @@ pub fn prepare_arm(
         stamp: Arc::new(TrialStamp {
             checkpoint: checkpoint.into(),
             dna: submitted_dna.into(),
+            contested,
         }),
         parent: Identity::of(parent),
         target: Identity::of(target),
@@ -297,7 +310,7 @@ pub fn prepare_arm(
             arm,
             start_tick: snapshot.tick,
             committed_ticks: 0,
-            horizon: MAX_TICKS,
+            horizon: if contested { 180 } else { MAX_TICKS },
             sampled_target_ticks: 0,
             parent_impacts_on_target: 0,
             release_hits: 0,
@@ -310,7 +323,22 @@ pub fn prepare_arm(
         verdict: None,
     };
     let player = engine.load_dna_source(submitted_dna)?;
-    let competition = engine.load_dna_source(RIVAL_DNA)?;
+    let competition = engine.load_dna_source(if contested {
+        CONTESTED_RIVAL_DNA
+    } else {
+        RIVAL_DNA
+    })?;
+    if contested {
+        // A longer firing lane gives the closer rival a head start. The
+        // larger reserve keeps this a contest for multiple paid returns.
+        let [x, y] = parent.position;
+        let direction = (stranger.position[0] - x).signum();
+        let child_id = child.id;
+        engine.move_organism(child_id, [x - direction * 220.0, y + 12.0])?;
+        engine.move_organism(observer.stranger.handle, [x + direction * 235.0, y])?;
+        engine.move_organism(observer.rival.handle, [x + direction * 360.0, y])?;
+        engine.set_organism_energy(observer.stranger.handle, 10_000)?;
+    }
     engine.replace_dna(observer.parent.handle, player)?;
     engine.replace_dna(observer.rival.handle, competition)?;
     engine.set_organism_aim(observer.parent.handle, heading)?;
@@ -434,7 +462,7 @@ impl CannibalObserver {
         self.progress.target_alive = self.target.present_alive(committed);
         let stop = if !self.progress.target_alive {
             Some(Stop::TargetLost)
-        } else if self.progress.committed_ticks == MAX_TICKS {
+        } else if self.progress.committed_ticks == self.progress.horizon {
             Some(Stop::Horizon)
         } else {
             None
@@ -459,7 +487,9 @@ impl CannibalObserver {
             Arm::Kin if p.parent_impacts_on_target != 0 => Some(ArmFailure::OffspringHit),
             _ if p.sampled_target_ticks == 0 => Some(ArmFailure::TargetNotObserved),
             Arm::Stranger if p.release_hits == 0 => Some(ArmFailure::NoStrangerHit),
-            Arm::Stranger if p.paid_returns == 0 => Some(ArmFailure::NoEnergyReturn),
+            Arm::Stranger if p.paid_returns < if self.stamp.contested { 2 } else { 1 } => {
+                Some(ArmFailure::NoEnergyReturn)
+            }
             Arm::Stranger if p.rival_release_hits == 0 => Some(ArmFailure::NoRivalHit),
             _ => None,
         };
@@ -495,7 +525,10 @@ pub fn reduce_pair(kin: &ArmVerdict, stranger: &ArmVerdict) -> Result<PairVerdic
     if kin.arm != Arm::Kin || stranger.arm != Arm::Stranger {
         return Err(CannibalError::Pair("expected one terminal verdict per arm"));
     }
-    if kin.stamp.checkpoint != stranger.stamp.checkpoint || kin.stamp.dna != stranger.stamp.dna {
+    if kin.stamp.checkpoint != stranger.stamp.checkpoint
+        || kin.stamp.dna != stranger.stamp.dna
+        || kin.stamp.contested != stranger.stamp.contested
+    {
         return Err(CannibalError::Pair(
             "arms use different checkpoint bytes or submitted DNA",
         ));

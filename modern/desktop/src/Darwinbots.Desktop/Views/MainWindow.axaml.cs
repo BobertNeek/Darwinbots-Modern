@@ -3605,7 +3605,9 @@ public sealed partial class MainWindow : Window
     }
 
     private void UpdateRunTimerInterval() =>
-        _runTimer.Interval = TimeSpan.FromMilliseconds(_limitMode ? 67 : (_turbo || _maximumSpeed ? 1 : 16));
+        _runTimer.Interval = _session?.LatestSnapshot.CampaignProgress is not null
+            ? CampaignCycleInterval
+            : TimeSpan.FromMilliseconds(_limitMode ? 67 : (_turbo || _maximumSpeed ? 1 : 16));
 
     private void Follow_Click(object? sender, RoutedEventArgs e)
     {
@@ -3636,6 +3638,11 @@ public sealed partial class MainWindow : Window
 
     private void Turbo_Click(object? sender, RoutedEventArgs e)
     {
+        if (_session?.LatestSnapshot.CampaignProgress is not null)
+        {
+            _viewModel.Status = "CAMPAIGN · STANDARD SPEED";
+            return;
+        }
         SetTurboMode(!_turbo);
         _viewModel.Status = _turbo ? "TURBO · RENDERING SUSPENDED" : "VIEWPORT RESTORED";
         if (_turbo) _runTimer.Start();
@@ -4385,8 +4392,9 @@ public sealed partial class MainWindow : Window
         if (_session is not { } session || _tickInFlight || !_runTimer.IsEnabled || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
         var generation = _worldLoadGeneration;
         _tickInFlight = true;
-        var adaptive = !_limitMode && (_turbo || _maximumSpeed);
-        var batch = _limitMode ? 1u : adaptive ? _maximumBatch : _ticksPerUpdate;
+        var campaign = session.LatestSnapshot.CampaignProgress is not null;
+        var adaptive = !campaign && !_limitMode && (_turbo || _maximumSpeed);
+        var batch = campaign || _limitMode ? 1u : adaptive ? _maximumBatch : _ticksPerUpdate;
         var started = Stopwatch.GetTimestamp();
         try
         {

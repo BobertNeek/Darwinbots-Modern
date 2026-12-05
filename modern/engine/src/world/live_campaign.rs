@@ -1,11 +1,14 @@
 use crate::campaign_cannibal::{
-    Arm, ArmOutcome, ArmVerdict, CannibalObserver, PreTick, prepare_arm, reduce_pair,
+    Arm, ArmOutcome, ArmVerdict, CannibalObserver, PreTick, prepare_room, reduce_pair,
 };
 use crate::campaign_leviathan::{
-    LeviathanBeforeTick, LeviathanObserver, LeviathanVerdict, prepare_leviathan_source,
+    EXTRACTION_LIMIT, ExtractionRun, LeviathanBeforeTick, LeviathanObserver, LeviathanVerdict,
+    prepare_leviathan_channel, prepare_leviathan_source,
 };
 use crate::nursery::{
-    FAMILY_CYCLES, NurseryObserver, NurseryVerdict, checkpoint_digest, load_attempt,
+    BLACKOUT_CYCLES, BLACKOUT_UPKEEP, CULTURE_DEADLINE, CULTURE_POPULATION, CulturePhase,
+    FAMILY_CYCLES, NurseryObserver, NurseryVerdict, RECOVERY_DEADLINE, RECOVERY_RESERVE,
+    checkpoint_digest, load_attempt,
 };
 use crate::{CycleTrace, Engine, EngineError, OrganismId, Snapshot};
 use serde::Deserialize;
@@ -21,8 +24,11 @@ const CANNIBAL_PONDS: [&str; 2] = [
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CampaignScenario {
     Nursery,
+    NurseryCulture,
     Cannibal,
+    CannibalFieldwork,
     Leviathan,
+    LeviathanFieldwork,
 }
 
 #[derive(Clone)]
@@ -35,26 +41,84 @@ pub(super) struct LiveCampaignAttempt {
 enum CampaignRun {
     Nursery(NurseryObserver),
     Cannibal(Box<CannibalRun>),
-    Leviathan(LeviathanObserver),
+    Leviathan(Box<LeviathanRun>),
 }
 
-struct CannibalOpening {
+struct CampaignOpening {
     checkpoint: Vec<u8>,
     dna: String,
 }
 
+impl CampaignOpening {
+    fn with_revision(self: &Arc<Self>, replacement: Option<&str>) -> Arc<Self> {
+        match replacement {
+            Some(dna) => Arc::new(Self {
+                checkpoint: self.checkpoint.clone(),
+                dna: dna.to_owned(),
+            }),
+            None => Arc::clone(self),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct CannibalRun {
-    opening: Arc<CannibalOpening>,
+    opening: Arc<CampaignOpening>,
     observer: CannibalObserver,
     kin: Option<ArmVerdict>,
     passed: Option<bool>,
+    fieldwork: bool,
+    contested: bool,
+}
+
+#[derive(Clone)]
+struct LeviathanRun {
+    observer: LeviathanObserver,
+    fieldwork: Option<Arc<CampaignOpening>>,
+    channel: bool,
+    extraction: Option<ExtractionRun>,
+}
+
+impl LeviathanRun {
+    fn survey_complete(&self) -> bool {
+        self.fieldwork.is_some()
+            && !self.channel
+            && self.observer.progress().first_payment_tick.is_some()
+            && self.observer.progress().player_vitals.is_some()
+            && !matches!(self.observer.verdict(), LeviathanVerdict::Lost { .. })
+    }
+
+    fn can_enter_channel(&self) -> bool {
+        self.survey_complete()
+            || self.channel
+                && (matches!(self.observer.verdict(), LeviathanVerdict::Lost { .. })
+                    || self
+                        .extraction
+                        .as_ref()
+                        .is_some_and(|run| matches!(run.outcome, Some(Err(_)))))
+    }
+
+    fn extraction_ready(&self) -> bool {
+        self.channel
+            && self.extraction.is_none()
+            && matches!(self.observer.verdict(), LeviathanVerdict::Won { .. })
+    }
+
+    fn finished(&self) -> bool {
+        if let Some(run) = &self.extraction {
+            return run.outcome.is_some();
+        }
+        !self.survey_complete()
+            && !self.extraction_ready()
+            && self.observer.verdict() != LeviathanVerdict::InProgress
+    }
 }
 
 pub(super) enum CampaignBeforeTick {
     Nursery,
     Cannibal(PreTick),
     Leviathan(LeviathanBeforeTick),
+    Extraction,
 }
 
 impl Engine {
@@ -70,41 +134,61 @@ impl Engine {
             ));
         }
         let (mut world, run) = match scenario {
-            CampaignScenario::Nursery => {
-                let (world, observer, _) = load_attempt(checkpoint, digest, dna)
+            CampaignScenario::Nursery | CampaignScenario::NurseryCulture => {
+                let (world, mut observer, _) = load_attempt(checkpoint, digest, dna)
                     .map_err(|error| EngineError::Invariant(error.to_string()))?;
+                if matches!(scenario, CampaignScenario::NurseryCulture) {
+                    observer.enable_culture(world.config.metabolism_cost);
+                }
                 (world, CampaignRun::Nursery(observer))
             }
-            CampaignScenario::Cannibal => {
+            CampaignScenario::Cannibal | CampaignScenario::CannibalFieldwork => {
                 let seal = checkpoint_digest(checkpoint);
                 if !seal.eq_ignore_ascii_case(digest) || !CANNIBAL_PONDS.contains(&seal.as_str()) {
                     return Err(EngineError::InvalidSave(
                         "Cannibal checkpoint SHA-256 mismatch".into(),
                     ));
                 }
-                let (world, observer) = prepare_arm(checkpoint, dna, Arm::Kin)
+                let (world, observer) = prepare_room(checkpoint, dna, Arm::Kin, false)
                     .map_err(|error| EngineError::Invariant(error.to_string()))?;
                 (
                     world,
                     CampaignRun::Cannibal(Box::new(CannibalRun {
-                        opening: Arc::new(CannibalOpening {
+                        opening: Arc::new(CampaignOpening {
                             checkpoint: checkpoint.to_vec(),
                             dna: dna.to_owned(),
                         }),
                         observer,
                         kin: None,
                         passed: None,
+                        fieldwork: matches!(scenario, CampaignScenario::CannibalFieldwork),
+                        contested: false,
                     })),
                 )
             }
-            CampaignScenario::Leviathan => {
+            CampaignScenario::Leviathan | CampaignScenario::LeviathanFieldwork => {
                 if !checkpoint_digest(checkpoint).eq_ignore_ascii_case(digest) {
                     return Err(EngineError::InvalidSave(
                         "Leviathan checkpoint SHA-256 mismatch".into(),
                     ));
                 }
                 let (world, observer) = prepare_leviathan_source(checkpoint, dna)?;
-                (world, CampaignRun::Leviathan(observer))
+                let fieldwork =
+                    matches!(scenario, CampaignScenario::LeviathanFieldwork).then(|| {
+                        Arc::new(CampaignOpening {
+                            checkpoint: checkpoint.to_vec(),
+                            dna: dna.to_owned(),
+                        })
+                    });
+                (
+                    world,
+                    CampaignRun::Leviathan(Box::new(LeviathanRun {
+                        observer,
+                        fieldwork,
+                        channel: false,
+                        extraction: None,
+                    })),
+                )
             }
         };
         world.live_campaign = Some(LiveCampaignAttempt {
@@ -114,8 +198,104 @@ impl Engine {
         Ok(world)
     }
 
-    pub(crate) fn continue_campaign_attempt(&self) -> Result<Self, EngineError> {
-        let unavailable = || EngineError::Invariant("No feeding trial is ready to start".into());
+    pub(crate) fn continue_campaign_attempt(
+        &self,
+        revised_dna: Option<&str>,
+    ) -> Result<Self, EngineError> {
+        let unavailable = || EngineError::Invariant("No campaign stage is ready to start".into());
+        if let Some(LiveCampaignAttempt {
+            run: CampaignRun::Nursery(observer),
+            invalid_reason: None,
+        }) = &self.live_campaign
+            && observer.culture().is_some_and(|culture| culture.waiting())
+        {
+            if revised_dna.is_some() {
+                return Err(EngineError::Invariant(
+                    "The same culture must survive and recover".into(),
+                ));
+            }
+            let mut world = self.fork_cpu_command_candidate()?.ok_or_else(unavailable)?;
+            let Some(LiveCampaignAttempt {
+                run: CampaignRun::Nursery(observer),
+                ..
+            }) = &mut world.live_campaign
+            else {
+                return Err(unavailable());
+            };
+            let phase = observer.continue_culture().ok_or_else(unavailable)?;
+            let restoring = phase == CulturePhase::Recovery;
+            let baseline_metabolism = observer
+                .culture()
+                .ok_or_else(unavailable)?
+                .baseline_metabolism;
+            world.config.metabolism_cost = if restoring {
+                baseline_metabolism
+            } else {
+                baseline_metabolism.saturating_add(BLACKOUT_UPKEEP)
+            };
+            world.config.vegetation.daytime = restoring;
+            world.remember_native_sun_indicator(restoring);
+            if restoring {
+                // Recovery uses the laboratory's wide lamp, so a viable colony
+                // can demonstrably recover regardless of the old moving edge.
+                world.config.vegetation.weather_enabled = false;
+                world.config.vegetation.sun_on_random = false;
+                world.config.vegetation.max_energy_per_tick = 2_400;
+                world.vegetation_runtime.open_recovery_lamp();
+            }
+            world.publish_snapshot();
+            return Ok(world);
+        }
+        if let Some(LiveCampaignAttempt {
+            run: CampaignRun::Leviathan(current),
+            invalid_reason: None,
+        }) = &self.live_campaign
+            && current.extraction_ready()
+        {
+            if revised_dna.is_some() {
+                return Err(EngineError::Invariant(
+                    "Extract the same cell that fought in the channel".into(),
+                ));
+            }
+            let mut world = self.fork_cpu_command_candidate()?.ok_or_else(unavailable)?;
+            let extraction = ExtractionRun::open(&mut world, current.observer.progress().player)?;
+            let Some(LiveCampaignAttempt {
+                run: CampaignRun::Leviathan(run),
+                ..
+            }) = &mut world.live_campaign
+            else {
+                return Err(unavailable());
+            };
+            run.extraction = Some(extraction);
+            return Ok(world);
+        }
+        if let Some(LiveCampaignAttempt {
+            run: CampaignRun::Leviathan(current),
+            invalid_reason: None,
+        }) = &self.live_campaign
+            && let Some(opening) = current
+                .fieldwork
+                .as_ref()
+                .filter(|_| current.can_enter_channel())
+        {
+            let dna = revised_dna.unwrap_or(&opening.dna);
+            let (mut world, observer) = prepare_leviathan_channel(&opening.checkpoint, dna)?;
+            // The channel is viscous. The native speed cap makes crossing under
+            // fire and leaving with a reserve part of the same fight.
+            world.config.physics.max_velocity = 9.0;
+            world.config.metabolism_cost = world.config.metabolism_cost.saturating_add(1);
+            world.publish_snapshot();
+            world.live_campaign = Some(LiveCampaignAttempt {
+                run: CampaignRun::Leviathan(Box::new(LeviathanRun {
+                    observer,
+                    fieldwork: Some(opening.with_revision(revised_dna)),
+                    channel: true,
+                    extraction: None,
+                })),
+                invalid_reason: None,
+            });
+            return Ok(world);
+        }
         let Some(LiveCampaignAttempt {
             run: CampaignRun::Cannibal(current),
             invalid_reason: None,
@@ -123,25 +303,38 @@ impl Engine {
         else {
             return Err(unavailable());
         };
-        let Some(kin) = current
-            .observer
-            .verdict()
-            .filter(|verdict| verdict.arm() == Arm::Kin)
-        else {
-            return Err(unavailable());
+        let (arm, kin, contested) = match current.observer.verdict() {
+            Some(verdict) if verdict.arm() == Arm::Kin => {
+                (Arm::Stranger, Some(verdict.clone()), current.contested)
+            }
+            Some(_) if current.fieldwork && !current.contested && current.passed == Some(true) => {
+                (Arm::Kin, None, true)
+            }
+            Some(_) if current.fieldwork && current.contested && current.passed == Some(false) => {
+                (Arm::Kin, None, true)
+            }
+            _ => return Err(unavailable()),
         };
-        let (mut world, observer) = prepare_arm(
+        if revised_dna.is_some() && arm != Arm::Kin {
+            return Err(EngineError::Invariant(
+                "Use the same DNA for both trials in this lane".into(),
+            ));
+        }
+        let (mut world, observer) = prepare_room(
             &current.opening.checkpoint,
-            &current.opening.dna,
-            Arm::Stranger,
+            revised_dna.unwrap_or(&current.opening.dna),
+            arm,
+            contested,
         )
         .map_err(|error| EngineError::Invariant(error.to_string()))?;
         world.live_campaign = Some(LiveCampaignAttempt {
             run: CampaignRun::Cannibal(Box::new(CannibalRun {
-                opening: Arc::clone(&current.opening),
+                opening: current.opening.with_revision(revised_dna),
                 observer,
-                kin: Some(kin.clone()),
+                kin,
                 passed: None,
+                fieldwork: current.fieldwork,
+                contested,
             })),
             invalid_reason: None,
         });
@@ -152,7 +345,7 @@ impl Engine {
         Some(match &self.live_campaign.as_ref()?.run {
             CampaignRun::Nursery(observer) => observer.founder_id(),
             CampaignRun::Cannibal(run) => run.observer.starter_id(),
-            CampaignRun::Leviathan(observer) => observer.progress().player,
+            CampaignRun::Leviathan(run) => run.observer.progress().player,
         })
     }
 
@@ -160,10 +353,13 @@ impl Engine {
         self.live_campaign.as_ref().is_some_and(|attempt| {
             attempt.invalid_reason.is_some()
                 || match &attempt.run {
-                    CampaignRun::Nursery(observer) => observer.verdict().is_some(),
+                    CampaignRun::Nursery(observer) => {
+                        observer.verdict().is_some()
+                            || observer.culture().is_some_and(|culture| culture.waiting())
+                    }
                     CampaignRun::Cannibal(run) => run.observer.verdict().is_some(),
-                    CampaignRun::Leviathan(observer) => {
-                        observer.verdict() != LeviathanVerdict::InProgress
+                    CampaignRun::Leviathan(run) => {
+                        run.survey_complete() || run.extraction_ready() || run.finished()
                     }
                 }
         })
@@ -173,10 +369,11 @@ impl Engine {
         if let Some(attempt) = self.live_campaign.as_mut() {
             let finished = match &attempt.run {
                 CampaignRun::Nursery(observer) => observer.verdict().is_some(),
-                CampaignRun::Cannibal(run) => run.passed.is_some(),
-                CampaignRun::Leviathan(observer) => {
-                    observer.verdict() != LeviathanVerdict::InProgress
+                CampaignRun::Cannibal(run) => {
+                    run.passed.is_some()
+                        && !(run.fieldwork && !run.contested && run.passed == Some(true))
                 }
+                CampaignRun::Leviathan(run) => run.finished(),
             };
             if !finished && attempt.invalid_reason.is_none() {
                 attempt.invalid_reason = Some(reason.to_owned());
@@ -197,8 +394,11 @@ impl Engine {
                     .capture(self)
                     .map_err(|error| error.to_string())?,
             ),
-            CampaignRun::Leviathan(observer) => CampaignBeforeTick::Leviathan(
-                observer
+            CampaignRun::Leviathan(run) if run.extraction.is_some() => {
+                CampaignBeforeTick::Extraction
+            }
+            CampaignRun::Leviathan(run) => CampaignBeforeTick::Leviathan(
+                run.observer
                     .capture_pre_tick(&self.snapshot)
                     .map_err(|error| error.to_string())?,
             ),
@@ -257,10 +457,16 @@ impl CampaignRun {
                 }
                 Ok(())
             }
-            (Self::Leviathan(observer), CampaignBeforeTick::Leviathan(before)) => observer
+            (Self::Leviathan(run), CampaignBeforeTick::Leviathan(before)) => run
+                .observer
                 .advance(before, snapshot, trace)
                 .map(|_| ())
                 .map_err(|error| error.to_string()),
+            (Self::Leviathan(run), CampaignBeforeTick::Extraction) => run
+                .extraction
+                .as_mut()
+                .ok_or_else(|| "Campaign extraction did not start".to_owned())?
+                .advance(snapshot, trace),
             _ => Err("campaign sample belongs to a different mission".into()),
         }
     }
@@ -271,6 +477,9 @@ impl CampaignRun {
                 let (status, reason) = match observer.verdict() {
                     Some(NurseryVerdict::Won) => ("won", None),
                     Some(NurseryVerdict::Lost(reason)) => ("lost", Some(reason)),
+                    None if observer.culture().is_some_and(|culture| culture.waiting()) => {
+                        ("intermission", None)
+                    }
                     None => ("running", None),
                 };
                 json!({
@@ -281,6 +490,24 @@ impl CampaignRun {
                     "family_cycles": observer.current_family_streak(),
                     "family_cycles_required": FAMILY_CYCLES,
                     "objectives": observer.objectives(),
+                    "nursery_culture": observer.culture().map(|culture| json!({
+                        "phase": culture.phase,
+                        "phase_ticks": culture.phase_ticks,
+                        "phase_limit": match culture.phase {
+                            CulturePhase::Establish | CulturePhase::ReadyForBlackout => CULTURE_DEADLINE,
+                            CulturePhase::Blackout | CulturePhase::ReadyForRecovery => BLACKOUT_CYCLES,
+                            CulturePhase::Recovery => RECOVERY_DEADLINE,
+                        },
+                        "living": culture.living,
+                        "target_population": match culture.phase {
+                            CulturePhase::Blackout | CulturePhase::ReadyForRecovery => 3,
+                            _ => CULTURE_POPULATION,
+                        },
+                        "reserve_recovered": culture.reserve_recovered,
+                        "reserve_required": RECOVERY_RESERVE,
+                        "extra_upkeep": BLACKOUT_UPKEEP,
+                        "new_births": culture.new_births,
+                    })),
                 })
             }
             Self::Cannibal(run) => {
@@ -296,7 +523,9 @@ impl CampaignRun {
                         ArmOutcome::Failed(reason) => Some(reason),
                         ArmOutcome::Passed => None,
                     });
+                let chamber_ready = run.fieldwork && !run.contested && run.passed == Some(true);
                 let status = match run.passed {
+                    Some(true) if chamber_ready => "intermission",
                     Some(true) => "won",
                     Some(false) => "lost",
                     None if verdict.is_some() => "intermission",
@@ -310,10 +539,37 @@ impl CampaignRun {
                     "completed_ticks": progress.committed_ticks,
                     "protected_offspring": kin.map(ArmVerdict::passed),
                     "cannibal": progress,
+                    "stage": run.fieldwork.then_some(if run.contested { "contested_lane" } else { "examine_the_signal" }),
+                    "next_action": if chamber_ready {
+                        Some("enter_contested_lane")
+                    } else if run.contested && run.passed == Some(false) {
+                        Some("retry_contested_lane")
+                    } else {
+                        None
+                    },
+                    "required_returns": if run.contested { 2 } else { 1 },
                 })
             }
-            Self::Leviathan(observer) => {
-                let (status, reason) = match observer.verdict() {
+            Self::Leviathan(run) => {
+                if let Some(extraction) = &run.extraction {
+                    let (status, reason) = match extraction.outcome {
+                        Some(Ok(())) => ("won", None),
+                        Some(Err(reason)) => ("lost", Some(reason)),
+                        None => ("running", None),
+                    };
+                    return json!({
+                        "scenario": "leviathan",
+                        "status": status,
+                        "reason": reason,
+                        "completed_ticks": extraction.elapsed,
+                        "stage": "extract_the_starter",
+                        "next_action": run.can_enter_channel().then_some("retry_armored_channel"),
+                        "extraction": extraction,
+                        "extraction_limit": EXTRACTION_LIMIT,
+                    });
+                }
+                let (status, reason) = match run.observer.verdict() {
+                    _ if run.survey_complete() || run.extraction_ready() => ("intermission", None),
                     LeviathanVerdict::InProgress => ("running", None),
                     LeviathanVerdict::Won { .. } => ("won", None),
                     LeviathanVerdict::Lost { reason } => ("lost", Some(reason)),
@@ -322,10 +578,76 @@ impl CampaignRun {
                     "scenario": "leviathan",
                     "status": status,
                     "reason": reason,
-                    "completed_ticks": observer.progress().elapsed,
-                    "leviathan": observer.progress(),
+                    "completed_ticks": run.observer.progress().elapsed,
+                    "leviathan": run.observer.progress(),
+                    "stage": run.fieldwork.as_ref().map(|_| if run.channel { "armored_channel" } else { "test_a_route" }),
+                    "next_action": if run.extraction_ready() { Some("begin_extraction") } else {
+                        run.can_enter_channel().then_some(if run.channel {
+                            "retry_armored_channel"
+                        } else {
+                            "enter_armored_channel"
+                        })
+                    },
                 })
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fieldwork_cannot_skip_an_opening_or_qualify_a_passive_founder() {
+        let fixtures = [
+            (
+                CampaignScenario::NurseryCulture,
+                &include_bytes!("../../../campaign/m1/nursery/nursery.db3s")[..],
+            ),
+            (
+                CampaignScenario::CannibalFieldwork,
+                &include_bytes!("../../../campaign/m1/cannibal/pond.db3s")[..],
+            ),
+            (
+                CampaignScenario::LeviathanFieldwork,
+                &include_bytes!("../../../campaign/m1/leviathan/pond.db3s")[..],
+            ),
+        ];
+        for (scenario, bytes) in fixtures {
+            let mut world = Engine::from_campaign_attempt(
+                scenario,
+                bytes,
+                &checkpoint_digest(bytes),
+                "start stop end",
+            )
+            .expect("admit the packaged opening");
+            assert!(world.continue_campaign_attempt(None).is_err());
+            for _ in 0..CULTURE_DEADLINE {
+                if world.campaign_paused() {
+                    break;
+                }
+                world.tick().expect("native CPU campaign tick");
+            }
+            assert!(world.campaign_paused());
+            if matches!(scenario, CampaignScenario::CannibalFieldwork) {
+                assert!(
+                    world
+                        .continue_campaign_attempt(Some("start stop end"))
+                        .is_err()
+                );
+                world = world
+                    .continue_campaign_attempt(None)
+                    .expect("same DNA in the feeding trial");
+                for _ in 0..20 {
+                    if world.campaign_paused() {
+                        break;
+                    }
+                    world.tick().expect("native CPU feeding trial tick");
+                }
+            }
+            assert_eq!(world.campaign_progress().unwrap()["status"], "lost");
+            assert!(world.continue_campaign_attempt(None).is_err());
         }
     }
 }
