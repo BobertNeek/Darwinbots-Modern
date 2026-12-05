@@ -231,6 +231,9 @@ public sealed class FirstWorldOpeningRenderedTests
                 var storage = new AvaloniaDesktopStorageService(profile.FullName);
                 using var engine = new NativeEngineClient(new WorldSetupOptions { Backend = "Cpu", Seed = 63 });
                 engine.ImportDna("start stop", [350, 540]);
+                engine.Tick(3);
+                var openedCycle = engine.Snapshot().NativeCycle;
+                Assert.NotNull(openedCycle);
                 var original = engine.Save();
                 var path = Path.Combine(profile.FullName, "A saved world.db3s");
                 await File.WriteAllBytesAsync(path, original);
@@ -263,6 +266,17 @@ public sealed class FirstWorldOpeningRenderedTests
                     Assert.Equal(original, await File.ReadAllBytesAsync(path));
                     Assert.Equal(original, await File.ReadAllBytesAsync(retained));
                     Capture(world, recover ? "first-world-recovered.png" : "first-world-opened.png");
+
+                    if (!recover)
+                    {
+                        var model = Assert.IsType<MainWindowViewModel>(world.DataContext);
+                        Assert.Equal(openedCycle, model.NativeCycle);
+                        RenderedSliderInput.ShowLabDetails(world);
+                        Click(world, Named<Button>(world, "StepButton"));
+                        await Until(() => model.NativeCycle == openedCycle + 1);
+                        Assert.Equal(1, model.Population);
+                        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+                    }
                 }
                 finally
                 {
