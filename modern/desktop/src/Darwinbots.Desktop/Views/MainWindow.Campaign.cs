@@ -6,14 +6,17 @@ namespace Darwinbots.Desktop.Views;
 
 public sealed partial class MainWindow
 {
-    private async void Campaign_Click(object? sender, RoutedEventArgs e)
+    private async void Campaign_Click(object? sender, RoutedEventArgs e) =>
+        await OpenCampaignAsync(Path.Combine(AppContext.BaseDirectory, "Campaign", "m1"), sender as Button);
+
+    private async Task OpenCampaignAsync(string catalogDirectory, Button? entry)
     {
         if (_session is not { } owner || _windowClosed || _savingLastExit || _loadingSimulation
             || _navigationInFlight || RecoveryPanel.IsVisible) return;
 
         var generation = _worldLoadGeneration;
         var cancellationToken = _recoveryLifetime.Token;
-        var missions = CampaignCatalog.Read(Path.Combine(AppContext.BaseDirectory, "Campaign", "m1"));
+        var missions = CampaignCatalog.Read(catalogDirectory);
         var lobby = new CampaignLobbyWindow(missions, ClientSize);
         try
         {
@@ -38,7 +41,7 @@ public sealed partial class MainWindow
         }
         finally
         {
-            if (!_windowClosed && sender is Button entry) entry.Focus();
+            if (!_windowClosed) entry?.Focus();
         }
     }
 }
