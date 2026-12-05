@@ -28,7 +28,7 @@ public sealed partial class MainWindow
                 var opened = await LoadSimulationCoreAsync(async session =>
                 {
                     await session.LoadNurseryAttemptAsync(bytes, mission.ExpectedSha256!, draft.Dna, cancellationToken);
-                    return null;
+                    return mission.Checkpoint;
                 }, beforeLoad: session =>
                 {
                     if (_windowClosed || _savingLastExit || _navigationInFlight || generation != _worldLoadGeneration
