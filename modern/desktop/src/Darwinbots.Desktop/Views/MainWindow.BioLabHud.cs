@@ -290,6 +290,8 @@ public sealed partial class MainWindow
             Width = 28,
             Height = 46,
             Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(0, 9, 9, 0),
             Background = glassFill,
             BorderBrush = glassBorder,
@@ -428,6 +430,8 @@ public sealed partial class MainWindow
             Width = 28,
             Height = 46,
             Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(9, 0, 0, 9),
             Background = glassFill,
             BorderBrush = glassBorder,
@@ -637,6 +641,8 @@ public sealed partial class MainWindow
         OrganismPanel.IsVisible = !enabled;
         LabInstruments.IsVisible = !enabled;
         LabStatusStrip.IsVisible = !enabled;
+        BioLabHudButton.IsVisible = !enabled;
+        BuildFounderButton.IsVisible = !enabled;
 
         if (enabled)
         {

@@ -148,6 +148,12 @@ public sealed class CommercialRoadmapTests
             Assert.Equal((byte)137, png[0]);
             Assert.Equal((byte)'P', png[1]);
 
+            if (Environment.GetEnvironmentVariable("DARWINBOTS_SHOWCASE_DIR") is { Length: > 0 } showcaseDir)
+            {
+                Directory.CreateDirectory(showcaseDir);
+                File.WriteAllBytes(Path.Combine(showcaseDir, "05-gene-card.png"), png);
+            }
+
             var extracted = PngGeneCardCodec.TryExtractMetadata(png);
             Assert.NotNull(extracted);
             Assert.Equal(payload.SpeciesName, extracted!.SpeciesName);
@@ -244,8 +250,72 @@ public sealed class CommercialRoadmapTests
                 await session.RestoreLineageMilestoneAsync(checkpointed!.Id);
 
                 // Render a live frame with microscopy, biomes, and Bio-Lab HUD active
+                var viewport = window.FindControl<WorldViewport>("Viewport");
+                var selectedKey = new OrganismKey(targetBot.Slot, targetBot.Generation);
+                viewport?.SelectKey(selectedKey);
+                model.Select(selectedKey);
+                window.SetBioLabHudMode(true);
+                window.Width = 1280;
+                window.Height = 820;
                 window.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+                if (Environment.GetEnvironmentVariable("DARWINBOTS_SHOWCASE_DIR") is { Length: > 0 } showcaseDir)
+                {
+                    Directory.CreateDirectory(showcaseDir);
+                    using (var hudFrame = window.CaptureRenderedFrame())
+                        hudFrame?.Save(Path.Combine(showcaseDir, "02-biolab-hud-live.png"), new PngBitmapEncoderOptions());
+
+                    var setup = new SetupWindow(new AuditStorageService())
+                    {
+                        WindowState = WindowState.Normal,
+                        Width = 1280,
+                        Height = 820,
+                    };
+                    try
+                    {
+                        setup.Show();
+                        if (setup.FindControl<Border>("OnboardingPanel") is { IsVisible: true } tip)
+                            tip.IsVisible = false;
+                        setup.UpdateLayout();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        using var setupFrame = setup.CaptureRenderedFrame();
+                        setupFrame?.Save(Path.Combine(showcaseDir, "01-setup-workbench.png"), new PngBitmapEncoderOptions());
+                    }
+                    finally { setup.Close(); }
+
+                    var hof = new HallOfFameWindow(session, (_, _) => { })
+                    {
+                        WindowState = WindowState.Normal,
+                        Width = 1040,
+                        Height = 680,
+                    };
+                    try
+                    {
+                        hof.Show();
+                        hof.UpdateLayout();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        using var hofFrame = hof.CaptureRenderedFrame();
+                        hofFrame?.Save(Path.Combine(showcaseDir, "03-hall-of-fame.png"), new PngBitmapEncoderOptions());
+                    }
+                    finally { hof.Close(); }
+
+                    var workshop = new BotWorkshopWindow()
+                    {
+                        WindowState = WindowState.Normal,
+                        Width = 1140,
+                        Height = 740,
+                    };
+                    try
+                    {
+                        workshop.Show();
+                        workshop.UpdateLayout();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        using var wsFrame = workshop.CaptureRenderedFrame();
+                        wsFrame?.Save(Path.Combine(showcaseDir, "04-bot-workshop.png"), new PngBitmapEncoderOptions());
+                    }
+                    finally { workshop.Close(); }
+                }
 
                 // Exit Bio-Lab HUD cleanly
                 window.SetBioLabHudMode(false);

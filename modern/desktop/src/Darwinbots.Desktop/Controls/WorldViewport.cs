@@ -387,9 +387,11 @@ public sealed partial class WorldViewport : Control
     {
         var overlay = OverlayProjection;
         var defaultArenaArgb = _darkFieldBackdrop ? 0xff050a12u : 0xfff9f8f2u;
-        var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
-            ? (_darkFieldBackdrop ? 0xff050a12u : _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb)
-            : defaultArenaArgb;
+        var arenaArgb = _darkFieldBackdrop
+            ? 0xff050a12u
+            : OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
+                ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
+                : defaultArenaArgb;
         var underwater = !_darkFieldBackdrop && _snapshot.NativeCycle.HasValue && _snapshot.NativeScenePalette is not null
             && !OldColors && RenderSkins && !(overlay.HasBackgroundImage && _backgroundImage is not null);
         if (underwater)
@@ -1245,7 +1247,7 @@ public sealed partial class WorldViewport : Control
 
         void PaintArena(Rect destination)
         {
-            if (_darkFieldBackdrop && !OldColors && !underwater)
+            if (_darkFieldBackdrop && !underwater)
             {
                 context.FillRectangle(DarkFieldLensGlow, destination);
                 var cx = destination.X + destination.Width * 0.5;
@@ -1313,7 +1315,7 @@ public sealed partial class WorldViewport : Control
     {
         const double spacing = 48;
         var bg = Color.FromUInt32(arenaArgb);
-        if (!OldColors && RenderSkins)
+        if (_darkFieldBackdrop || (!OldColors && RenderSkins))
         {
             // Etched fiducials belong to the eyepiece, not the simulated world. Keep the
             // slide pigment intact between marks and never invent debris or organisms.
