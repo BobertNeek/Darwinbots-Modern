@@ -104,6 +104,22 @@ public sealed partial class WorldViewport : Control
     private bool _ambientWaterMotion = true;
     private bool _fixedRatio;
     private bool _oldColors;
+    private bool _darkFieldBackdrop;
+    private static readonly RadialGradientBrush DarkFieldLensGlow = new()
+    {
+        Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+        RadiusX = new RelativeScalar(0.68, RelativeUnit.Relative),
+        RadiusY = new RelativeScalar(0.68, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#0B1829"), 0.0),
+            new GradientStop(Color.Parse("#07101C"), 0.58),
+            new GradientStop(Color.Parse("#040810"), 1.0),
+        ],
+    };
+    private static readonly Pen DarkFieldObjectiveRing = new(new SolidColorBrush(Color.Parse("#1522D3EE")), 1.0);
+    private static readonly Pen DarkFieldCrosshair = new(new SolidColorBrush(Color.Parse("#1038BDF8")), 0.8);
     private bool _showDeathPoffs = true;
     private bool _flickerFrame;
     private RgbMemoryMonitorSettings? _rgbMemoryMonitor;
@@ -135,6 +151,16 @@ public sealed partial class WorldViewport : Control
     {
         get => _snapshot.NativeCycle.HasValue ? NativeOldColors ?? _oldColors : _oldColors;
         set { _oldColors = value; InvalidateVisual(); }
+    }
+    public bool DarkFieldBackdrop
+    {
+        get => _darkFieldBackdrop;
+        set
+        {
+            if (_darkFieldBackdrop == value) return;
+            _darkFieldBackdrop = value;
+            InvalidateVisual();
+        }
     }
     private double ScaleX => FixedRatio ? Math.Min(RawScaleX, RawScaleY) : RawScaleX;
     private double ScaleY => FixedRatio ? Math.Min(RawScaleX, RawScaleY) : RawScaleY;
@@ -360,11 +386,11 @@ public sealed partial class WorldViewport : Control
     private void DrawFrame(DrawingContext context)
     {
         var overlay = OverlayProjection;
-        const uint defaultArenaArgb = 0xfff9f8f2;
+        var defaultArenaArgb = _darkFieldBackdrop ? 0xff050a12u : 0xfff9f8f2u;
         var arenaArgb = OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
-            ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
+            ? (_darkFieldBackdrop ? 0xff050a12u : _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb)
             : defaultArenaArgb;
-        var underwater = _snapshot.NativeCycle.HasValue && _snapshot.NativeScenePalette is not null
+        var underwater = !_darkFieldBackdrop && _snapshot.NativeCycle.HasValue && _snapshot.NativeScenePalette is not null
             && !OldColors && RenderSkins && !(overlay.HasBackgroundImage && _backgroundImage is not null);
         if (underwater)
         {
@@ -1219,6 +1245,21 @@ public sealed partial class WorldViewport : Control
 
         void PaintArena(Rect destination)
         {
+            if (_darkFieldBackdrop && !OldColors && !underwater)
+            {
+                context.FillRectangle(DarkFieldLensGlow, destination);
+                var cx = destination.X + destination.Width * 0.5;
+                var cy = destination.Y + destination.Height * 0.5;
+                var minDim = Math.Min(destination.Width, destination.Height);
+                if (minDim > 120)
+                {
+                    context.DrawEllipse(null, DarkFieldObjectiveRing, new Point(cx, cy), minDim * 0.24, minDim * 0.24);
+                    context.DrawEllipse(null, DarkFieldObjectiveRing, new Point(cx, cy), minDim * 0.42, minDim * 0.42);
+                    context.DrawLine(DarkFieldCrosshair, new Point(cx - 24, cy), new Point(cx + 24, cy));
+                    context.DrawLine(DarkFieldCrosshair, new Point(cx, cy - 24), new Point(cx, cy + 24));
+                }
+                return;
+            }
             var baseInk = underwater ? _aquarium.Slate! : new SolidColorBrush(color);
             context.FillRectangle(baseInk, destination);
             if (underwater && AmbientWaterMotion && !FlickerMode)

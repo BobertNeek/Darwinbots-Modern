@@ -24,8 +24,8 @@ public sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = CreateStartupWindow(desktop.Args ?? [], AvaloniaDesktopStorageService.Instance,
-                window => desktop.MainWindow = window);
+            desktop.MainWindow = CreateStartupWindowCore(desktop.Args ?? [], AvaloniaDesktopStorageService.Instance,
+                window => desktop.MainWindow = window, openInBioLabHud: true);
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -34,7 +34,11 @@ public sealed partial class App : Application
             ? new SafeModeBackupWindow(storage) { WindowStartupLocation = WindowStartupLocation.CenterScreen }
             : null;
 
-    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow)
+    // Preserved 3-parameter signature used by automated startup tests.
+    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow) =>
+        CreateStartupWindowCore(arguments, storage, setMainWindow, openInBioLabHud: false);
+
+    private static Window CreateStartupWindowCore(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow, bool openInBioLabHud)
     {
         if (CreateSafeModeBackupWindow(arguments, storage) is { } viewer) return viewer;
 
@@ -43,12 +47,14 @@ public sealed partial class App : Application
         if (arguments.Length == 0 && storage.FindRestartContinuation() is { } continuation)
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
-            return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
+            var resumed = RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
             {
                 LoadSavePath = continuation,
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
             }), "Restart mode could not be resumed.");
+            if (openInBioLabHud) resumed.SetBioLabHudMode(true);
+            return resumed;
         }
 
         var (requestedSave, error) = ReadStartupSaveArgument(arguments);
@@ -56,7 +62,8 @@ public sealed partial class App : Application
         {
             var globals = SetupWindow.ReadProfileSettings(storage, out _);
             if (FindStartupSave(requestedSave, globals.Main.MainDirectory) is { } path)
-                return RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
+            {
+                var opened = RecoverIfLoadFails(OpenWorld(new WorldSetupOptions
                 {
                     LoadSavePath = path, GlobalSettings = globals,
                     Vegetation = Db2VegetationOptions.Default with
@@ -64,6 +71,9 @@ public sealed partial class App : Application
                         StartChloroplasts = globals.Main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts,
                     },
                 }), OpenFailure(path));
+                if (openInBioLabHud) opened.SetBioLabHudMode(true);
+                return opened;
+            }
             error = $"Simulation file not found: {requestedSave}";
         }
 
@@ -101,6 +111,8 @@ public sealed partial class App : Application
                     RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
                         ? "Last saved world could not be resumed."
                         : OpenFailure(path));
+                if (openInBioLabHud)
+                    simulation.SetBioLabHudMode(true);
                 setMainWindow(simulation);
                 simulation.Show();
                 setup.Close();
@@ -165,22 +177,37 @@ public sealed partial class App : Application
 
     private void ApplyUiPreferences()
     {
-        RequestedThemeVariant = DesktopUiPreferences.Theme switch
-        {
-            DesktopUiTheme.Dark => ThemeVariant.Dark,
-            DesktopUiTheme.Light => ThemeVariant.Light,
-            _ => ThemeVariant.Default,
-        };
+        var dark = DesktopUiPreferences.Theme != DesktopUiTheme.Light;
+        RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
 
-        var dark = DesktopUiPreferences.Theme == DesktopUiTheme.Dark;
-        SetBrush("WindowBrush", dark ? "#1B2020" : "#F3F0E8");
-        SetBrush("HeaderBrush", dark ? "#252C2B" : "#FBF9F2");
-        SetBrush("ToolbarBrush", dark ? "#303735" : "#E9E7DE");
-        SetBrush("PanelBrush", dark ? "#252C2B" : "#FBF9F2");
-        SetBrush("BorderBrush", dark ? "#56605B" : "#C8C5BB");
-        SetBrush("TextBrush", dark ? "#F0F3EE" : "#202725");
-        SetBrush("MutedBrush", dark ? "#B0B9B2" : "#69716D");
-        SetBrush("FieldBrush", dark ? "#151A1A" : "#F9F8F2");
+        SetBrush("WindowBrush", dark ? "#070B12" : "#F3F0E8");
+        SetBrush("HeaderBrush", dark ? "#0C1320" : "#FBF9F2");
+        SetBrush("ToolbarBrush", dark ? "#132033" : "#E9E7DE");
+        SetBrush("PanelBrush", dark ? "#0F1828" : "#FBF9F2");
+        SetBrush("BorderBrush", dark ? "#22364F" : "#C8C5BB");
+        SetBrush("TextBrush", dark ? "#EAF4FF" : "#202725");
+        SetBrush("MutedBrush", dark ? "#90AAC6" : "#69716D");
+        SetBrush("FieldBrush", dark ? "#080F1B" : "#F9F8F2");
+
+        // Bioluminescent Bio-Lab accents & custom Fluent slider overrides (no generic Windows blue)
+        SetBrush("AccentCyanBrush", dark ? "#22D3EE" : "#0F766E");
+        SetBrush("AccentEmeraldBrush", dark ? "#10B981" : "#15803D");
+        SetBrush("AccentAmberBrush", dark ? "#F59E0B" : "#B45309");
+        SetBrush("AccentSubtleBrush", dark ? "#14263B" : "#E4EFE9");
+        SetBrush("HoverBorderBrush", dark ? "#38BDF8" : "#2A7A68");
+        SetBrush("DangerHoverFillBrush", dark ? "#4A1727" : "#FDE8EC");
+        SetBrush("DangerHoverBorderBrush", dark ? "#F43F5E" : "#E11D48");
+
+        SetBrush("SliderTrackFill", dark ? "#1D2F47" : "#D2CFC4");
+        SetBrush("SliderTrackFillPointerOver", dark ? "#253D5C" : "#C2BFB2");
+        SetBrush("SliderTrackFillPressed", dark ? "#1A2A40" : "#B8B5A7");
+        SetBrush("SliderTrackValueFill", dark ? "#22D3EE" : "#0F766E");
+        SetBrush("SliderTrackValueFillPointerOver", dark ? "#38BDF8" : "#14B8A6");
+        SetBrush("SliderTrackValueFillPressed", dark ? "#06B6D4" : "#0D9488");
+        SetBrush("SliderThumbBackground", dark ? "#E6FBFF" : "#0F766E");
+        SetBrush("SliderThumbBackgroundPointerOver", dark ? "#FFFFFF" : "#14B8A6");
+        SetBrush("SliderThumbBackgroundPressed", dark ? "#67E8F9" : "#115E59");
+        Resources["SystemAccentColor"] = Color.Parse(dark ? "#22D3EE" : "#0F766E");
     }
 
     private void SetBrush(string key, string color) =>

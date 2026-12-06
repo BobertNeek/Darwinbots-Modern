@@ -42,11 +42,11 @@ public sealed class CultureWorkbenchRenderedTests
                 var settingsPanel = window.FindControl<Border>("WorldSettingsPanel")!;
                 var settings = Assert.Single(settingsPanel.GetVisualDescendants().OfType<ScrollViewer>(),
                     node => ReferenceEquals(node.Parent, settingsPanel));
-                var expected = Color.Parse(theme == DesktopUiTheme.Dark ? "#252C2B" : "#FBF9F2");
+                var expected = Color.Parse(theme == DesktopUiTheme.Dark ? "#0C1320" : "#FBF9F2");
                 Assert.Equal(expected, Assert.IsAssignableFrom<ISolidColorBrush>(settingsPanel.Background).Color);
                 var selected = window.FindControl<RadioButton>("StarterMode")!;
                 var plate = Assert.Single(selected.GetVisualDescendants().OfType<Border>(), node => node.Name == "Plate");
-                Assert.Equal(Color.Parse(theme == DesktopUiTheme.Dark ? "#233D32" : "#E2EEDE"),
+                Assert.Equal(Color.Parse(theme == DesktopUiTheme.Dark ? "#112D30" : "#E2EEDE"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(plate.Background).Color);
                 var firstRun = window.FindControl<Border>("OnboardingPanel")!;
                 if (firstRun.IsVisible) ClickVisible(window, window.FindControl<Button>("OnboardingGotItButton")!);
