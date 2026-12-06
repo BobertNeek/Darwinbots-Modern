@@ -240,7 +240,23 @@ public static class NativeSnapshotParser
         var ties = (native.Ties ?? []).Select(value => new TieSnapshot(
             new OrganismKey(value.First.Slot, value.First.Generation),
             new OrganismKey(value.Second.Slot, value.Second.Generation),
-            value.RestLength)).ToArray();
+            value.RestLength,
+            value.Hardened ?? true,
+            value.Last,
+            value.EnergyFlow)).ToArray();
+        var biomes = (native.Biomes ?? []).Select(value => new BiomeZoneSnapshot(
+            value.Id,
+            value.Label ?? "Zone",
+            value.Zone?.Kind ?? "light_zone",
+            value.Center is { Length: 2 } ? value.Center : [0f, 0f],
+            value.Radius,
+            value.Color ?? 0x6638bdf8u,
+            value.Zone?.Intensity ?? 1f,
+            value.Zone?.EnergyPerTick ?? 0f,
+            value.Zone?.Force,
+            value.Zone?.DragMultiplier ?? 1f,
+            value.Zone?.DamagePerTick ?? 0,
+            value.Zone?.WastePerTick ?? 0)).ToArray();
         var timings = native.PhaseTimings is null ? PhaseTimingsSnapshot.Empty : new PhaseTimingsSnapshot(
             native.PhaseTimings.Dna, native.PhaseTimings.Intent, native.PhaseTimings.Spatial,
             native.PhaseTimings.Sensing, native.PhaseTimings.Interactions, native.PhaseTimings.Physics,
@@ -281,6 +297,7 @@ public static class NativeSnapshotParser
             Stats = stats,
             WorldSize = native.WorldSize is { Length: 2 } ? native.WorldSize : [16_000f, 12_000f],
             Obstacles = obstacles,
+            Biomes = biomes,
             Teleporters = teleporters,
             FileTeleporters = fileTeleporters,
             Corpses = corpses,
@@ -628,7 +645,8 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("ordinary_restart_count")] ulong OrdinaryRestartCount = 0,
         [property: JsonPropertyName("ordinary_restart_available")] bool OrdinaryRestartAvailable = false,
         [property: JsonPropertyName("native_f1_enabled")] bool NativeF1Enabled = false,
-        [property: JsonPropertyName("campaign_progress")] CampaignProgress? CampaignProgress = null);
+        [property: JsonPropertyName("campaign_progress")] CampaignProgress? CampaignProgress = null,
+        [property: JsonPropertyName("biomes")] NativeBiomeZone[]? Biomes = null);
 
     private sealed record NativePostDnaMemory(
         [property: JsonPropertyName("request_id")] ulong RequestId,
@@ -863,7 +881,27 @@ public static class NativeSnapshotParser
     private sealed record NativeTie(
         [property: JsonPropertyName("first")] NativeId First,
         [property: JsonPropertyName("second")] NativeId Second,
-        [property: JsonPropertyName("rest_length")] float RestLength);
+        [property: JsonPropertyName("rest_length")] float RestLength,
+        [property: JsonPropertyName("hardened")] bool? Hardened = null,
+        [property: JsonPropertyName("last")] int Last = 0,
+        [property: JsonPropertyName("energy_flow")] float EnergyFlow = 0f);
+
+    private sealed record NativeBiomeZone(
+        [property: JsonPropertyName("id")] uint Id,
+        [property: JsonPropertyName("label")] string? Label,
+        [property: JsonPropertyName("center")] float[]? Center,
+        [property: JsonPropertyName("radius")] float Radius,
+        [property: JsonPropertyName("color")] uint? Color,
+        [property: JsonPropertyName("zone")] NativeBiomeZoneKind? Zone);
+
+    private sealed record NativeBiomeZoneKind(
+        [property: JsonPropertyName("kind")] string? Kind,
+        [property: JsonPropertyName("intensity")] float? Intensity = null,
+        [property: JsonPropertyName("energy_per_tick")] float? EnergyPerTick = null,
+        [property: JsonPropertyName("force")] float[]? Force = null,
+        [property: JsonPropertyName("drag_multiplier")] float? DragMultiplier = null,
+        [property: JsonPropertyName("damage_per_tick")] int? DamagePerTick = null,
+        [property: JsonPropertyName("waste_per_tick")] int? WastePerTick = null);
         
     private sealed record NativeObstacle(
         [property: JsonPropertyName("id")] uint Id,

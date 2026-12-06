@@ -1120,6 +1120,7 @@ impl Engine {
                     requested_angle: single(c, 6),
                     angle_fixed: word(c, 14) != 0,
                     angle_initialized: true,
+                    energy_flow: 0.0,
                 });
             }
         }

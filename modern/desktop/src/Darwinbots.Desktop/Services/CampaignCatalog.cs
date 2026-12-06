@@ -41,6 +41,10 @@ internal static class CampaignCatalog
             "Spare your offspring, then feed on a stranger while a rival competes for it."),
         ("leviathan", "The Armored Leviathan", "Feed past an opponent’s heavy shell and poison.",
             "Use a feeding tie to drain the armored strain and survive."),
+        ("pandemic", "Pandemic", "Survive a virulent -7 virus outbreak using .slime defense or counter-viruses.",
+            "Hold at least 2 healthy living cells for 180 ticks under viral assault (DNA <= 250 bp)."),
+        ("symbiosis", "Symbiosis (Multibot)", "Coordinate a hardened tethered multibot inside an active fluid current.",
+            "Form a hardened multibot tie and hold your colony together for 40 ticks inside the jet stream."),
         ("divided_fen", "The Divided Fen", "Two colonies share a single lamp. Establish the source, guide a daughter through the shallows, and support both banks.",
             "Bring the two settlements into production and ship two energy samples from each bank."),
     ];
@@ -72,6 +76,8 @@ internal static class CampaignCatalog
             var expectedRules = mission.Id switch
             {
                 "nursery" => "nursery_culture",
+                "pandemic" => "pandemic",
+                "symbiosis" => "symbiosis",
                 "divided_fen" => "divided_fen",
                 _ => mission.Id + "_fieldwork",
             };

@@ -357,6 +357,10 @@
           </Border>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
+          <Button x:Name="BioLabHudButton" Classes="cameraTool" Content="Bio-Lab HUD" Click="BioLabHud_Click"
+                  Background="#CC0D1117" Foreground="#39D0D8"
+                  AutomationProperties.Name="Toggle Sci-Fi Bio-Lab HUD"
+                  ToolTip.Tip="Switch to full-bleed Sci-Fi Bio-Lab HUD with floating dark-glass drawers, Dish Tools, Biomes, Bestiary, Observatory, and Leagues." />
           <Button x:Name="BuildFounderButton" Classes="cameraTool" Content="Build bot" Click="BuildFounder_Click"
                   Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextBrush}"
                   AutomationProperties.Name="Build a custom bot"

@@ -86,7 +86,16 @@ public sealed partial class BotWorkshopWindow : Window
             ? "It starts above this amount, so it can try to divide right away if there’s room."
             : "It can try to divide when its energy goes above this amount.";
         OffspringShareReadout.Text = $"Give to offspring: {OffspringShareSlider.Value:N0}%";
-        DnaPreview.Text = ReadRecipe("Preview").Build().Dna;
+        var generated = ReadRecipe("Preview").Build().Dna;
+        DnaPreview.Text = generated;
+        if (UseCustomRawRpnToggle.IsChecked != true)
+            RawRpnEditor.Text = generated;
+    }
+
+    private void SyncRawRpnClicked(object? sender, RoutedEventArgs e)
+    {
+        UseCustomRawRpnToggle.IsChecked = false;
+        UpdatePreview();
     }
 
     private WorkshopFounderRecipe ReadRecipe(string name)
@@ -130,6 +139,10 @@ public sealed partial class BotWorkshopWindow : Window
             ToolTip.SetTip(ErrorText, null);
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
             var draft = recipe.Build();
+            if (UseCustomRawRpnToggle.IsChecked == true && !string.IsNullOrWhiteSpace(RawRpnEditor.Text))
+            {
+                draft = draft with { Dna = RawRpnEditor.Text };
+            }
             try { BotWorkshop.ValidateGeneratedDna(draft); }
             catch (Exception error)
             {

@@ -20,8 +20,10 @@
       <TextBlock x:Name="WorkshopBrief" Text="Choose how it lives. Its offspring inherit its DNA and can evolve from there."
                  TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
     </StackPanel>
-    <ScrollViewer x:Name="WorkshopContentsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="18,4,18,8" Spacing="8">
+    <TabControl x:Name="WorkshopModeTabs" Grid.Row="1" Margin="14,2,14,6">
+      <TabItem Header="Snap-In Genes">
+        <ScrollViewer x:Name="WorkshopContentsScroll" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="4,8,4,8" Spacing="8">
         <StackPanel x:Name="StartingRecipePanel" IsVisible="False" Spacing="4">
           <TextBlock x:Name="StartingRecipeSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
           <TextBlock Text="This makes a new draft. It won’t change the selected cell or copy its later DNA changes."
@@ -91,7 +93,19 @@
                    Height="136" FontFamily="{x:Static desktop:DesktopFonts.Editor}" AutomationProperties.Name="Generated DNA"/>
         </Expander>
       </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Raw RPN Code">
+        <Grid RowDefinitions="Auto,*" RowSpacing="6" Margin="4,8,4,4">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <CheckBox x:Name="UseCustomRawRpnToggle" Content="Release edited raw RPN code"
+                      ToolTip.Tip="When checked, releasing uses your hand-edited RPN code below instead of regenerating from Snap-In sliders."/>
+            <Button x:Name="SyncRawRpnFromRackButton" Content="Sync from Snap-In Genes" Click="SyncRawRpnClicked"/>
+          </StackPanel>
+          <controls:RpnCodeEditor x:Name="RawRpnEditor" Grid.Row="1" MinHeight="260"/>
+        </Grid>
+      </TabItem>
+    </TabControl>
     <Border Grid.Row="2" Background="{DynamicResource ToolbarBrush}" Padding="10,8">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <TextBlock x:Name="ErrorText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

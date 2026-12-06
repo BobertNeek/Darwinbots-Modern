@@ -279,4 +279,12 @@ public interface IEngineClient : IDisposable
     bool? ToggleNativeSun() => null;
     NativeProcessCachesSnapshot ReadNativeProcessCaches() => NativeProcessCachesSnapshot.Empty;
     string ReadRobotTagReport() => throw new NotSupportedException("Robot tag information is unavailable in this engine client.");
+    uint AddBiomeZone(BiomeZoneSnapshot zone) => 0;
+    bool RemoveBiomeZone(uint id) => false;
+    void ClearBiomeZones() { }
+    int ApplyMutagenBrush(float[] center, float radius, uint intensity = 2) => 0;
+    int DropNutrientPellet(float[] position, int energy = 3_500, uint count = 3) => 0;
+    LineageObservatorySnapshot ReadLineageObservatory() => LineageObservatorySnapshot.Empty;
+    void RestoreLineageMilestone(ulong milestoneId) =>
+        throw new NotSupportedException("Lineage milestone restore is unavailable in this engine client.");
 }

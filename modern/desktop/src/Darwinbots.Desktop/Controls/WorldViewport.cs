@@ -10,7 +10,15 @@ using Darwinbots.Desktop.Core;
 
 namespace Darwinbots.Desktop.Controls;
 
-public sealed class WorldViewport : Control
+public enum DishToolMode
+{
+    None,
+    NutrientDropper,
+    MutagenBrush,
+    QuarantineBarrier,
+}
+
+public sealed partial class WorldViewport : Control
 {
     private static readonly Pen SelectionInk = new(Brushes.Black, 2.2);
     private static readonly Pen SelectionHalo = new(Brushes.Ivory, 0.85);
@@ -374,6 +382,7 @@ public sealed class WorldViewport : Control
         _lowLightPlate = !(overlay.HasBackgroundImage && _backgroundImage is not null)
             && MicroscopePlate.IsLowLight(underwater ? _aquarium.Deepwater : Color.FromUInt32(arenaArgb));
         _precomposedSurfaces.BeginFrame(_lowLightPlate);
+        DrawBiomeZones(context);
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
@@ -413,6 +422,7 @@ public sealed class WorldViewport : Control
         if (_rgbMemoryMonitor is { } monitor && monitorFrames is { Count: > 0 })
             DrawMonitorFrames(context, monitor, monitorFrames);
         DrawPhylogeny(context, scaleX * _zoom, scaleY * _zoom);
+        DrawDishToolCursor(context, scaleX * _zoom, scaleY * _zoom);
     }
 
     private void DrawPhylogeny(DrawingContext context, double scaleX, double scaleY)
@@ -516,6 +526,8 @@ public sealed class WorldViewport : Control
         }
 
         if (RenderSkins) DrawSkin(context, instance, center, radius, pale, spent || (slide && !selected));
+        if (organism is not null && RenderSkins && !OldColors && !spent)
+            DrawMicroscopyOverlays(context, organism, center, radius, instance.Aim);
         DrawHeading(context, instance, center, radius, pale);
     }
 
@@ -750,6 +762,7 @@ public sealed class WorldViewport : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (TryHandleDishToolClick(e)) return;
         var point = e.GetCurrentPoint(this);
         if (point.Properties.IsMiddleButtonPressed)
         {
@@ -849,6 +862,7 @@ public sealed class WorldViewport : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        UpdateDishToolHover(e.GetPosition(this));
         if (_nativeTeleporterDrag is { } teleporter && ReferenceEquals(teleporter.Pointer, e.Pointer))
         {
             var dragPoint = e.GetCurrentPoint(this);
@@ -905,6 +919,12 @@ public sealed class WorldViewport : Control
         _pan = ClampPan(_panAtPress + (point - anchor));
         InvalidateVisual();
     }
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        UpdateDishToolHover(null);
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
@@ -1279,15 +1299,7 @@ public sealed class WorldViewport : Control
         var nativeDrawWidth = Math.Clamp(Math.Floor(50.0 / (visibleWorldWidth / 120.0) + 1.0), 1.0, 2.0);
         if (_snapshot.Ties.Count > 0)
         {
-            var sleeve = RenderSkins && !OldColors && _zoom >= 2;
-            foreach (var tie in _snapshot.Ties)
-            {
-                if (!_organismsByKey.TryGetValue(tie.First, out var first) || !_organismsByKey.TryGetValue(tie.Second, out var second)) continue;
-                var start = new Point(first.Position[0] * scaleX + _pan.X, first.Position[1] * scaleY + _pan.Y);
-                var end = new Point(second.Position[0] * scaleX + _pan.X, second.Position[1] * scaleY + _pan.Y);
-                if (sleeve) context.DrawLine(ColonySleeve, start, end);
-                context.DrawLine(sleeve ? ColonyCore : ClassicTie, start, end);
-            }
+            DrawOrganicTies(context, scaleX, scaleY);
         }
         foreach (var shot in _snapshot.Shots)
         {
@@ -1337,6 +1349,10 @@ public sealed class WorldViewport : Control
                         : end;
                     MicroscopePlate.DrawCompactCourier(context, center);
                 }
+            }
+            if (!drawFlash && RenderSkins && !OldColors && TryDrawMicroscopyShot(context, shot, end, scaleX, scaleY))
+            {
+                continue;
             }
             if (!drawFlash && shot.Color is not null)
             {

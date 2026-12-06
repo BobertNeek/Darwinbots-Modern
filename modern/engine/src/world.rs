@@ -18,20 +18,21 @@ use crate::simulation_cycle::{CycleRecorder, NativeRedrawCadence};
 use crate::tie::{MAX_TIE_SURFACE_GAP, MAX_TIES_PER_ROBOT, TIE_ANGLE_SLACK, TIE_DEADBAND};
 use crate::{
     ActivationFrame, AdvancedMutationSettings, BackendCapabilities, BackendKind, BackendPreference,
-    BiologyState, CommandOutcome, CoreReadbacks, CorpseDecaySettings, CorpseSnapshot,
+    BiomeZone, BiologyState, CommandOutcome, CoreReadbacks, CorpseDecaySettings, CorpseSnapshot,
     CpuPhysicsBackend, CyclePhase, DnaCosts, DnaMetadata, DnaVm, EngineConfig, EngineError,
     EyeSnapshot, FileTeleporter, GenomeMutator, GpuAdapterReceipt, GpuPhysicsBackend,
-    HistorySample, LegacyDna, LegacyOrganism, LegacyOrganismFile, LegacySimulationFile, MAX_ROBOTS,
-    MutationContext, MutationPolicyInput, Obstacle, OrganismId, PhaseCommands, PhaseReadbacks,
-    PhaseTimings, PhysicsBackend, PhysicsBatch, PhysicsSettings, PlantLightInput,
-    PointMutationSchedule, ProjectileEffect, ProjectileImpact, ProjectilePool, ProjectileSpawn,
-    ProjectileTarget, QueueChangeKind, RecordingSettings, RenderInstance, ShapeShotPolicy,
-    ShapeVisionPolicy, ShotSettings, ShotSnapshot, SimulationCostAction, SimulationStats,
-    SkinPoint, SpatialIndex, SpeciesDefinition, SpeciesId, StandardMutationKind,
-    StandardMutationProfile, StoredGeneticMaterial, SysvarRuntime, Teleporter, TieCommands,
-    TieReadbacks, TieSnapshot, TieState, TokenClass, VegetationRuntime, VegetationSettings,
-    VisionReadbacks, VisionSnapshot, VisualPhenotype, VmMemory, WasteSettings,
-    apply_advanced_mutation_policies, generated_skin, projectile_effect,
+    HistorySample, LegacyDna, LegacyOrganism, LegacyOrganismFile, LegacySimulationFile,
+    LineageMilestone, LineageObservatory, LineageTreeNode, MAX_ROBOTS, MutationContext,
+    MutationPolicyInput, Obstacle, OrganismId, PhaseCommands, PhaseReadbacks, PhaseTimings,
+    PhysicsBackend, PhysicsBatch, PhysicsSettings, PlantLightInput, PointMutationSchedule,
+    ProjectileEffect, ProjectileImpact, ProjectilePool, ProjectileSpawn, ProjectileTarget,
+    QueueChangeKind, RecordingSettings, RenderInstance, ShapeShotPolicy, ShapeVisionPolicy,
+    ShotSettings, ShotSnapshot, SimulationCostAction, SimulationStats, SkinPoint, SpatialIndex,
+    SpeciesDefinition, SpeciesId, StandardMutationKind, StandardMutationProfile,
+    StoredGeneticMaterial, SysvarRuntime, Teleporter, TieCommands, TieReadbacks, TieSnapshot,
+    TieState, TokenClass, VegetationRuntime, VegetationSettings, VisionReadbacks, VisionSnapshot,
+    VisualPhenotype, VmMemory, WasteSettings, apply_advanced_mutation_policies, generated_skin,
+    projectile_effect,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -665,6 +666,8 @@ pub struct Snapshot {
     pub restriction_options: RestrictionOptions,
     #[serde(default)]
     pub obstacles: Vec<Obstacle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub biomes: Vec<BiomeZone>,
     #[serde(default)]
     pub teleporters: Vec<Teleporter>,
     #[serde(default)]
@@ -709,6 +712,7 @@ impl Default for Snapshot {
             player_bot: PlayerBotState::default(),
             restriction_options: RestrictionOptions::default(),
             obstacles: Vec::new(),
+            biomes: Vec::new(),
             teleporters: Vec::new(),
             file_teleporters: Vec::new(),
             phase_timings: PhaseTimings::default(),
@@ -743,6 +747,7 @@ impl PartialEq for Snapshot {
             && self.species == other.species
             && self.mutation_profile == other.mutation_profile
             && self.obstacles == other.obstacles
+            && self.biomes == other.biomes
             && self.teleporters == other.teleporters
             && self.file_teleporters == other.file_teleporters
             && self.player_bot == other.player_bot
@@ -2118,6 +2123,7 @@ impl From<Db3sV2Snapshot> for Snapshot {
             restriction_options: RestrictionOptions::default(),
             local_mode: LocalModeState::default(),
             obstacles: value.obstacles.into_iter().map(Into::into).collect(),
+            biomes: Vec::new(),
             teleporters: value.teleporters.into_iter().map(Into::into).collect(),
             file_teleporters: Vec::new(),
             phase_timings: value.phase_timings.into(),
@@ -2580,6 +2586,10 @@ pub struct Engine {
     zerobot_checkpoint_score: i64,
     #[serde(default)]
     obstacles: Vec<Obstacle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    biomes: Vec<BiomeZone>,
+    #[serde(skip, default = "LineageObservatory::new")]
+    lineage_observatory: LineageObservatory,
     /// Original shapes keep Single width and height independently of their origin.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     native_obstacle_extents: BTreeMap<u32, [f32; 2]>,
@@ -2641,6 +2651,7 @@ struct CycleCheckpoint {
     zerobot_checkpoint: Option<RobotState>,
     zerobot_checkpoint_score: i64,
     obstacles: Vec<Obstacle>,
+    biomes: Vec<BiomeZone>,
     native_obstacle_extents: BTreeMap<u32, [f32; 2]>,
     trash_compactor: Option<TrashCompactor>,
     teleporters: Vec<Teleporter>,
@@ -2839,6 +2850,8 @@ impl Engine {
             zerobot_checkpoint: None,
             zerobot_checkpoint_score: 0,
             obstacles: legacy.obstacles.into_iter().map(Into::into).collect(),
+            biomes: Vec::new(),
+            lineage_observatory: LineageObservatory::new(),
             native_obstacle_extents: BTreeMap::new(),
             trash_compactor: None,
             teleporters: legacy.teleporters.into_iter().map(Into::into).collect(),
@@ -3039,6 +3052,7 @@ impl Engine {
                 restriction_options: RestrictionOptions::default(),
                 local_mode: LocalModeState::default(),
                 obstacles: Vec::new(),
+                biomes: Vec::new(),
                 teleporters: Vec::new(),
                 file_teleporters: Vec::new(),
                 phase_timings: PhaseTimings::default(),
@@ -3073,6 +3087,8 @@ impl Engine {
             zerobot_checkpoint: None,
             zerobot_checkpoint_score: 0,
             obstacles: Vec::new(),
+            biomes: Vec::new(),
+            lineage_observatory: LineageObservatory::new(),
             native_obstacle_extents: BTreeMap::new(),
             trash_compactor: None,
             teleporters: Vec::new(),
@@ -6231,6 +6247,9 @@ impl Engine {
                 cancelled_repopulation_lineages,
                 native_redraw,
             )?;
+            if self.tick != previous_tick {
+                self.record_lineage_milestones(false);
+            }
             // The native run loop feeds charts after UpdateSim and skips the
             // cycle that requests a restart. Do not depend on publication cadence.
             if let Some(samples) = graph_samples.as_deref_mut()
@@ -6354,6 +6373,7 @@ impl Engine {
                 zerobot_checkpoint: self.zerobot_checkpoint.clone(),
                 zerobot_checkpoint_score: self.zerobot_checkpoint_score,
                 obstacles: self.obstacles.clone(),
+                biomes: self.biomes.clone(),
                 native_obstacle_extents: self.native_obstacle_extents.clone(),
                 trash_compactor: self.trash_compactor,
                 teleporters: self.teleporters.clone(),
@@ -6435,6 +6455,7 @@ impl Engine {
         self.zerobot_checkpoint = checkpoint.zerobot_checkpoint;
         self.zerobot_checkpoint_score = checkpoint.zerobot_checkpoint_score;
         self.obstacles = checkpoint.obstacles;
+        self.biomes = checkpoint.biomes;
         self.native_obstacle_extents = checkpoint.native_obstacle_extents;
         self.trash_compactor = checkpoint.trash_compactor;
         self.teleporters = checkpoint.teleporters;
@@ -6812,6 +6833,8 @@ impl Engine {
             zerobot_checkpoint: self.zerobot_checkpoint.clone(),
             zerobot_checkpoint_score: self.zerobot_checkpoint_score,
             obstacles: self.obstacles.clone(),
+            biomes: self.biomes.clone(),
+            lineage_observatory: self.lineage_observatory.clone(),
             native_obstacle_extents: self.native_obstacle_extents.clone(),
             trash_compactor: self.trash_compactor,
             teleporters: self.teleporters.clone(),
@@ -7308,6 +7331,297 @@ impl Engine {
         self.obstacles.push(obstacle);
         self.publish_snapshot();
         Ok(())
+    }
+
+    pub fn add_biome_zone(&mut self, mut zone: BiomeZone) -> Result<u32, EngineError> {
+        zone.validate().map_err(EngineError::Invariant)?;
+        if zone.id == 0 || self.biomes.iter().any(|existing| existing.id == zone.id) {
+            zone.id = self
+                .biomes
+                .iter()
+                .map(|existing| existing.id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1);
+        }
+        let id = zone.id;
+        self.biomes.push(zone);
+        self.publish_snapshot();
+        Ok(id)
+    }
+
+    pub fn remove_biome_zone(&mut self, id: u32) -> bool {
+        let before = self.biomes.len();
+        self.biomes.retain(|zone| zone.id != id);
+        let removed = self.biomes.len() != before;
+        if removed {
+            self.publish_snapshot();
+        }
+        removed
+    }
+
+    pub fn clear_biome_zones(&mut self) {
+        if !self.biomes.is_empty() {
+            self.biomes.clear();
+            self.publish_snapshot();
+        }
+    }
+
+    /// God-mode Mutagen Radiation Brush: triggers authentic point/copy/insertion mutations
+    /// on all living organisms inside the cursor radius.
+    pub fn apply_mutagen_brush(
+        &mut self,
+        center: [f32; 2],
+        radius: f32,
+        intensity: u32,
+    ) -> Result<usize, EngineError> {
+        if !center[0].is_finite()
+            || !center[1].is_finite()
+            || !radius.is_finite()
+            || radius <= 0.0
+        {
+            return Err(EngineError::Invariant(
+                "mutagen brush requires finite center and positive radius".into(),
+            ));
+        }
+        let passes = intensity.clamp(1, 8);
+        let radius_sq = radius * radius;
+        let tick = self.tick;
+        let mut mutated_count = 0usize;
+
+        for slot in 0..self.slots.len() {
+            let generation = self.slots[slot].generation;
+            let Some(robot) = self.slots[slot].organism.as_mut() else {
+                continue;
+            };
+            if !robot.flags.exists || robot.flags.corpse || robot.flags.hidden {
+                continue;
+            }
+            let dx = robot.kinematics.position[0] - center[0];
+            let dy = robot.kinematics.position[1] - center[1];
+            if dx * dx + dy * dy > radius_sq {
+                continue;
+            }
+
+            let mut applied = 0usize;
+            let mut last_kind = StandardMutationKind::Point;
+            for pass in 0..passes {
+                let seed = self
+                    .config
+                    .seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(tick.wrapping_mul(101))
+                    .wrapping_add((slot as u64).wrapping_mul(31))
+                    .wrapping_add(pass as u64);
+                let blocks = robot.program.dna.blocks_mut();
+                let mutable_len = blocks
+                    .iter()
+                    .position(|b| b.class == TokenClass::End)
+                    .unwrap_or(blocks.len());
+                if mutable_len == 0 {
+                    continue;
+                }
+                match seed % 3 {
+                    0 => {
+                        // Point mutation: perturb a numeric block or value
+                        let idx = ((seed >> 8) as usize) % mutable_len;
+                        if blocks[idx].class == TokenClass::Number {
+                            let delta = if (seed >> 16) & 1 == 0 { 7 } else { -7 };
+                            blocks[idx].value = blocks[idx].value.saturating_add(delta);
+                        } else {
+                            blocks[idx].value = blocks[idx].value.max(1);
+                        }
+                        last_kind = StandardMutationKind::Point;
+                        robot.program.mutation_metadata.detailed_log.push(format!(
+                            "Mutagen brush point mutation at cycle {tick} (block {idx})"
+                        ));
+                        applied += 1;
+                    }
+                    1 => {
+                        // Copy error: duplicate an existing non-end block nearby
+                        let idx = ((seed >> 8) as usize) % mutable_len;
+                        let copied = blocks[idx];
+                        if blocks.len() < crate::MAX_DNA_BLOCKS {
+                            blocks.insert(idx.min(mutable_len), copied);
+                            last_kind = StandardMutationKind::CopyError;
+                            robot.program.mutation_metadata.detailed_log.push(format!(
+                                "Mutagen brush copy error at cycle {tick} (block {idx})"
+                            ));
+                            applied += 1;
+                        }
+                    }
+                    _ => {
+                        // Insertion: insert a numeric constant near a random locus
+                        let idx = ((seed >> 8) as usize) % mutable_len;
+                        if blocks.len() < crate::MAX_DNA_BLOCKS {
+                            let val = ((seed >> 16) % 60) as i32;
+                            blocks.insert(
+                                idx,
+                                crate::DnaBlock {
+                                    class: TokenClass::Number,
+                                    value: val,
+                                },
+                            );
+                            last_kind = StandardMutationKind::Insertion;
+                            robot.program.mutation_metadata.detailed_log.push(format!(
+                                "Mutagen brush insertion ({val}) at cycle {tick} (block {idx})"
+                            ));
+                            applied += 1;
+                        }
+                    }
+                }
+            }
+            if applied > 0 {
+                let meta = &mut robot.program.mutation_metadata;
+                meta.total_mutations = meta.total_mutations.saturating_add(applied as u64);
+                meta.last_mutation_cycle = Some(tick);
+                meta.last_mutation_kind = Some(last_kind);
+                *meta.mutation_class_counts.entry(last_kind).or_insert(0) += applied as u64;
+                robot.phenotype.accumulated_mutations =
+                    robot.phenotype.accumulated_mutations.saturating_add(applied as u32);
+                self.stats.mutations = self.stats.mutations.saturating_add(applied as u64);
+                mutated_count += 1;
+                let _ = OrganismId::new(slot as u32, generation);
+            }
+        }
+
+        if mutated_count > 0 {
+            self.record_lineage_milestones(true);
+            self.publish_snapshot();
+        }
+        Ok(mutated_count)
+    }
+
+    /// God-mode Nutrient Dropper: releases high-energy photosynthetic nutrient pellets at `position`.
+    pub fn drop_nutrient_pellet(
+        &mut self,
+        position: [f32; 2],
+        energy: i32,
+        count: u32,
+    ) -> Result<usize, EngineError> {
+        if !position[0].is_finite() || !position[1].is_finite() {
+            return Err(EngineError::Invariant("nutrient position must be finite".into()));
+        }
+        let energy = energy.clamp(200, 32_000);
+        let count = count.clamp(1, 16);
+
+        let nutrient_species = self
+            .species
+            .iter()
+            .position(|s| s.name == "Nutrient Pellet" && s.vegetable)
+            .map(|idx| SpeciesId(idx as u32))
+            .unwrap_or_else(|| {
+                self.register_species(SpeciesDefinition {
+                    name: "Nutrient Pellet".into(),
+                    vegetable: true,
+                    color: 0xff4ade80,
+                    minimum_population: 0,
+                    reseed: false,
+                    ..SpeciesDefinition::default()
+                })
+            });
+
+        let dna = self.load_dna_source("cond *.chlr 4000 < start 80 .mkchlr store stop end")?;
+        let mut positions = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let angle = (i as f32) * std::f32::consts::TAU / (count as f32).max(1.0);
+            let ring = if i == 0 { 0.0 } else { 36.0 + (i as f32) * 8.0 };
+            let x = (position[0] + angle.cos() * ring).clamp(40.0, (self.config.world_width - 40.0).max(40.0));
+            let y = (position[1] + angle.sin() * ring).clamp(40.0, (self.config.world_height - 40.0).max(40.0));
+            positions.push([x, y]);
+        }
+
+        let spawned = self.spawn_species_batch(dna, nutrient_species, positions, energy)?;
+        self.publish_snapshot();
+        Ok(spawned.len())
+    }
+
+    pub fn lineage_milestones(&self) -> &[LineageMilestone] {
+        self.lineage_observatory.milestones()
+    }
+
+    pub fn lineage_tree(&self) -> Vec<LineageTreeNode> {
+        let mut living = Vec::new();
+        for slot in self.slots.iter() {
+            let Some(robot) = slot.organism.as_ref() else {
+                continue;
+            };
+            if !robot.flags.exists || robot.flags.corpse || robot.flags.hidden {
+                continue;
+            }
+            let species_name = self
+                .species
+                .get(robot.identity.species.0 as usize)
+                .map(|s| s.name.as_str())
+                .unwrap_or("Unknown");
+            living.push((
+                robot.phenotype.lineage_id,
+                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                species_name,
+                robot.program.mutation_metadata.total_mutations,
+                robot.program.dna.blocks().len(),
+            ));
+        }
+        self.lineage_observatory.build_tree(living)
+    }
+
+    pub fn restore_milestone_checkpoint(&mut self, milestone_id: u64) -> Result<(), EngineError> {
+        let bytes = self
+            .lineage_observatory
+            .checkpoint(milestone_id)
+            .ok_or_else(|| {
+                EngineError::Invariant(format!(
+                    "No saved DB3S checkpoint found for milestone #{milestone_id}"
+                ))
+            })?
+            .to_vec();
+        let observatory = self.lineage_observatory.clone();
+        let mut restored = crate::SaveFile::decode_db3s_with_backend(&bytes, self.config.backend)?;
+        restored.lineage_observatory = observatory;
+        restored.publish_snapshot();
+        *self = restored;
+        Ok(())
+    }
+
+    pub(crate) fn record_lineage_milestones(&mut self, force_scan: bool) {
+        if !force_scan && !self.tick.is_multiple_of(20) {
+            return;
+        }
+        let tick = self.tick;
+        let mut newly_unlocked = Vec::new();
+        for slot in 0..self.slots.len() {
+            let generation = self.slots[slot].generation;
+            let Some(robot) = self.slots[slot].organism.as_ref() else {
+                continue;
+            };
+            if !robot.flags.exists || robot.flags.corpse || robot.flags.hidden {
+                continue;
+            }
+            let species_name = self
+                .species
+                .get(robot.identity.species.0 as usize)
+                .map(|s| s.name.as_str())
+                .unwrap_or("Organism");
+            let ids = self.lineage_observatory.evaluate_organism(
+                tick,
+                robot.phenotype.lineage_id,
+                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                species_name,
+                OrganismId::new(slot as u32, generation),
+                &robot.program.dna,
+                robot.program.mutation_metadata.total_mutations,
+            );
+            newly_unlocked.extend(ids);
+        }
+
+        if let Some(&first_id) = newly_unlocked.first()
+            && let Ok(bytes) = crate::SaveFile::encode(self)
+        {
+            for id in newly_unlocked {
+                self.lineage_observatory
+                    .attach_checkpoint(id, if id == first_id { bytes.clone() } else { bytes.clone() });
+            }
+        }
     }
 
     pub(crate) fn set_shape_drift(
@@ -8898,6 +9212,49 @@ impl Engine {
                     robot.kinematics.pending_velocity = [0.0; 2];
                 }
             });
+
+        if !self.biomes.is_empty() {
+            let mut tie_counts = vec![0usize; self.slots.len()];
+            for tie in &self.ties {
+                if let Some(c) = tie_counts.get_mut(tie.first.slot() as usize) {
+                    *c += 1;
+                }
+                if let Some(c) = tie_counts.get_mut(tie.second.slot() as usize) {
+                    *c += 1;
+                }
+            }
+            let biomes = &self.biomes;
+            let fixing_allowed = self.robot_fixing_allowed;
+            for (slot, entry) in self.slots.iter_mut().enumerate() {
+                let Some(robot) = entry.organism.as_mut() else {
+                    continue;
+                };
+                if !robot.flags.exists || robot.flags.corpse || robot.flags.hidden {
+                    continue;
+                }
+                let sample = crate::biomes::sample_biomes(biomes, robot.kinematics.position);
+                let fixed = robot_is_fixed(robot, fixing_allowed);
+                let delta = crate::biomes::fluid_current_velocity_delta(
+                    sample.current_force,
+                    robot.materials.body.round() as i32,
+                    tie_counts[slot],
+                    fixed,
+                );
+                robot.kinematics.velocity[0] += delta[0];
+                robot.kinematics.velocity[1] += delta[1];
+                if sample.viscosity_multiplier > 1.0 {
+                    let damp = (1.0 / sample.viscosity_multiplier).clamp(0.1, 1.0);
+                    robot.kinematics.velocity[0] *= damp;
+                    robot.kinematics.velocity[1] *= damp;
+                }
+                if sample.toxin_damage > 0 {
+                    robot.materials.energy = (robot.materials.energy - sample.toxin_damage as f32).max(0.0);
+                }
+                if sample.toxin_waste > 0 {
+                    robot.materials.waste = (robot.materials.waste + sample.toxin_waste as f32).min(32_000.0);
+                }
+            }
+        }
     }
 
     fn spatial_index_phase(&mut self) {
@@ -9601,6 +9958,7 @@ impl Engine {
                 .is_none_or(|phase| phase.actor == tie.first)
             {
                 tie.sharing_first = false;
+                tie.energy_flow = 0.0;
             }
             if self
                 .native_phase
@@ -9722,6 +10080,14 @@ impl Engine {
                     &mut robot.materials.energy
                 })
             };
+            if energy_amount != 0.0 {
+                let tie = &mut self.ties[tie_index];
+                tie.energy_flow = if source == tie.first.slot() as usize {
+                    energy_amount
+                } else {
+                    -energy_amount
+                };
+            }
             if trace.is_enabled() && energy_amount != 0.0 {
                 trace.effect(
                     CyclePhase::Tie,
@@ -13074,14 +13440,25 @@ impl Engine {
             } else {
                 (1.0 - tide_scaling).clamp(0.0, 1.0)
             };
+            let biome_delta = if self.biomes.is_empty() {
+                feeding.delta * tide_factor
+            } else {
+                let sample = crate::biomes::sample_biomes(&self.biomes, organism.kinematics.position);
+                let scaled = if sample.has_light_or_thermal_zones {
+                    feeding.delta * tide_factor * sample.light_multiplier
+                } else {
+                    feeding.delta * tide_factor
+                };
+                scaled + sample.thermal_energy
+            };
             let (energy_gain, body_gain) = if native {
                 organism
                     .materials
-                    .apply_native_plant_delta(feeding.delta * tide_factor, settings.feeding_to_body)
+                    .apply_native_plant_delta(biome_delta, settings.feeding_to_body)
             } else {
                 organism
                     .materials
-                    .apply_plant_delta(feeding.delta * tide_factor, settings.feeding_to_body)
+                    .apply_plant_delta(biome_delta, settings.feeding_to_body)
             };
             if organism.materials.chloroplasts > 0.0 {
                 organism.materials.radius = crate::physics::organism_radius_for_profile(
@@ -14793,6 +15170,7 @@ impl Engine {
             player_bot: self.player_bot.clone(),
             restriction_options: self.restriction_options.clone(),
             obstacles: self.obstacles.clone(),
+            biomes: self.biomes.clone(),
             teleporters: self.teleporters.clone(),
             file_teleporters: self.file_teleporters.clone(),
             phase_timings: self.phase_timings.clone(),

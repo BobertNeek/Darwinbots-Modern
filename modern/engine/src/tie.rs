@@ -69,6 +69,8 @@ pub(crate) struct TieState {
     pub(crate) angle_fixed: bool,
     #[serde(default)]
     pub(crate) angle_initialized: bool,
+    #[serde(default)]
+    pub(crate) energy_flow: f32,
 }
 
 impl TieState {
@@ -97,6 +99,7 @@ impl TieState {
             requested_angle: 0.0,
             angle_fixed: false,
             angle_initialized: false,
+            energy_flow: 0.0,
         }
     }
 
@@ -125,6 +128,7 @@ impl TieState {
             requested_angle: 0.0,
             angle_fixed: false,
             angle_initialized: false,
+            energy_flow: 0.0,
         }
     }
 
@@ -226,6 +230,8 @@ pub struct TieSnapshot {
     pub angle_fixed: bool,
     #[serde(default)]
     pub angle_initialized: bool,
+    #[serde(default)]
+    pub energy_flow: f32,
 }
 
 impl From<&TieState> for TieSnapshot {
@@ -243,6 +249,7 @@ impl From<&TieState> for TieSnapshot {
             requested_angle: value.requested_angle,
             angle_fixed: value.angle_fixed,
             angle_initialized: value.angle_initialized,
+            energy_flow: value.energy_flow,
         }
     }
 }

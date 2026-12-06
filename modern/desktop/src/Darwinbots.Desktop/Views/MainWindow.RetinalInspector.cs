@@ -18,19 +18,23 @@ public sealed partial class MainWindow
         RetinalInspectionSample? ReadDisplayedBot() => _windowClosed || _loadingSimulation
             || _legacyVideoOff ? null : Viewport.ReadRetinalInspection();
         owner.Opened += (_, _) => item.IsEnabled = ReadDisplayedBot() is not null;
-        item.Click += (_, _) =>
-        {
-            if (ReadDisplayedBot() is null) return;
-            var pane = _toolWindows.ShowOrActivate(RetinalInspectorKey, () =>
-            {
-                var window = new RetinalInspectorWindow(ReadDisplayedBot, Viewport.SetRetinalInspection,
-                    () => _liveEnvironment.Waste?.AlzheimerThreshold);
-                PlaceRetinalInspector(window);
-                return window;
-            });
-            pane.RefreshReading();
-        };
+        item.Click += (_, _) => OpenRetinalInspector();
         return item;
+    }
+
+    private void OpenRetinalInspector()
+    {
+        RetinalInspectionSample? ReadDisplayedBot() => _windowClosed || _loadingSimulation
+            || _legacyVideoOff ? null : Viewport.ReadRetinalInspection();
+        if (ReadDisplayedBot() is null) return;
+        var pane = _toolWindows.ShowOrActivate(RetinalInspectorKey, () =>
+        {
+            var window = new RetinalInspectorWindow(ReadDisplayedBot, Viewport.SetRetinalInspection,
+                () => _liveEnvironment.Waste?.AlzheimerThreshold);
+            PlaceRetinalInspector(window);
+            return window;
+        });
+        pane.RefreshReading();
     }
 
     private void PlaceRetinalInspector(Window inspector)

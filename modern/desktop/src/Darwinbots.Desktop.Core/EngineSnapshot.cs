@@ -346,7 +346,57 @@ public sealed record ShotSnapshot(
     public bool Alive { get; init; } = true;
     public bool Stored { get; init; }
 }
-public sealed record TieSnapshot(OrganismKey First, OrganismKey Second, float RestLength);
+public sealed record TieSnapshot(
+    OrganismKey First,
+    OrganismKey Second,
+    float RestLength,
+    bool Hardened = true,
+    int Last = 0,
+    float EnergyFlow = 0f);
+
+public sealed record BiomeZoneSnapshot(
+    uint Id,
+    string Label,
+    string Kind,
+    float[] Center,
+    float Radius,
+    uint Color = 0x6638bdf8u,
+    float Intensity = 1f,
+    float EnergyPerTick = 0f,
+    float[]? Force = null,
+    float DragMultiplier = 1f,
+    int DamagePerTick = 0,
+    int WastePerTick = 0);
+
+public sealed record LineageMilestoneSnapshot(
+    ulong Id,
+    ulong Tick,
+    ulong LineageId,
+    ulong? ParentLineageId,
+    string SpeciesName,
+    OrganismKey Organism,
+    string Kind,
+    string Description,
+    ulong MutationCount,
+    int DnaLength,
+    bool HasCheckpoint);
+
+public sealed record LineageTreeNodeSnapshot(
+    ulong LineageId,
+    ulong? ParentLineageId,
+    string SpeciesName,
+    ulong FirstTick,
+    int LivingCount,
+    ulong MaxMutations,
+    int SampleDnaLength,
+    IReadOnlyList<string> Milestones);
+
+public sealed record LineageObservatorySnapshot(
+    IReadOnlyList<LineageMilestoneSnapshot> Milestones,
+    IReadOnlyList<LineageTreeNodeSnapshot> Tree)
+{
+    public static LineageObservatorySnapshot Empty { get; } = new([], []);
+}
 public sealed partial record HistorySampleSnapshot(
     ulong Tick, int Population, long TotalEnergy, ulong Births, ulong Deaths, ulong Mutations, ulong ShotsFired);
 
@@ -415,6 +465,7 @@ public sealed record EngineSnapshot(
     public SimulationStatsSnapshot Stats { get; init; } = SimulationStatsSnapshot.Empty;
     public float[] WorldSize { get; init; } = [16_000f, 12_000f];
     public IReadOnlyList<ObstacleSnapshot> Obstacles { get; init; } = [];
+    public IReadOnlyList<BiomeZoneSnapshot> Biomes { get; init; } = [];
     public IReadOnlyList<TeleporterSnapshot> Teleporters { get; init; } = [];
     public IReadOnlyList<FileTeleporterSnapshot> FileTeleporters { get; init; } = [];
     public IReadOnlyList<CorpseSnapshot> Corpses { get; init; } = [];

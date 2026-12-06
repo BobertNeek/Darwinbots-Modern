@@ -8,6 +8,8 @@ use std::{error::Error, fs, path::Path, time::Instant};
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum Backend {
     Cpu,
+    Gpu,
+    Compare,
     GpuResident,
 }
 
@@ -27,18 +29,50 @@ pub(crate) fn run(
         return Err(RESIDENT_UNAVAILABLE.into());
     }
 
-    let workloads = POPULATIONS
-        .into_iter()
-        .map(|population| {
-            let filename = format!("mixed-{population}.db3s");
-            let bytes = fs::read(directory.join(&filename))?;
-            measure(&bytes, population, ticks, warmup_ticks, repeats)
-                .map_err(|error| format!("{filename}: {error}").into())
-        })
-        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    if matches!(backend, Backend::Compare) {
+        let cpu_workloads = run_backend(directory, ticks, warmup_ticks, repeats, BackendPreference::Cpu)?;
+        let gpu_section = match run_backend(directory, ticks, warmup_ticks, repeats, BackendPreference::Gpu) {
+            Ok(workloads) => {
+                let speedups = cpu_workloads
+                    .iter()
+                    .zip(workloads.iter())
+                    .map(|(cpu, gpu)| {
+                        let cpu_tps = cpu["median_ticks_per_second"].as_f64().unwrap_or(0.0);
+                        let gpu_tps = gpu["median_ticks_per_second"].as_f64().unwrap_or(0.0);
+                        json!({
+                            "initial_population": cpu["initial_population"],
+                            "cpu_median_tps": cpu_tps,
+                            "gpu_median_tps": gpu_tps,
+                            "gpu_over_cpu_ratio": if cpu_tps > 0.0 { gpu_tps / cpu_tps } else { 0.0 },
+                            "state_hash_matches": cpu["final_state_hash"] == gpu["final_state_hash"],
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                json!({ "status": "ok", "workloads": workloads, "comparison": speedups })
+            }
+            Err(error) => json!({ "status": "unavailable", "reason": error.to_string() }),
+        };
+        return Ok(json!({
+            "schema": "darwinbots.bench-db3s.v1",
+            "backend": "compare",
+            "gpu_resident": { "status": "unavailable", "reason": RESIDENT_UNAVAILABLE },
+            "time_scope": "native engine tick batches with final snapshot publication; excludes loads, warmup, JSON and rendering",
+            "build_profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+            "ticks_per_sample": ticks,
+            "warmup_ticks": warmup_ticks,
+            "cpu_workloads": cpu_workloads,
+            "gpu_hybrid": gpu_section,
+        }));
+    }
+
+    let preference = match backend {
+        Backend::Gpu => BackendPreference::Gpu,
+        _ => BackendPreference::Cpu,
+    };
+    let workloads = run_backend(directory, ticks, warmup_ticks, repeats, preference)?;
     Ok(json!({
         "schema": "darwinbots.bench-db3s.v1",
-        "backend": "cpu",
+        "backend": if matches!(preference, BackendPreference::Gpu) { "gpu" } else { "cpu" },
         "gpu_resident": { "status": "unavailable", "reason": RESIDENT_UNAVAILABLE },
         "time_scope": "native engine tick batches with final snapshot publication; excludes loads, warmup, JSON and rendering",
         "build_profile": if cfg!(debug_assertions) { "debug" } else { "release" },
@@ -46,6 +80,24 @@ pub(crate) fn run(
         "warmup_ticks": warmup_ticks,
         "workloads": workloads,
     }))
+}
+
+fn run_backend(
+    directory: &Path,
+    ticks: u32,
+    warmup_ticks: u32,
+    repeats: u32,
+    preference: BackendPreference,
+) -> Result<Vec<Value>, Box<dyn Error>> {
+    POPULATIONS
+        .into_iter()
+        .map(|population| {
+            let filename = format!("mixed-{population}.db3s");
+            let bytes = fs::read(directory.join(&filename))?;
+            measure(&bytes, population, ticks, warmup_ticks, repeats, preference)
+                .map_err(|error| format!("{filename}: {error}").into())
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()
 }
 
 pub(crate) fn write_fixtures(directory: &Path, bots: &Path) -> Result<Value, Box<dyn Error>> {
@@ -112,13 +164,18 @@ fn measure(
     ticks: u32,
     warmup_ticks: u32,
     repeats: u32,
+    preference: BackendPreference,
 ) -> Result<Value, Box<dyn Error>> {
+    let expected_kind = match preference {
+        BackendPreference::Gpu => BackendKind::Gpu,
+        _ => BackendKind::Cpu,
+    };
     let mut samples = Vec::new();
     let mut rates = Vec::new();
     let mut expected_final_hash = None;
     let mut initial_hash = String::new();
     for _ in 0..repeats {
-        let mut engine = SaveFile::decode_db3s_with_backend(bytes, BackendPreference::Cpu)?;
+        let mut engine = SaveFile::decode_db3s_with_backend(bytes, preference)?;
         let initial = engine.snapshot();
         let vegetables = initial
             .organisms
@@ -128,7 +185,7 @@ fn measure(
             })
             .count();
         if initial.native_cycle.is_none()
-            || engine.backend() != BackendKind::Cpu
+            || engine.backend() != expected_kind
             || engine.population() != expected_population
             || vegetables != expected_population / 2
         {
@@ -223,7 +280,7 @@ mod tests {
             .spawn_species_batch(dna, plants, [[500.0, 900.0], [900.0, 900.0]], 4000)
             .unwrap();
         let checkpoint = SaveFile::encode(&engine).unwrap();
-        let result = measure(&checkpoint, 4, 2, 1, 2).unwrap();
+        let result = measure(&checkpoint, 4, 2, 1, 2, BackendPreference::Cpu).unwrap();
         assert_eq!(result["initial_population"], 4);
         assert!(result["final_state_hash"].is_string());
         for sample in result["samples"].as_array().unwrap() {
@@ -232,7 +289,7 @@ mod tests {
             assert!(sample["ticks_per_second"].as_f64().unwrap() > 0.0);
         }
         assert_eq!(SaveFile::decode(&checkpoint).unwrap().snapshot().tick, 0);
-        assert!(measure(&checkpoint, 6, 2, 1, 1).is_err());
+        assert!(measure(&checkpoint, 6, 2, 1, 1, BackendPreference::Cpu).is_err());
     }
 
     #[test]
@@ -245,7 +302,7 @@ mod tests {
     fn stock_fixture_exercises_combat_and_reproduction_in_the_default_window() {
         let bots = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Installer/bots");
         let checkpoint = SaveFile::encode(&stock_fixture(200, &bots).unwrap()).unwrap();
-        let result = measure(&checkpoint, 200, 16, 0, 1).unwrap();
+        let result = measure(&checkpoint, 200, 16, 0, 1, BackendPreference::Cpu).unwrap();
         let sample = &result["samples"][0];
         assert!(sample["births"].as_u64().unwrap() > 0, "{sample}");
         assert!(sample["feeding_events"].as_u64().unwrap() > 0, "{sample}");

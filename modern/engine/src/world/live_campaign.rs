@@ -6,6 +6,14 @@ use crate::campaign_leviathan::{
     EXTRACTION_LIMIT, ExtractionRun, LeviathanBeforeTick, LeviathanObserver, LeviathanVerdict,
     prepare_leviathan_channel, prepare_leviathan_source,
 };
+use crate::campaign_pandemic::{
+    PANDEMIC_DEADLINE, PANDEMIC_HOLD_TICKS, PANDEMIC_MIN_SURVIVORS, PandemicObserver,
+    PandemicVerdict, load_pandemic_attempt,
+};
+use crate::campaign_symbiosis::{
+    SYMBIOSIS_DEADLINE, SYMBIOSIS_HOLD_TICKS, SymbiosisObserver, SymbiosisVerdict,
+    load_symbiosis_attempt,
+};
 use crate::nursery::{
     BLACKOUT_CYCLES, BLACKOUT_UPKEEP, CULTURE_DEADLINE, CULTURE_POPULATION, CulturePhase,
     FAMILY_CYCLES, NurseryObserver, NurseryVerdict, RECOVERY_DEADLINE, RECOVERY_RESERVE,
@@ -30,6 +38,8 @@ pub(crate) enum CampaignScenario {
     CannibalFieldwork,
     Leviathan,
     LeviathanFieldwork,
+    Pandemic,
+    Symbiosis,
     DividedFen,
 }
 
@@ -44,6 +54,8 @@ enum CampaignRun {
     Nursery(NurseryObserver),
     Cannibal(Box<CannibalRun>),
     Leviathan(Box<LeviathanRun>),
+    Pandemic(Box<PandemicObserver>),
+    Symbiosis(Box<SymbiosisObserver>),
     Fen(Box<DividedFen>),
 }
 
@@ -122,6 +134,8 @@ pub(super) enum CampaignBeforeTick {
     Cannibal(PreTick),
     Leviathan(LeviathanBeforeTick),
     Extraction,
+    Pandemic,
+    Symbiosis,
     Fen,
 }
 
@@ -206,6 +220,26 @@ impl Engine {
                         extraction: None,
                     })),
                 )
+            }
+            CampaignScenario::Pandemic => {
+                if !digest.is_empty() && !checkpoint_digest(checkpoint).eq_ignore_ascii_case(digest)
+                {
+                    return Err(EngineError::InvalidSave(
+                        "Pandemic checkpoint SHA-256 mismatch".into(),
+                    ));
+                }
+                let (world, observer) = load_pandemic_attempt(checkpoint, dna)?;
+                (world, CampaignRun::Pandemic(Box::new(observer)))
+            }
+            CampaignScenario::Symbiosis => {
+                if !digest.is_empty() && !checkpoint_digest(checkpoint).eq_ignore_ascii_case(digest)
+                {
+                    return Err(EngineError::InvalidSave(
+                        "Symbiosis checkpoint SHA-256 mismatch".into(),
+                    ));
+                }
+                let (world, observer) = load_symbiosis_attempt(checkpoint, dna)?;
+                (world, CampaignRun::Symbiosis(Box::new(observer)))
             }
         };
         world.live_campaign = Some(LiveCampaignAttempt {
@@ -380,6 +414,13 @@ impl Engine {
             CampaignRun::Nursery(observer) => observer.founder_id(),
             CampaignRun::Cannibal(run) => run.observer.starter_id(),
             CampaignRun::Leviathan(run) => run.observer.progress().player,
+            CampaignRun::Pandemic(_) | CampaignRun::Symbiosis(_) => {
+                self.snapshot
+                    .organisms
+                    .iter()
+                    .find(|o| o.flags.exists && !o.flags.corpse && !o.vegetable)
+                    .map(|o| o.id)?
+            }
             CampaignRun::Fen(run) => run.starter(),
         })
     }
@@ -396,6 +437,8 @@ impl Engine {
                     CampaignRun::Leviathan(run) => {
                         run.survey_complete() || run.extraction_ready() || run.finished()
                     }
+                    CampaignRun::Pandemic(run) => run.verdict() != PandemicVerdict::InProgress,
+                    CampaignRun::Symbiosis(run) => run.verdict() != SymbiosisVerdict::InProgress,
                     CampaignRun::Fen(run) => run.paused(),
                 }
         })
@@ -410,6 +453,8 @@ impl Engine {
                         && !(run.fieldwork && !run.contested && run.passed == Some(true))
                 }
                 CampaignRun::Leviathan(run) => run.finished(),
+                CampaignRun::Pandemic(run) => run.verdict() != PandemicVerdict::InProgress,
+                CampaignRun::Symbiosis(run) => run.verdict() != SymbiosisVerdict::InProgress,
                 CampaignRun::Fen(run) => run.finished(),
             };
             if !finished && attempt.invalid_reason.is_none() {
@@ -427,6 +472,8 @@ impl Engine {
         Ok(Some(match &attempt.run {
             CampaignRun::Fen(_) => CampaignBeforeTick::Fen,
             CampaignRun::Nursery(_) => CampaignBeforeTick::Nursery,
+            CampaignRun::Pandemic(_) => CampaignBeforeTick::Pandemic,
+            CampaignRun::Symbiosis(_) => CampaignBeforeTick::Symbiosis,
             CampaignRun::Cannibal(run) => CampaignBeforeTick::Cannibal(
                 run.observer
                     .capture(self)
@@ -508,6 +555,14 @@ impl CampaignRun {
                 .as_mut()
                 .ok_or_else(|| "Campaign extraction did not start".to_owned())?
                 .advance(snapshot, trace),
+            (Self::Pandemic(run), CampaignBeforeTick::Pandemic) => {
+                run.advance(snapshot);
+                Ok(())
+            }
+            (Self::Symbiosis(run), CampaignBeforeTick::Symbiosis) => {
+                run.advance(snapshot);
+                Ok(())
+            }
             _ => Err("campaign sample belongs to a different mission".into()),
         }
     }
@@ -515,6 +570,42 @@ impl CampaignRun {
     fn progress(&self) -> Value {
         match self {
             Self::Fen(run) => run.progress(),
+            Self::Pandemic(run) => {
+                let (status, reason) = match run.verdict() {
+                    PandemicVerdict::InProgress => ("running", None),
+                    PandemicVerdict::Won { .. } => ("won", None),
+                    PandemicVerdict::Lost { reason, .. } => ("lost", Some(reason)),
+                };
+                json!({
+                    "scenario": "pandemic",
+                    "status": status,
+                    "reason": reason,
+                    "completed_ticks": run.elapsed(),
+                    "family_cycles": run.healthy_streak(),
+                    "family_cycles_required": PANDEMIC_HOLD_TICKS,
+                    "deadline": PANDEMIC_DEADLINE,
+                    "min_survivors": PANDEMIC_MIN_SURVIVORS,
+                    "viruses_observed": run.viruses_observed(),
+                    "max_slime": run.max_slime_observed(),
+                })
+            }
+            Self::Symbiosis(run) => {
+                let (status, reason) = match run.verdict() {
+                    SymbiosisVerdict::InProgress => ("running", None),
+                    SymbiosisVerdict::Won { .. } => ("won", None),
+                    SymbiosisVerdict::Lost { reason, .. } => ("lost", Some(reason)),
+                };
+                json!({
+                    "scenario": "symbiosis",
+                    "status": status,
+                    "reason": reason,
+                    "completed_ticks": run.elapsed(),
+                    "family_cycles": run.multibot_streak(),
+                    "family_cycles_required": SYMBIOSIS_HOLD_TICKS,
+                    "deadline": SYMBIOSIS_DEADLINE,
+                    "peak_hardened_ties": run.peak_hardened_ties(),
+                })
+            }
             Self::Nursery(observer) => {
                 let (status, reason) = match observer.verdict() {
                     Some(NurseryVerdict::Won) => ("won", None),

@@ -36,6 +36,18 @@ struct NativeSetupAppearanceRequest {
     cold_uniform_state: Option<u32>,
 }
 
+fn default_mutagen_intensity() -> u32 {
+    2
+}
+
+fn default_pellet_energy() -> i32 {
+    3_500
+}
+
+fn default_pellet_count() -> u32 {
+    3
+}
+
 #[derive(Deserialize)]
 struct CommandBatch {
     version: u32,
@@ -83,6 +95,30 @@ enum EngineCommand {
     },
     ContinueCampaignAttempt { dna: Option<String> },
     ManageDividedFen { action: FenAction },
+    AddBiomeZone {
+        zone: crate::BiomeZone,
+    },
+    RemoveBiomeZone {
+        id: u32,
+    },
+    ClearBiomeZones,
+    ApplyMutagenBrush {
+        center: [f32; 2],
+        radius: f32,
+        #[serde(default = "default_mutagen_intensity")]
+        intensity: u32,
+    },
+    DropNutrientPellet {
+        position: [f32; 2],
+        #[serde(default = "default_pellet_energy")]
+        energy: i32,
+        #[serde(default = "default_pellet_count")]
+        count: u32,
+    },
+    ReadLineageObservatory,
+    RestoreLineageMilestone {
+        milestone_id: u64,
+    },
     Tick {
         count: u32,
         #[serde(default)]
@@ -1146,6 +1182,7 @@ fn db_engine_command_batch_impl(
                 | EngineCommand::SetNativeRestartSeed { .. }
                 | EngineCommand::SetPlayerBotTargets { .. }
                 | EngineCommand::SetPlayerBotPointer { .. }
+                | EngineCommand::ReadLineageObservatory
         ) {
             engine.invalidate_campaign("pond_edited_during_attempt");
         }
@@ -1154,6 +1191,37 @@ fn db_engine_command_batch_impl(
             | EngineCommand::LoadCampaignAttempt { .. }
             | EngineCommand::ContinueCampaignAttempt { .. }
             | EngineCommand::ManageDividedFen { .. } => unreachable!("standalone campaign command handled above"),
+            EngineCommand::AddBiomeZone { zone } => engine
+                .add_biome_zone(zone)
+                .map(|id| serde_json::json!({ "id": id })),
+            EngineCommand::RemoveBiomeZone { id } => {
+                Ok(serde_json::json!({ "removed": engine.remove_biome_zone(id) }))
+            }
+            EngineCommand::ClearBiomeZones => {
+                engine.clear_biome_zones();
+                Ok(serde_json::Value::Null)
+            }
+            EngineCommand::ApplyMutagenBrush {
+                center,
+                radius,
+                intensity,
+            } => engine
+                .apply_mutagen_brush(center, radius, intensity)
+                .map(|mutated| serde_json::json!({ "mutated": mutated })),
+            EngineCommand::DropNutrientPellet {
+                position,
+                energy,
+                count,
+            } => engine
+                .drop_nutrient_pellet(position, energy, count)
+                .map(|spawned| serde_json::json!({ "spawned": spawned })),
+            EngineCommand::ReadLineageObservatory => Ok(serde_json::json!({
+                "milestones": engine.lineage_milestones(),
+                "tree": engine.lineage_tree(),
+            })),
+            EngineCommand::RestoreLineageMilestone { milestone_id } => engine
+                .restore_milestone_checkpoint(milestone_id)
+                .map(|_| serde_json::Value::Null),
             EngineCommand::SetOrdinaryRestart { enabled } => engine
                 .set_ordinary_restart(enabled)
                 .map(|_| serde_json::Value::Null),

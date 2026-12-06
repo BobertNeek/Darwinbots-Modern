@@ -160,7 +160,7 @@ public sealed class CampaignLobbyRenderedTests(ITestOutputHelper output)
                 lobby.SetRenderScaling(scale);
                 lobby.UpdateLayout();
                 var list = Named<ListBox>(lobby, "MissionList");
-                Assert.Equal(4, list.ItemCount);
+                Assert.Equal(6, list.ItemCount);
                 var startMission = Named<Button>(lobby, "StartMission");
                 Assert.Equal("The Nursery", Named<TextBlock>(lobby, "MissionTitle").Text);
                 Assert.True(startMission.IsEnabled);
@@ -171,6 +171,12 @@ public sealed class CampaignLobbyRenderedTests(ITestOutputHelper output)
                 Assert.True(startMission.IsEnabled);
                 RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Armored Leviathan", Named<TextBlock>(lobby, "MissionTitle").Text);
+                Assert.True(startMission.IsEnabled);
+                RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
+                Assert.Equal("Pandemic", Named<TextBlock>(lobby, "MissionTitle").Text);
+                Assert.True(startMission.IsEnabled);
+                RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
+                Assert.Equal("Symbiosis (Multibot)", Named<TextBlock>(lobby, "MissionTitle").Text);
                 Assert.True(startMission.IsEnabled);
                 RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Divided Fen", Named<TextBlock>(lobby, "MissionTitle").Text);

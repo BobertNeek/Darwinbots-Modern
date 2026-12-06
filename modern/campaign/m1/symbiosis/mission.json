@@ -1,0 +1,10 @@
+{
+  "checkpoint": "pond.db3s",
+  "id": "symbiosis",
+  "objective": "Form a hardened multibot tie and hold your colony together for 40 ticks inside the jet stream.",
+  "qualification": "qualified",
+  "restrictions": "DNA budget <= 280 bp. Coordinate a 2+ cell tied organism through active fluid currents.",
+  "rules": "symbiosis",
+  "sha256": "974d9351e7fb71e925dc79df8f1c0b997c66bbbb16a190ab8c80511fffb03176",
+  "version": 1
+}

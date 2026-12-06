@@ -243,6 +243,7 @@ public sealed partial class MainWindow : Window
         _graphRecording.NativeSettingsChanged += PersistGraphRecordingSettings;
         _zerobotProgression = null;
         InitializeComponent();
+        InitializeBioLabHud();
         Viewport.FrameDrawMeasured += DisplayFrameProfile;
         LegacyToolbarScroller.AddHandler(PointerWheelChangedEvent, ScrollCompactLabTools, RoutingStrategies.Tunnel);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
@@ -3154,13 +3155,14 @@ public sealed partial class MainWindow : Window
                         && (!snapshot.NativeCycle.HasValue
                             || !snapshot.Teleporters.Any(teleporter => teleporter.Id == editor.TeleporterId && !teleporter.Internet)))
                         CloseNativeTeleporterEditor();
-                    if (snapshot.ViewportFrame == true || loading || presentingStartup
-                        || (snapshot.ViewportFrame is null && !_legacyVideoOff && !_fastMode && !_awaitingVideoFrame))
+                    if (!_hyperWarpSuspendsViewport && (snapshot.ViewportFrame == true || loading || presentingStartup
+                        || (snapshot.ViewportFrame is null && !_legacyVideoOff && !_fastMode && !_awaitingVideoFrame)))
                     {
                         Viewport.SetSnapshot(snapshot);
                         Viewport.SelectKeys(_playerBotHighlights, _viewModel.SelectedKey);
                         if (snapshot.ViewportFrame == true) _awaitingVideoFrame = false;
                     }
+                    UpdateBioLabHudSnapshot(snapshot);
                     var graphInterval = (ulong)Math.Max(1, _globalSettings.Main.GraphUpdatesPerTick);
                     var updateGraphs = _lastGraphRefreshTick is not { } lastTick
                         || snapshot.Tick < lastTick || snapshot.Tick - lastTick >= graphInterval;

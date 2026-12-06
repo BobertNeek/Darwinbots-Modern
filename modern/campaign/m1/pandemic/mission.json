@@ -1,0 +1,10 @@
+{
+  "checkpoint": "pond.db3s",
+  "id": "pandemic",
+  "objective": "Hold at least 2 healthy living cells for 180 ticks under viral assault.",
+  "qualification": "qualified",
+  "restrictions": "DNA budget <= 250 bp. Defend against -7 virus injectors with .slime or counter-viruses.",
+  "rules": "pandemic",
+  "sha256": "84a367f41319249bf963c9ef749bf8247be303b9375a58fe59c653bc34ebcc22",
+  "version": 1
+}

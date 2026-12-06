@@ -1,7 +1,10 @@
 mod backend;
+pub mod biomes;
 mod biology;
 pub mod campaign_cannibal;
 pub mod campaign_leviathan;
+pub mod campaign_pandemic;
+pub mod campaign_symbiosis;
 mod config;
 mod corpse;
 mod dna;
@@ -14,6 +17,7 @@ mod history;
 mod id;
 mod league;
 mod legacy;
+pub mod lineage_milestones;
 mod modes;
 mod mutation;
 pub mod native_binary;
@@ -44,6 +48,7 @@ mod world;
 pub mod ffi;
 
 pub use backend::{BackendCapabilities, BackendKind, BackendPreference};
+pub use biomes::{BiomeSample, BiomeZone, BiomeZoneKind};
 pub use biology::RobotMaterials;
 pub use biology::{BiologyState, MaterialAmounts};
 pub use config::{
@@ -71,6 +76,9 @@ pub use league::{
 pub use legacy::{
     LegacyOrganism, LegacyOrganismFile, LegacyOrganismKey, LegacyOrganismMember, LegacyOrganismTie,
     LegacySettingsFile, LegacySimulationFile, LegacySpeciesStartup,
+};
+pub use lineage_milestones::{
+    LineageMilestone, LineageObservatory, LineageTreeNode, MilestoneKind,
 };
 pub use modes::{
     ContestRuntime, LeaguePreset, LeagueWorkflow, LocalModeAdjudication, LocalModeConfig,

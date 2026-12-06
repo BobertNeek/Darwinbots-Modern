@@ -1897,6 +1897,156 @@ public sealed partial class NativeEngineClient : IEngineClient
         return bytes;
     }
 
+    public uint AddBiomeZone(BiomeZoneSnapshot zone)
+    {
+        EnsureAlive();
+        ArgumentNullException.ThrowIfNull(zone);
+        object kindPayload = zone.Kind switch
+        {
+            "thermal_vent" => new { kind = "thermal_vent", energy_per_tick = zone.EnergyPerTick > 0 ? zone.EnergyPerTick : 24f },
+            "fluid_current" => new { kind = "fluid_current", force = zone.Force is { Length: 2 } ? zone.Force : new[] { 1.6f, 0f } },
+            "viscosity_zone" => new { kind = "viscosity_zone", drag_multiplier = Math.Max(1f, zone.DragMultiplier) },
+            "toxin_pocket" => new { kind = "toxin_pocket", damage_per_tick = Math.Max(0, zone.DamagePerTick), waste_per_tick = Math.Max(0, zone.WastePerTick) },
+            _ => new { kind = "light_zone", intensity = zone.Intensity > 0 ? zone.Intensity : 1.2f },
+        };
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[]
+            {
+                new
+                {
+                    type = "add_biome_zone",
+                    zone = new
+                    {
+                        id = zone.Id,
+                        label = zone.Label,
+                        center = zone.Center,
+                        radius = zone.Radius,
+                        color = zone.Color,
+                        zone = kindPayload,
+                    },
+                },
+            },
+        }, "add biome zone");
+        return result.GetProperty("results")[0].GetProperty("id").GetUInt32();
+    }
+
+    public bool RemoveBiomeZone(uint id)
+    {
+        EnsureAlive();
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "remove_biome_zone", id } },
+        }, "remove biome zone");
+        return result.GetProperty("results")[0].GetProperty("removed").GetBoolean();
+    }
+
+    public void ClearBiomeZones()
+    {
+        EnsureAlive();
+        ExecuteBatch(new
+        {
+            version = 1,
+            commands = new[] { new { type = "clear_biome_zones" } },
+        }, "clear biome zones");
+    }
+
+    public int ApplyMutagenBrush(float[] center, float radius, uint intensity = 2)
+    {
+        EnsureAlive();
+        ValidatePosition(center);
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[]
+            {
+                new { type = "apply_mutagen_brush", center, radius, intensity },
+            },
+        }, "apply mutagen brush");
+        return result.GetProperty("results")[0].GetProperty("mutated").GetInt32();
+    }
+
+    public int DropNutrientPellet(float[] position, int energy = 3_500, uint count = 3)
+    {
+        EnsureAlive();
+        ValidatePosition(position);
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[]
+            {
+                new { type = "drop_nutrient_pellet", position, energy, count },
+            },
+        }, "drop nutrient pellet");
+        return result.GetProperty("results")[0].GetProperty("spawned").GetInt32();
+    }
+
+    public LineageObservatorySnapshot ReadLineageObservatory()
+    {
+        EnsureAlive();
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "read_lineage_observatory" } },
+        }, "read lineage observatory");
+        var entry = result.GetProperty("results")[0];
+        var milestones = new List<LineageMilestoneSnapshot>();
+        if (entry.TryGetProperty("milestones", out var msArray) && msArray.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in msArray.EnumerateArray())
+            {
+                var org = item.GetProperty("organism");
+                milestones.Add(new LineageMilestoneSnapshot(
+                    item.GetProperty("id").GetUInt64(),
+                    item.GetProperty("tick").GetUInt64(),
+                    item.GetProperty("lineage_id").GetUInt64(),
+                    item.TryGetProperty("parent_lineage_id", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetUInt64() : null,
+                    item.GetProperty("species_name").GetString() ?? "Unknown",
+                    new OrganismKey(org.GetProperty("slot").GetUInt32(), org.GetProperty("generation").GetUInt32()),
+                    item.GetProperty("kind").GetString() ?? "milestone",
+                    item.GetProperty("description").GetString() ?? string.Empty,
+                    item.GetProperty("mutation_count").GetUInt64(),
+                    item.GetProperty("dna_length").GetInt32(),
+                    item.GetProperty("has_checkpoint").GetBoolean()));
+            }
+        }
+        var tree = new List<LineageTreeNodeSnapshot>();
+        if (entry.TryGetProperty("tree", out var treeArray) && treeArray.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in treeArray.EnumerateArray())
+            {
+                var kinds = new List<string>();
+                if (item.TryGetProperty("milestones", out var kArr) && kArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var k in kArr.EnumerateArray())
+                        if (k.GetString() is { } s) kinds.Add(s);
+                }
+                tree.Add(new LineageTreeNodeSnapshot(
+                    item.GetProperty("lineage_id").GetUInt64(),
+                    item.TryGetProperty("parent_lineage_id", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetUInt64() : null,
+                    item.GetProperty("species_name").GetString() ?? "Unknown",
+                    item.GetProperty("first_tick").GetUInt64(),
+                    item.GetProperty("living_count").GetInt32(),
+                    item.GetProperty("max_mutations").GetUInt64(),
+                    item.GetProperty("sample_dna_length").GetInt32(),
+                    kinds));
+            }
+        }
+        return new LineageObservatorySnapshot(milestones, tree);
+    }
+
+    public void RestoreLineageMilestone(ulong milestoneId)
+    {
+        EnsureAlive();
+        ExecuteBatch(new
+        {
+            version = 1,
+            commands = new[] { new { type = "restore_lineage_milestone", milestone_id = milestoneId } },
+        }, "restore lineage milestone");
+    }
+
     private static void ThrowIfFailed(DbStatus status, string operation, bool classifyRejectedRecovery = false)
     {
         if (status == DbStatus.Ok) return;

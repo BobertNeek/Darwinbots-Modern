@@ -21,6 +21,16 @@ public sealed partial class DnaEditorWindow : Window
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         InitializeComponent();
         SaveBotButton.IsEnabled = false;
+        Editor.TextChanged += (_, _) =>
+        {
+            if (RpnIde.Text != (Editor.Text ?? string.Empty))
+                RpnIde.Text = Editor.Text ?? string.Empty;
+        };
+        RpnIde.TextChanged += (_, _) =>
+        {
+            if ((Editor.Text ?? string.Empty) != RpnIde.Text)
+                Editor.Text = RpnIde.Text;
+        };
     }
 
     public DnaEditorWindow(SimulationSession session, OrganismSnapshot organism) :

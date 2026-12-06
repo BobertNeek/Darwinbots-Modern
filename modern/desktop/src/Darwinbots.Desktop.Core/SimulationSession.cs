@@ -594,6 +594,34 @@ public sealed class SimulationSession : IAsyncDisposable
     public Task AddObstacleAsync(ObstacleSnapshot obstacle, CancellationToken cancellationToken = default) =>
         Enqueue(engine => engine.AddObstacle(obstacle), cancellationToken);
 
+    public Task<uint> AddBiomeZoneAsync(BiomeZoneSnapshot zone, CancellationToken cancellationToken = default) =>
+        EnqueueValue(engine => engine.AddBiomeZone(zone), cancellationToken);
+
+    public Task<bool> RemoveBiomeZoneAsync(uint id, CancellationToken cancellationToken = default) =>
+        EnqueueValue(engine => engine.RemoveBiomeZone(id), cancellationToken);
+
+    public Task ClearBiomeZonesAsync(CancellationToken cancellationToken = default) =>
+        Enqueue(engine => engine.ClearBiomeZones(), cancellationToken);
+
+    public Task<int> ApplyMutagenBrushAsync(float[] center, float radius, uint intensity = 2, CancellationToken cancellationToken = default) =>
+        EnqueueValue(engine => engine.ApplyMutagenBrush(center, radius, intensity), cancellationToken);
+
+    public Task<int> DropNutrientPelletAsync(float[] position, int energy = 3_500, uint count = 3, CancellationToken cancellationToken = default) =>
+        EnqueueValue(engine => engine.DropNutrientPellet(position, energy, count), cancellationToken);
+
+    public Task<LineageObservatorySnapshot> ReadLineageObservatoryAsync(CancellationToken cancellationToken = default) =>
+        EnqueueValue(engine => engine.ReadLineageObservatory(), cancellationToken, publishSnapshot: false);
+
+    public Task RestoreLineageMilestoneAsync(ulong milestoneId, CancellationToken cancellationToken = default) =>
+        Enqueue(engine => engine.RestoreLineageMilestone(milestoneId), cancellationToken);
+
+    private async Task<T> EnqueueValue<T>(Func<IEngineClient, T> action, CancellationToken cancellationToken, bool publishSnapshot = true)
+    {
+        T result = default!;
+        await Enqueue(engine => result = action(engine), cancellationToken, publishSnapshot: publishSnapshot).ConfigureAwait(false);
+        return result;
+    }
+
     public Task AddTrashCompactorAsync(ObstacleSnapshot left, ObstacleSnapshot right, CancellationToken cancellationToken = default) =>
         Enqueue(engine => engine.AddTrashCompactor(left, right), cancellationToken);
 
