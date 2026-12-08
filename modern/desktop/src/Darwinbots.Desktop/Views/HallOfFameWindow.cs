@@ -16,12 +16,12 @@ public sealed class HallOfFameWindow : Window
     private readonly SimulationSession? _session;
     private readonly Action<HallOfFameSpecimen, string>? _onExportGeneCard;
     private readonly ListBox _specimenList = new() { Name = "HallOfFameList" };
-    private readonly TextBlock _nameText = new() { FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Brushes.White };
-    private readonly TextBlock _metaText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#39D0D8")) };
-    private readonly TextBlock _summaryText = new() { FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#E6EDF3")), TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _rpnTrickText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#C9D1D9")), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _nameText = new() { FontSize = 22, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#F1F5F7")) };
+    private readonly TextBlock _metaText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#7ED0C1")) };
+    private readonly TextBlock _summaryText = new() { FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#E6EEF2")), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _rpnTrickText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#D5E0E6")), TextWrapping = TextWrapping.Wrap };
     private readonly RpnCodeEditor _codeView = new() { Name = "HallOfFameCodeView", IsReadOnly = true, MinHeight = 220 };
-    private readonly TextBlock _statusText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#7EE787")) };
+    private readonly TextBlock _statusText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#8AD4A8")) };
     private readonly Button _releaseButton = new() { Name = "ReleaseBestiaryBotButton", Content = "Release into Pond" };
     private readonly Button _exportCardButton = new() { Name = "ExportBestiaryCardButton", Content = "Export PNG Gene Card" };
 
@@ -39,29 +39,31 @@ public sealed class HallOfFameWindow : Window
         MinWidth = 760;
         MinHeight = 540;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#0B0F14"));
-        Foreground = new SolidColorBrush(Color.Parse("#E6EDF3"));
+        Background = new SolidColorBrush(Color.Parse("#2C343A"));
+        Foreground = new SolidColorBrush(Color.Parse("#F1F5F7"));
 
         _specimenList.ItemsSource = HallOfFameCatalog.Specimens
             .Select(s => $"{s.Name}  [{s.Division}]")
             .ToArray();
         _specimenList.SelectionChanged += (_, _) => SelectSpecimen(_specimenList.SelectedIndex);
 
-        _releaseButton.Background = new SolidColorBrush(Color.Parse("#238636"));
+        _releaseButton.Background = new SolidColorBrush(Color.Parse("#3F8E67"));
+        _releaseButton.BorderBrush = new SolidColorBrush(Color.Parse("#6CC093"));
         _releaseButton.Foreground = Brushes.White;
         _releaseButton.FontWeight = FontWeight.SemiBold;
         _releaseButton.IsEnabled = _session is not null;
         _releaseButton.Click += async (_, _) => await ReleaseSelectedAsync();
 
-        _exportCardButton.Background = new SolidColorBrush(Color.Parse("#1F6FEB"));
+        _exportCardButton.Background = new SolidColorBrush(Color.Parse("#3F4C56"));
+        _exportCardButton.BorderBrush = new SolidColorBrush(Color.Parse("#5F7280"));
         _exportCardButton.Foreground = Brushes.White;
         _exportCardButton.IsVisible = _onExportGeneCard is not null;
         _exportCardButton.Click += (_, _) => _onExportGeneCard?.Invoke(_selected, _selectedDna);
 
         var header = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = new SolidColorBrush(Color.Parse("#343D44")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#566570")),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(16, 12),
             Child = new StackPanel
@@ -72,16 +74,16 @@ public sealed class HallOfFameWindow : Window
                     new TextBlock
                     {
                         Text = "HALL OF FAME · HISTORICAL SPECIMEN BESTIARY",
-                        FontSize = 18,
+                        FontSize = 17,
                         FontWeight = FontWeight.Bold,
-                        LetterSpacing = 1.2,
-                        Foreground = new SolidColorBrush(Color.Parse("#F2CC60")),
+                        LetterSpacing = 1.0,
+                        Foreground = new SolidColorBrush(Color.Parse("#E4B96E")),
                     },
                     new TextBlock
                     {
                         Text = "Study legendary Darwinbots 2 champions, inspect their RPN techniques in plain English, or release them directly into your pond.",
                         FontSize = 12,
-                        Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+                        Foreground = new SolidColorBrush(Color.Parse("#BCC8D0")),
                     },
                 },
             },
@@ -89,8 +91,8 @@ public sealed class HallOfFameWindow : Window
 
         var sidebar = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#111720")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = new SolidColorBrush(Color.Parse("#343D44")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#566570")),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(8),
@@ -99,8 +101,8 @@ public sealed class HallOfFameWindow : Window
 
         var trickCard = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#162230")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#2B4964")),
+            Background = new SolidColorBrush(Color.Parse("#37434B")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#566875")),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 10),
@@ -113,9 +115,9 @@ public sealed class HallOfFameWindow : Window
                     {
                         Text = "HOW ITS RPN TRICKS WORK",
                         FontSize = 11,
-                        FontWeight = FontWeight.Bold,
+                        FontWeight = FontWeight.SemiBold,
                         LetterSpacing = 1.0,
-                        Foreground = new SolidColorBrush(Color.Parse("#39D0D8")),
+                        Foreground = new SolidColorBrush(Color.Parse("#7ED0C1")),
                     },
                     _rpnTrickText,
                 },

@@ -81,7 +81,7 @@ public sealed class LabCommandFinderTests
 
     [Theory]
     [InlineData(DesktopUiTheme.Light, "#FBF9F2", "#69716D")]
-    [InlineData(DesktopUiTheme.Dark, "#0F1828", "#90AAC6")]
+    [InlineData(DesktopUiTheme.Dark, "#3A444C", "#BCC8D0")]
     public async Task FinderUsesTheActiveSurfaceAndInkPalette(DesktopUiTheme theme, string surface, string ink)
     {
         await DesktopTestApplication.Session.Dispatch(() =>

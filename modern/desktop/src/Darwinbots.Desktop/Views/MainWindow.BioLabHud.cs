@@ -12,11 +12,11 @@ using Darwinbots.Desktop.Services;
 namespace Darwinbots.Desktop.Views;
 
 /// <summary>
-/// Phase 2.1 (Full-Bleed Sci-Fi Bio-Lab Floating Dark-Glass HUD),
-/// Phase 3.2 (God-Mode Dish Tools & In-Pond Gene Splicer launcher),
+/// Phase 2.1 (Full-Bleed Wet-Lab Floating Frosted-Slate HUD),
+/// Phase 3.2 (Dish Tools &amp; In-Pond Gene Splicer launcher),
 /// Phase 4.3 (Auto-Director Camera), Phase 5 (Biome Palette),
 /// Phase 6.3 (Hall of Fame Bestiary), Phase 7 (Hyper-Warp Observatory),
-/// and Phase 8 (PNG Gene Cards & League Arena) integration on MainWindow.
+/// and Phase 8 (PNG Gene Cards &amp; League Arena) integration on MainWindow.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -50,20 +50,21 @@ public sealed partial class MainWindow
         Viewport.DishToolApplied += async (tool, worldPos) => await ApplyDishToolAsync(tool, worldPos);
         if (PlayfieldPanel.Child is not Grid playfieldGrid) return;
 
+        // Mid-tone frosted wet-lab slate glass (calm, legible, non-neon)
         var glassFill = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops =
             [
-                new GradientStop(Color.Parse("#EA0A1220"), 0.0),
-                new GradientStop(Color.Parse("#E2080E19"), 1.0),
+                new GradientStop(Color.Parse("#EA354048"), 0.0),
+                new GradientStop(Color.Parse("#E42D363E"), 1.0),
             ],
         };
-        var glassBorder = new SolidColorBrush(Color.Parse("#29415D"));
-        var cyan = new SolidColorBrush(Color.Parse("#22D3EE"));
-        var muted = new SolidColorBrush(Color.Parse("#8FA9C5"));
-        var cardShadow = BoxShadows.Parse("0 10 30 0 #B5000000");
+        var glassBorder = new SolidColorBrush(Color.Parse("#5A6B77"));
+        var seafoam = new SolidColorBrush(Color.Parse("#7ED0C1"));
+        var muted = new SolidColorBrush(Color.Parse("#BCC9D1"));
+        var cardShadow = BoxShadows.Parse("0 6 18 0 #55000000");
 
         // 1. Top-Left Floating Transport & Telemetry Pill
         _bioLivePulseDot = new Border
@@ -71,33 +72,32 @@ public sealed partial class MainWindow
             Width = 8,
             Height = 8,
             CornerRadius = new CornerRadius(4),
-            Background = new SolidColorBrush(Color.Parse("#10B981")),
+            Background = new SolidColorBrush(Color.Parse("#59B382")),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(2, 0, 2, 0),
-            BoxShadow = BoxShadows.Parse("0 0 10 1 #AA10B981"),
         };
 
-        var playBtn = HudActionButton("▶  Play", "#0D9488", "#34D399", (_, _) => Run_Click(null, new RoutedEventArgs()));
-        var pauseBtn = HudActionButton("⏸  Pause", "#162336", "#2D4663", (_, _) => Pause_Click(null, new RoutedEventArgs()));
-        var stepBtn = HudActionButton("⏭  Step", "#162336", "#2D4663", (_, _) => Step_Click(null, new RoutedEventArgs()));
+        var playBtn = HudActionButton("Play", "#3F8E67", "#6CC093", (_, _) => Run_Click(null, new RoutedEventArgs()));
+        var pauseBtn = HudActionButton("Pause", "#3D4952", "#5D6E7B", (_, _) => Pause_Click(null, new RoutedEventArgs()));
+        var stepBtn = HudActionButton("Step", "#3D4952", "#5D6E7B", (_, _) => Step_Click(null, new RoutedEventArgs()));
         _bioAutoDirectorToggle = new ToggleButton
         {
             Name = "BioLabAutoDirectorToggle",
-            Content = "◎  Auto-Director",
+            Content = "Auto-Director",
             FontSize = 11.5,
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(10, 5),
-            CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush(Color.Parse("#132238")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#294869")),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse("#3D4952")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#5D6E7B")),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.Parse("#E2F2FF")),
+            Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")),
         };
         _bioAutoDirectorToggle.IsCheckedChanged += (_, _) =>
         {
             _autoDirectorEnabled = _bioAutoDirectorToggle.IsChecked == true;
-            _bioAutoDirectorToggle.BorderBrush = new SolidColorBrush(Color.Parse(_autoDirectorEnabled ? "#22D3EE" : "#294869"));
-            _bioAutoDirectorToggle.Background = new SolidColorBrush(Color.Parse(_autoDirectorEnabled ? "#14384E" : "#132238"));
+            _bioAutoDirectorToggle.BorderBrush = new SolidColorBrush(Color.Parse(_autoDirectorEnabled ? "#7ED0C1" : "#5D6E7B"));
+            _bioAutoDirectorToggle.Background = new SolidColorBrush(Color.Parse(_autoDirectorEnabled ? "#375654" : "#3D4952"));
             if (!_autoDirectorEnabled)
             {
                 _autoDirector.Reset();
@@ -108,7 +108,7 @@ public sealed partial class MainWindow
                 ApplyAutoDirector(_session.LatestSnapshot);
             }
         };
-        var exitHudBtn = HudActionButton("Classic Lab", "#141F30", "#2A3F59", (_, _) => SetBioLabHudMode(false));
+        var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
         exitHudBtn.Name = "ExitBioLabHudButton";
 
         _bioTelemetryText = new TextBlock
@@ -118,15 +118,15 @@ public sealed partial class MainWindow
             FontFamily = DesktopFonts.Inspector,
             FontSize = 11.5,
             FontWeight = FontWeight.SemiBold,
-            Foreground = cyan,
+            Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var telemetryChip = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#AA070E18")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#223A54")),
+            Background = new SolidColorBrush(Color.Parse("#B8252E35")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#4E5E6A")),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(5),
             Padding = new Thickness(10, 4),
             VerticalAlignment = VerticalAlignment.Center,
             Child = _bioTelemetryText,
@@ -138,8 +138,8 @@ public sealed partial class MainWindow
             IsVisible = false,
             FontFamily = DesktopFonts.Heading,
             FontSize = 11.5,
-            FontWeight = FontWeight.Bold,
-            Foreground = new SolidColorBrush(Color.Parse("#FBBF24")),
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#E5B469")),
             VerticalAlignment = VerticalAlignment.Center,
         };
 
@@ -149,8 +149,8 @@ public sealed partial class MainWindow
             Background = glassFill,
             BorderBrush = glassBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(11),
-            Padding = new Thickness(11, 7),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(10, 6),
             BoxShadow = cardShadow,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
@@ -171,7 +171,7 @@ public sealed partial class MainWindow
             },
         };
 
-        // 2. Left Collapsible Glass Drawer: Dish Tools, Biomes, and Commercial Suites
+        // 2. Left Collapsible Slate-Glass Drawer: Dish Tools, Biomes, and Lab Modules
         _bioToolStatusText = new TextBlock
         {
             Text = "Cursor: Select / Pan",
@@ -198,10 +198,10 @@ public sealed partial class MainWindow
             ColumnSpacing = 6,
             RowSpacing = 6,
         };
-        RegisterDishToolButton(toolGrid, 0, 0, DishToolMode.None, "Select", "#38BDF8");
-        RegisterDishToolButton(toolGrid, 0, 1, DishToolMode.NutrientDropper, "Nutrients", "#10B981");
-        RegisterDishToolButton(toolGrid, 1, 0, DishToolMode.MutagenBrush, "Mutagen", "#C084FC");
-        RegisterDishToolButton(toolGrid, 1, 1, DishToolMode.QuarantineBarrier, "Barrier", "#22D3EE");
+        RegisterDishToolButton(toolGrid, 0, 0, DishToolMode.None, "Select", "#7ED0C1");
+        RegisterDishToolButton(toolGrid, 0, 1, DishToolMode.NutrientDropper, "Nutrients", "#6BC28F");
+        RegisterDishToolButton(toolGrid, 1, 0, DishToolMode.MutagenBrush, "Mutagen", "#C39AD6");
+        RegisterDishToolButton(toolGrid, 1, 1, DishToolMode.QuarantineBarrier, "Barrier", "#87BBD4");
         UpdateDishToolButtonHighlights(DishToolMode.None);
 
         var biomeGrid = new Grid
@@ -211,33 +211,33 @@ public sealed partial class MainWindow
             ColumnSpacing = 5,
             RowSpacing = 5,
         };
-        AddGridButton(biomeGrid, 0, 0, "+ Light", "#78490E", "#F59E0B", async (_, _) => await AddQuickBiomeAsync("light_zone"));
-        AddGridButton(biomeGrid, 0, 1, "+ Vent", "#882C14", "#FB923C", async (_, _) => await AddQuickBiomeAsync("thermal_vent"));
-        AddGridButton(biomeGrid, 0, 2, "+ Flow", "#0D4E73", "#38BDF8", async (_, _) => await AddQuickBiomeAsync("fluid_current"));
-        AddGridButton(biomeGrid, 1, 0, "+ Mud", "#5C3712", "#D97706", async (_, _) => await AddQuickBiomeAsync("viscosity_zone"));
-        AddGridButton(biomeGrid, 1, 1, "+ Toxin", "#571E82", "#C084FC", async (_, _) => await AddQuickBiomeAsync("toxin_pocket"));
-        AddGridButton(biomeGrid, 1, 2, "Clear", "#1B283A", "#475569", async (_, _) => await ClearQuickBiomesAsync());
+        AddPipButton(biomeGrid, 0, 0, "Light", "#DFB864", async (_, _) => await AddQuickBiomeAsync("light_zone"));
+        AddPipButton(biomeGrid, 0, 1, "Vent", "#DC8B5C", async (_, _) => await AddQuickBiomeAsync("thermal_vent"));
+        AddPipButton(biomeGrid, 0, 2, "Flow", "#76B6D4", async (_, _) => await AddQuickBiomeAsync("fluid_current"));
+        AddPipButton(biomeGrid, 1, 0, "Mud", "#B38A58", async (_, _) => await AddQuickBiomeAsync("viscosity_zone"));
+        AddPipButton(biomeGrid, 1, 1, "Toxin", "#B48AC9", async (_, _) => await AddQuickBiomeAsync("toxin_pocket"));
+        AddGridButton(biomeGrid, 1, 2, "Clear", "#38434C", "#566672", async (_, _) => await ClearQuickBiomesAsync());
 
         var leftContent = new StackPanel
         {
             Spacing = 9,
             Children =
             {
-                DrawerHeading("GOD-MODE DISH TOOLS", "#C084FC"),
+                DrawerHeading("DISH TOOLS"),
                 toolGrid,
                 new Border
                 {
-                    Background = new SolidColorBrush(Color.Parse("#88070E18")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#1F334C")),
+                    Background = new SolidColorBrush(Color.Parse("#99262F36")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#4D5D69")),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(7),
+                    CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(8, 5),
                     Child = new StackPanel
                     {
                         Spacing = 2,
                         Children =
                         {
-                            new TextBlock { Text = "BRUSH RADIUS", FontSize = 9.5, FontWeight = FontWeight.Bold, LetterSpacing = 1.0, Foreground = muted },
+                            new TextBlock { Text = "BRUSH RADIUS", FontSize = 9.5, FontWeight = FontWeight.SemiBold, LetterSpacing = 1.0, Foreground = muted },
                             brushRadiusSlider,
                             _bioToolStatusText,
                         },
@@ -245,25 +245,25 @@ public sealed partial class MainWindow
                 },
 
                 DrawerDivider(),
-                DrawerHeading("ENVIRONMENTAL BIOMES", "#38BDF8"),
+                DrawerHeading("BIOME ZONES"),
                 biomeGrid,
 
                 DrawerDivider(),
-                DrawerHeading("COMMERCIAL LAB SUITES", "#34D399"),
-                HudSuiteButton("Bot Workshop", "Snap-In Genes + RPN IDE", "#38BDF8", (_, _) => BuildFounder_Click(null, new RoutedEventArgs())),
-                HudSuiteButton("In-Pond Gene Splicer", "Side-by-side hybrid lab", "#C084FC", (_, _) => OpenGeneSplicer()),
-                HudSuiteButton("Hall of Fame Bestiary", "9 classic DB2 legends", "#F59E0B", (_, _) => OpenHallOfFame()),
-                HudSuiteButton("Campaign Missions", "Missions 1–5 + Fen", "#10B981", (_, _) => Campaign_Click(null, new RoutedEventArgs())),
-                HudSuiteButton("Evolution Observatory", "Hyper-Warp + time-travel", "#A78BFA", (_, _) => OpenEvolutionObservatory()),
-                HudSuiteButton("Async League Arena", "F1 / F2 / Shortbot ELO", "#FB7185", (_, _) => OpenLeagueArena()),
+                DrawerHeading("LAB MODULES"),
+                HudSuiteButton("Bot Workshop", "Snap-In Genes & RPN IDE", "#76B6D4", (_, _) => BuildFounder_Click(null, new RoutedEventArgs())),
+                HudSuiteButton("In-Pond Gene Splicer", "Side-by-side hybrid lab", "#B48AC9", (_, _) => OpenGeneSplicer()),
+                HudSuiteButton("Hall of Fame Bestiary", "9 classic DB2 lineages", "#DFB064", (_, _) => OpenHallOfFame()),
+                HudSuiteButton("Campaign Missions", "Missions 1–5 + Fen", "#6BC28F", (_, _) => Campaign_Click(null, new RoutedEventArgs())),
+                HudSuiteButton("Evolution Observatory", "Hyper-Warp & time-travel", "#9CAAD9", (_, _) => OpenEvolutionObservatory()),
+                HudSuiteButton("Async League Arena", "F1 / F2 / Shortbot ELO", "#D98A95", (_, _) => OpenLeagueArena()),
                 new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("*,*"),
                     ColumnSpacing = 6,
                     Children =
                     {
-                        HudActionButton("Export PNG", "#13294A", "#3B82F6", async (_, _) => await ExportSelectedGeneCardAsync()),
-                        SetCol(HudActionButton("Import PNG", "#12263E", "#22D3EE", async (_, _) => await ImportGeneCardToPondAsync()), 1),
+                        HudActionButton("Export PNG", "#3B4750", "#5A6B78", async (_, _) => await ExportSelectedGeneCardAsync()),
+                        SetCol(HudActionButton("Import PNG", "#3B4750", "#5A6B78", async (_, _) => await ImportGeneCardToPondAsync()), 1),
                     },
                 },
             },
@@ -272,12 +272,12 @@ public sealed partial class MainWindow
         _bioLeftDrawer = new Border
         {
             Name = "BioLabLeftDrawer",
-            Width = 276,
+            Width = 272,
             MaxHeight = 610,
             Background = glassFill,
             BorderBrush = glassBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(13),
             BoxShadow = cardShadow,
             Child = new ScrollViewer { Content = leftContent },
@@ -287,15 +287,15 @@ public sealed partial class MainWindow
         {
             Name = "BioLabLeftDrawerToggle",
             Content = "◀",
-            Width = 28,
-            Height = 46,
+            Width = 26,
+            Height = 44,
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(0, 9, 9, 0),
+            CornerRadius = new CornerRadius(0, 7, 7, 0),
             Background = glassFill,
             BorderBrush = glassBorder,
-            Foreground = cyan,
+            Foreground = seafoam,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 14, 0, 0),
         };
@@ -315,14 +315,14 @@ public sealed partial class MainWindow
             Children = { _bioLeftDrawer, _bioLeftToggle },
         };
 
-        // 3. Right Collapsible Glass Drawer: Live Cell Telemetry & Active Genes
+        // 3. Right Collapsible Slate-Glass Drawer: Live Cell Telemetry & Active Genes
         _bioCellHeader = new TextBlock
         {
             Text = "Click any cell to inspect",
             FontFamily = DesktopFonts.Heading,
             FontSize = 14,
-            FontWeight = FontWeight.Bold,
-            Foreground = new SolidColorBrush(Color.Parse("#F1F8FF")),
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#F1F5F7")),
             TextWrapping = TextWrapping.Wrap,
         };
         _bioCellActiveGenes = new TextBlock
@@ -330,36 +330,36 @@ public sealed partial class MainWindow
             Text = "Active genes: —",
             FontFamily = DesktopFonts.Inspector,
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.Parse("#6EE7B7")),
+            Foreground = new SolidColorBrush(Color.Parse("#A4D8B9")),
             TextWrapping = TextWrapping.Wrap,
         };
         _bioWasteAlert = new Border
         {
             Name = "BioLabAlzheimersWarning",
             IsVisible = false,
-            Background = new SolidColorBrush(Color.Parse("#66DC2626")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#F87171")),
+            Background = new SolidColorBrush(Color.Parse("#778A2D38")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#DF8B95")),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(9, 6),
             Child = new TextBlock
             {
-                Text = "⚠ ALZHEIMER'S WARNING: Waste overflow is corrupting memory!",
+                Text = "Waste overflow is corrupting memory (Alzheimer's threshold).",
                 FontSize = 11,
-                FontWeight = FontWeight.Bold,
-                Foreground = new SolidColorBrush(Color.Parse("#FEE2E2")),
+                FontWeight = FontWeight.SemiBold,
+                Foreground = new SolidColorBrush(Color.Parse("#FCE7EA")),
                 TextWrapping = TextWrapping.Wrap,
             },
         };
 
         var rightBars = new StackPanel { Spacing = 6 };
-        AddBioResourceRow(rightBars, "Energy", "#F59E0B", 10_000);
-        AddBioResourceRow(rightBars, "Body", "#38BDF8", 2_000);
-        AddBioResourceRow(rightBars, "Shell", "#CBD5E1", 1_000);
-        AddBioResourceRow(rightBars, "Slime", "#34D399", 1_000);
-        AddBioResourceRow(rightBars, "Venom", "#22D3EE", 1_000);
-        AddBioResourceRow(rightBars, "Poison", "#A3E635", 1_000);
-        AddBioResourceRow(rightBars, "Waste", "#C084FC", 1_000);
+        AddBioResourceRow(rightBars, "Energy", "#DFA255", 10_000);
+        AddBioResourceRow(rightBars, "Body", "#6EB4D1", 2_000);
+        AddBioResourceRow(rightBars, "Shell", "#D2D8DC", 1_000);
+        AddBioResourceRow(rightBars, "Slime", "#6EC497", 1_000);
+        AddBioResourceRow(rightBars, "Venom", "#6EC2B8", 1_000);
+        AddBioResourceRow(rightBars, "Poison", "#A6C96E", 1_000);
+        AddBioResourceRow(rightBars, "Waste", "#B894CC", 1_000);
 
         var inspectorActions = new Grid
         {
@@ -368,11 +368,11 @@ public sealed partial class MainWindow
             ColumnSpacing = 6,
             RowSpacing = 6,
         };
-        AddGridButton(inspectorActions, 0, 0, "9-Eye View", "#0E4569", "#38BDF8", (_, _) => OpenRetinalInspector());
-        AddGridButton(inspectorActions, 0, 1, "Edit DNA", "#153D73", "#60A5FA", (_, _) => EditDna_Click(null, new RoutedEventArgs()));
-        AddGridButton(inspectorActions, 1, 0, "Splice", "#4C1D95", "#C084FC", (_, _) => OpenGeneSplicer());
-        AddGridButton(inspectorActions, 1, 1, "Gene Card", "#1E3A8A", "#60A5FA", async (_, _) => await ExportSelectedGeneCardAsync());
-        var followBtn = HudActionButton("◎  Follow Cell", "#0D4F4A", "#2DD4BF", (_, _) => Follow_Click(null, new RoutedEventArgs()));
+        AddGridButton(inspectorActions, 0, 0, "9-Eye View", "#3D4952", "#5D6E7B", (_, _) => OpenRetinalInspector());
+        AddGridButton(inspectorActions, 0, 1, "Edit DNA", "#3D4952", "#5D6E7B", (_, _) => EditDna_Click(null, new RoutedEventArgs()));
+        AddGridButton(inspectorActions, 1, 0, "Splice", "#3D4952", "#5D6E7B", (_, _) => OpenGeneSplicer());
+        AddGridButton(inspectorActions, 1, 1, "Gene Card", "#3D4952", "#5D6E7B", async (_, _) => await ExportSelectedGeneCardAsync());
+        var followBtn = HudActionButton("Follow Cell", "#375650", "#64AA9B", (_, _) => Follow_Click(null, new RoutedEventArgs()));
         followBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetRow(followBtn, 2);
         Grid.SetColumnSpan(followBtn, 2);
@@ -383,13 +383,13 @@ public sealed partial class MainWindow
             Spacing = 9,
             Children =
             {
-                DrawerHeading("LIVE BOT INSPECTOR", "#22D3EE"),
+                DrawerHeading("SPECIMEN INSPECTOR"),
                 new Border
                 {
-                    Background = new SolidColorBrush(Color.Parse("#99070E18")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#223954")),
+                    Background = new SolidColorBrush(Color.Parse("#A8262F36")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#4E5E6A")),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(7),
                     Padding = new Thickness(10, 7),
                     Child = _bioCellHeader,
                 },
@@ -397,10 +397,10 @@ public sealed partial class MainWindow
                 _bioWasteAlert,
                 new Border
                 {
-                    Background = new SolidColorBrush(Color.Parse("#880A1C19")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#1F5243")),
+                    Background = new SolidColorBrush(Color.Parse("#99263432")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#4A6B62")),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(7),
+                    CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(9, 6),
                     Child = _bioCellActiveGenes,
                 },
@@ -412,12 +412,12 @@ public sealed partial class MainWindow
         _bioRightDrawer = new Border
         {
             Name = "BioLabRightDrawer",
-            Width = 282,
+            Width = 278,
             MaxHeight = 560,
             Background = glassFill,
             BorderBrush = glassBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(13),
             BoxShadow = cardShadow,
             Child = new ScrollViewer { Content = rightContent },
@@ -427,15 +427,15 @@ public sealed partial class MainWindow
         {
             Name = "BioLabRightDrawerToggle",
             Content = "▶",
-            Width = 28,
-            Height = 46,
+            Width = 26,
+            Height = 44,
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(9, 0, 0, 9),
+            CornerRadius = new CornerRadius(7, 0, 0, 7),
             Background = glassFill,
             BorderBrush = glassBorder,
-            Foreground = cyan,
+            Foreground = seafoam,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 14, 0, 0),
         };
@@ -467,7 +467,7 @@ public sealed partial class MainWindow
 
     private void RegisterDishToolButton(Grid grid, int row, int col, DishToolMode mode, string label, string accentHex)
     {
-        var btn = HudActionButton(label, "#121E30", "#29415D", (_, _) => SetDishTool(mode));
+        var btn = HudActionButton(label, "#3A464F", "#596A76", (_, _) => SetDishTool(mode));
         btn.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetRow(btn, row);
         Grid.SetColumn(btn, col);
@@ -483,10 +483,10 @@ public sealed partial class MainWindow
             var accent = Color.Parse(pair.AccentHex);
             pair.Button.BorderBrush = selected
                 ? new SolidColorBrush(accent)
-                : new SolidColorBrush(Color.Parse("#29415D"));
+                : new SolidColorBrush(Color.Parse("#596A76"));
             pair.Button.Background = selected
-                ? new SolidColorBrush(Color.FromArgb(80, accent.R, accent.G, accent.B))
-                : new SolidColorBrush(Color.Parse("#121E30"));
+                ? new SolidColorBrush(Color.FromArgb(72, accent.R, accent.G, accent.B))
+                : new SolidColorBrush(Color.Parse("#3A464F"));
             pair.Button.FontWeight = selected ? FontWeight.Bold : FontWeight.SemiBold;
         }
     }
@@ -500,6 +500,45 @@ public sealed partial class MainWindow
         grid.Children.Add(btn);
     }
 
+    private static void AddPipButton(Grid grid, int row, int col, string label, string pipHex, EventHandler<RoutedEventArgs> onClick)
+    {
+        var pip = new Border
+        {
+            Width = 6,
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = new SolidColorBrush(Color.Parse(pipHex)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                pip,
+                new TextBlock { Text = label, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#EFF4F7")) },
+            },
+        };
+        var btn = new Button
+        {
+            Content = content,
+            Padding = new Thickness(6, 5),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse("#3A464F")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#576875")),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        btn.Click += onClick;
+        Grid.SetRow(btn, row);
+        Grid.SetColumn(btn, col);
+        grid.Children.Add(btn);
+    }
+
     private void AddBioResourceRow(StackPanel host, string name, string hex, double max)
     {
         var valText = new TextBlock
@@ -508,7 +547,7 @@ public sealed partial class MainWindow
             FontFamily = DesktopFonts.Inspector,
             FontSize = 11,
             FontWeight = FontWeight.SemiBold,
-            Foreground = new SolidColorBrush(Color.Parse("#EAF4FF")),
+            Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")),
         };
         Grid.SetColumn(valText, 1);
         var labelRow = new Grid
@@ -516,7 +555,7 @@ public sealed partial class MainWindow
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             Children =
             {
-                new TextBlock { Text = name, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#94AEC9")) },
+                new TextBlock { Text = name, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#BCC9D1")) },
                 valText,
             },
         };
@@ -525,10 +564,10 @@ public sealed partial class MainWindow
             Minimum = 0,
             Maximum = max,
             Value = 0,
-            Height = 7,
-            CornerRadius = new CornerRadius(4),
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
             Foreground = new SolidColorBrush(Color.Parse(hex)),
-            Background = new SolidColorBrush(Color.Parse("#162336")),
+            Background = new SolidColorBrush(Color.Parse("#252E35")),
         };
         host.Children.Add(new StackPanel { Spacing = 2, Children = { labelRow, bar } });
         _bioResourceBars[name] = (bar, valText);
@@ -543,18 +582,18 @@ public sealed partial class MainWindow
     private static Border DrawerDivider() => new()
     {
         Height = 1,
-        Background = new SolidColorBrush(Color.Parse("#1F334C")),
+        Background = new SolidColorBrush(Color.Parse("#4C5B66")),
         Margin = new Thickness(0, 2),
     };
 
-    private static TextBlock DrawerHeading(string text, string hex) => new()
+    private static TextBlock DrawerHeading(string text) => new()
     {
         Text = text,
         FontFamily = DesktopFonts.Heading,
-        FontSize = 11,
-        FontWeight = FontWeight.Bold,
-        LetterSpacing = 1.4,
-        Foreground = new SolidColorBrush(Color.Parse(hex)),
+        FontSize = 10.5,
+        FontWeight = FontWeight.SemiBold,
+        LetterSpacing = 1.3,
+        Foreground = new SolidColorBrush(Color.Parse("#B9C8D1")),
         Margin = new Thickness(0, 2, 0, 0),
     };
 
@@ -566,11 +605,11 @@ public sealed partial class MainWindow
             FontSize = 11.5,
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(9, 5),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Color.Parse(bgHex)),
             BorderBrush = new SolidColorBrush(Color.Parse(borderHex)),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.Parse("#F0F8FF")),
+            Foreground = new SolidColorBrush(Color.Parse("#F1F5F7")),
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         btn.Click += onClick;
@@ -581,8 +620,8 @@ public sealed partial class MainWindow
     {
         var accentBar = new Border
         {
-            Width = 3.5,
-            CornerRadius = new CornerRadius(2),
+            Width = 3,
+            CornerRadius = new CornerRadius(1.5),
             Background = new SolidColorBrush(Color.Parse(accentHex)),
             Margin = new Thickness(0, 1, 9, 1),
         };
@@ -591,8 +630,8 @@ public sealed partial class MainWindow
             Spacing = 1,
             Children =
             {
-                new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#ECF6FF")) },
-                new TextBlock { Text = subtitle, FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#8AA4C0")) },
+                new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")) },
+                new TextBlock { Text = subtitle, FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#B5C4CD")) },
             },
         };
         Grid.SetColumn(textStack, 1);
@@ -609,9 +648,9 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(9, 6),
-            CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Color.Parse("#111D2F")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#223852")),
+            CornerRadius = new CornerRadius(7),
+            Background = new SolidColorBrush(Color.Parse("#3B4750")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#566773")),
             BorderThickness = new Thickness(1),
         };
         btn.Click += onClick;
@@ -681,7 +720,7 @@ public sealed partial class MainWindow
             _bioToolStatusText.Text = mode switch
             {
                 DishToolMode.NutrientDropper => "Click anywhere on dish to drop Nutrient Pellets.",
-                DishToolMode.MutagenBrush => "Click on bots to irradiate with Point/Copy/Insertion mutations!",
+                DishToolMode.MutagenBrush => "Click on bots to irradiate with Point/Copy/Insertion mutations.",
                 DishToolMode.QuarantineBarrier => "Click on dish to place a Quarantine Barrier wall.",
                 _ => "Cursor: Select / Pan",
             };
@@ -714,7 +753,7 @@ public sealed partial class MainWindow
                         [Math.Min(_session.LatestSnapshot.WorldSize[0], worldPos[0] + 260f),
                          Math.Min(_session.LatestSnapshot.WorldSize[1], worldPos[1] + 70f)])
                     {
-                        Color = 0xff38bdf8u,
+                        Color = 0xff76b6d4u,
                         Opacity = 0.85f,
                     };
                     await _session.AddObstacleAsync(obstacle);
@@ -770,8 +809,7 @@ public sealed partial class MainWindow
         if (_bioLivePulseDot is not null)
         {
             var running = snapshot.TicksPerSecond > 0 || _viewModel.Status.StartsWith("RUNNING", StringComparison.OrdinalIgnoreCase);
-            _bioLivePulseDot.Background = new SolidColorBrush(Color.Parse(running ? "#10B981" : "#F59E0B"));
-            _bioLivePulseDot.BoxShadow = BoxShadows.Parse(running ? "0 0 10 1 #AA10B981" : "0 0 10 1 #AAF59E0B");
+            _bioLivePulseDot.Background = new SolidColorBrush(Color.Parse(running ? "#59B382" : "#DFA255"));
         }
 
         if (_bioTelemetryText is not null)

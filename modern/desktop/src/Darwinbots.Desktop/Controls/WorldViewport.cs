@@ -109,17 +109,17 @@ public sealed partial class WorldViewport : Control
     {
         Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
         GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-        RadiusX = new RelativeScalar(0.68, RelativeUnit.Relative),
-        RadiusY = new RelativeScalar(0.68, RelativeUnit.Relative),
+        RadiusX = new RelativeScalar(0.72, RelativeUnit.Relative),
+        RadiusY = new RelativeScalar(0.72, RelativeUnit.Relative),
         GradientStops =
         [
-            new GradientStop(Color.Parse("#0B1829"), 0.0),
-            new GradientStop(Color.Parse("#07101C"), 0.58),
-            new GradientStop(Color.Parse("#040810"), 1.0),
+            new GradientStop(Color.Parse("#2E3D46"), 0.0),
+            new GradientStop(Color.Parse("#25333B"), 0.60),
+            new GradientStop(Color.Parse("#1E2930"), 1.0),
         ],
     };
-    private static readonly Pen DarkFieldObjectiveRing = new(new SolidColorBrush(Color.Parse("#1522D3EE")), 1.0);
-    private static readonly Pen DarkFieldCrosshair = new(new SolidColorBrush(Color.Parse("#1038BDF8")), 0.8);
+    private static readonly Pen DarkFieldObjectiveRing = new(new SolidColorBrush(Color.Parse("#1CD8E8EE")), 1.0);
+    private static readonly Pen DarkFieldCrosshair = new(new SolidColorBrush(Color.Parse("#18D8E8EE")), 0.85);
     private bool _showDeathPoffs = true;
     private bool _flickerFrame;
     private RgbMemoryMonitorSettings? _rgbMemoryMonitor;
@@ -386,9 +386,9 @@ public sealed partial class WorldViewport : Control
     private void DrawFrame(DrawingContext context)
     {
         var overlay = OverlayProjection;
-        var defaultArenaArgb = _darkFieldBackdrop ? 0xff050a12u : 0xfff9f8f2u;
+        var defaultArenaArgb = _darkFieldBackdrop ? 0xff25333bu : 0xfff9f8f2u;
         var arenaArgb = _darkFieldBackdrop
-            ? 0xff050a12u
+            ? 0xff25333bu
             : OldColors ? 0xff000040u : _snapshot.NativeCycle.HasValue
                 ? _snapshot.NativeScenePalette?.ArenaArgb ?? defaultArenaArgb
                 : defaultArenaArgb;
@@ -522,7 +522,38 @@ public sealed partial class WorldViewport : Control
         if (_selectedKey == KeyOf(instance) && slide) _focusBodyRadius = radius;
         var pigment = OrganismPigment(instance.Color, color);
         var pale = HasPalePigment(color);
-        var spent = organism?.IsCorpse == true && RenderSkins && !OldColors;
+        var spent = organism?.IsCorpse == true && RenderSkins && (!OldColors || _darkFieldBackdrop);
+        var realisticCell = _darkFieldBackdrop && RenderSkins;
+        if (realisticCell)
+        {
+            var isVeg = instance.Vegetable || organism?.Vegetable == true;
+            var energyNorm = organism is not null ? Math.Clamp(organism.Energy / 6_000.0, 0.0, 1.0) : 0.6;
+            var shellNorm = organism is not null ? Math.Clamp(organism.Shell / 1_000.0, 0.0, 1.0) : 0.0;
+            var slimeNorm = organism is not null ? Math.Clamp(organism.Slime / 1_000.0, 0.0, 1.0) : 0.0;
+            var wasteNorm = organism is not null ? Math.Clamp((organism.Waste + organism.PermanentWaste) / 500.0, 0.0, 1.0) : 0.0;
+            var speedNorm = organism is { Velocity.Length: 2 }
+                ? Math.Clamp(Math.Sqrt(organism.Velocity[0] * organism.Velocity[0] + organism.Velocity[1] * organism.Velocity[1]) / 24.0, 0.0, 1.0)
+                : 0.2;
+            var seed = (uint)(instance.LineageId != 0 ? instance.LineageId : (organism?.Species ?? instance.Slot));
+            OrganicCellRenderer.DrawCell(
+                context,
+                center,
+                radius,
+                -instance.Aim / 200.0,
+                color,
+                isVeg,
+                spent,
+                _snapshot.Tick,
+                seed ^ (instance.Slot * 31u),
+                energyNorm,
+                shellNorm,
+                slimeNorm,
+                wasteNorm,
+                speedNorm,
+                drawOrganelles: details);
+            if (selected) QueueSelectionRim(KeyOf(instance), center, ring);
+            return;
+        }
         if (slide)
         {
             var form = SpecimenForm(instance, organism);

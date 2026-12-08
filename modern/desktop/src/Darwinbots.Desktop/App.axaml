@@ -5,28 +5,28 @@
              x:Class="Darwinbots.Desktop.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <SolidColorBrush x:Key="WindowBrush" Color="#070B12" />
-    <SolidColorBrush x:Key="HeaderBrush" Color="#0C1320" />
-    <SolidColorBrush x:Key="ToolbarBrush" Color="#132033" />
-    <SolidColorBrush x:Key="PanelBrush" Color="#0F1828" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#22364F" />
-    <SolidColorBrush x:Key="TextBrush" Color="#EAF4FF" />
-    <SolidColorBrush x:Key="MutedBrush" Color="#90AAC6" />
-    <SolidColorBrush x:Key="FieldBrush" Color="#080F1B" />
-    <SolidColorBrush x:Key="AccentCyanBrush" Color="#22D3EE" />
-    <SolidColorBrush x:Key="AccentEmeraldBrush" Color="#10B981" />
-    <SolidColorBrush x:Key="AccentAmberBrush" Color="#F59E0B" />
-    <SolidColorBrush x:Key="AccentSubtleBrush" Color="#14263B" />
-    <SolidColorBrush x:Key="HoverBorderBrush" Color="#38BDF8" />
-    <SolidColorBrush x:Key="DangerHoverFillBrush" Color="#4A1727" />
-    <SolidColorBrush x:Key="DangerHoverBorderBrush" Color="#F43F5E" />
+    <SolidColorBrush x:Key="WindowBrush" Color="#2C343A" />
+    <SolidColorBrush x:Key="HeaderBrush" Color="#343D44" />
+    <SolidColorBrush x:Key="ToolbarBrush" Color="#434E57" />
+    <SolidColorBrush x:Key="PanelBrush" Color="#3A444C" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#566570" />
+    <SolidColorBrush x:Key="TextBrush" Color="#F1F5F7" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#BCC8D0" />
+    <SolidColorBrush x:Key="FieldBrush" Color="#262E34" />
+    <SolidColorBrush x:Key="AccentCyanBrush" Color="#6DC2B3" />
+    <SolidColorBrush x:Key="AccentEmeraldBrush" Color="#4CA378" />
+    <SolidColorBrush x:Key="AccentAmberBrush" Color="#DFA053" />
+    <SolidColorBrush x:Key="AccentSubtleBrush" Color="#3E5252" />
+    <SolidColorBrush x:Key="HoverBorderBrush" Color="#82BFB5" />
+    <SolidColorBrush x:Key="DangerHoverFillBrush" Color="#5C323B" />
+    <SolidColorBrush x:Key="DangerHoverBorderBrush" Color="#D67382" />
 
     <ControlTheme x:Key="{x:Type controls:SettingSlider}" TargetType="controls:SettingSlider">
       <Setter Property="Focusable" Value="True"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="Template">
         <ControlTemplate>
-          <Border x:Name="SettingShell" BorderThickness="1" CornerRadius="7" Padding="8,4,8,2"
+          <Border x:Name="SettingShell" BorderThickness="1" CornerRadius="6" Padding="8,4,8,2"
                   Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource BorderBrush}">
             <Grid RowDefinitions="Auto,Auto">
               <!-- NumericUpDown requires this template part for its decimal Value contract.
@@ -34,7 +34,7 @@
               <TextBox x:Name="PART_TextBox" IsVisible="False" Focusable="False"/>
               <Button x:Name="SettingReadout" Background="Transparent" BorderThickness="0" Padding="4,1"
                       MinWidth="0" MinHeight="18" FontFamily="{x:Static typography:DesktopFonts.Inspector}"
-                      FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyanBrush}"
+                      FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                       Focusable="False" HorizontalAlignment="Right"
                       ToolTip.Tip="Select or press Enter to edit the exact value"/>
               <TextBox x:Name="SettingEntry" IsVisible="False" Padding="4,1" MinHeight="20"
@@ -65,19 +65,19 @@
     </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="LetterSpacing" Value="1.5" />
-      <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="1.2" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
     </Style>
     <Style Selector="Border.panel">
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="CornerRadius" Value="8" />
     </Style>
     <Style Selector="Button">
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="Background" Value="{DynamicResource ToolbarBrush}" />
@@ -91,29 +91,29 @@
     <Style Selector="Button.subtleDanger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource DangerHoverFillBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource DangerHoverBorderBrush}" />
-      <Setter Property="Foreground" Value="#FFE4E8" />
+      <Setter Property="Foreground" Value="#FCE8EB" />
     </Style>
     <Style Selector="Button.primaryAction">
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="#34D399" />
+      <Setter Property="BorderBrush" Value="#72C49A" />
       <Setter Property="Foreground" Value="White" />
       <Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="LetterSpacing" Value="0.8" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="0.6" />
       <Setter Property="Background">
-        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#10B981" Offset="0" />
-          <GradientStop Color="#0D9488" Offset="1" />
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#499D73" Offset="0" />
+          <GradientStop Color="#3B8461" Offset="1" />
         </LinearGradientBrush>
       </Setter>
     </Style>
     <Style Selector="Button.primaryAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="BorderBrush" Value="#6EE7B7" />
+      <Setter Property="BorderBrush" Value="#91D8B4" />
       <Setter Property="Background">
-        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#14D192" Offset="0" />
-          <GradientStop Color="#11AFA1" Offset="1" />
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#53AF81" Offset="0" />
+          <GradientStop Color="#42946D" Offset="1" />
         </LinearGradientBrush>
       </Setter>
     </Style>
@@ -128,19 +128,19 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="TextBox">
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="ComboBox">
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="Expander">
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
     </Style>
     <Style Selector="ProgressBar">
@@ -149,7 +149,7 @@
     <Style Selector="ListBox">
       <Setter Property="Background" Value="{DynamicResource FieldBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="7" />
     </Style>
   </Application.Styles>
 </Application>

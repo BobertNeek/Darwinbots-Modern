@@ -180,34 +180,34 @@ public sealed partial class App : Application
         var dark = DesktopUiPreferences.Theme != DesktopUiTheme.Light;
         RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
 
-        SetBrush("WindowBrush", dark ? "#070B12" : "#F3F0E8");
-        SetBrush("HeaderBrush", dark ? "#0C1320" : "#FBF9F2");
-        SetBrush("ToolbarBrush", dark ? "#132033" : "#E9E7DE");
-        SetBrush("PanelBrush", dark ? "#0F1828" : "#FBF9F2");
-        SetBrush("BorderBrush", dark ? "#22364F" : "#C8C5BB");
-        SetBrush("TextBrush", dark ? "#EAF4FF" : "#202725");
-        SetBrush("MutedBrush", dark ? "#90AAC6" : "#69716D");
-        SetBrush("FieldBrush", dark ? "#080F1B" : "#F9F8F2");
+        SetBrush("WindowBrush", dark ? "#2C343A" : "#F3F0E8");
+        SetBrush("HeaderBrush", dark ? "#343D44" : "#FBF9F2");
+        SetBrush("ToolbarBrush", dark ? "#434E57" : "#E9E7DE");
+        SetBrush("PanelBrush", dark ? "#3A444C" : "#FBF9F2");
+        SetBrush("BorderBrush", dark ? "#566570" : "#C8C5BB");
+        SetBrush("TextBrush", dark ? "#F1F5F7" : "#202725");
+        SetBrush("MutedBrush", dark ? "#BCC8D0" : "#69716D");
+        SetBrush("FieldBrush", dark ? "#262E34" : "#F9F8F2");
 
-        // Bioluminescent Bio-Lab accents & custom Fluent slider overrides (no generic Windows blue)
-        SetBrush("AccentCyanBrush", dark ? "#22D3EE" : "#0F766E");
-        SetBrush("AccentEmeraldBrush", dark ? "#10B981" : "#15803D");
-        SetBrush("AccentAmberBrush", dark ? "#F59E0B" : "#B45309");
-        SetBrush("AccentSubtleBrush", dark ? "#14263B" : "#E4EFE9");
-        SetBrush("HoverBorderBrush", dark ? "#38BDF8" : "#2A7A68");
-        SetBrush("DangerHoverFillBrush", dark ? "#4A1727" : "#FDE8EC");
-        SetBrush("DangerHoverBorderBrush", dark ? "#F43F5E" : "#E11D48");
+        // Calm botanical & mineral laboratory accents (mid-tone, non-neon)
+        SetBrush("AccentCyanBrush", dark ? "#6DC2B3" : "#2E7D6F");
+        SetBrush("AccentEmeraldBrush", dark ? "#4CA378" : "#2A7A53");
+        SetBrush("AccentAmberBrush", dark ? "#DFA053" : "#B47028");
+        SetBrush("AccentSubtleBrush", dark ? "#3E5252" : "#E4EFE9");
+        SetBrush("HoverBorderBrush", dark ? "#82BFB5" : "#498777");
+        SetBrush("DangerHoverFillBrush", dark ? "#5C323B" : "#FDE8EC");
+        SetBrush("DangerHoverBorderBrush", dark ? "#D67382" : "#D1435B");
 
-        SetBrush("SliderTrackFill", dark ? "#1D2F47" : "#D2CFC4");
-        SetBrush("SliderTrackFillPointerOver", dark ? "#253D5C" : "#C2BFB2");
-        SetBrush("SliderTrackFillPressed", dark ? "#1A2A40" : "#B8B5A7");
-        SetBrush("SliderTrackValueFill", dark ? "#22D3EE" : "#0F766E");
-        SetBrush("SliderTrackValueFillPointerOver", dark ? "#38BDF8" : "#14B8A6");
-        SetBrush("SliderTrackValueFillPressed", dark ? "#06B6D4" : "#0D9488");
-        SetBrush("SliderThumbBackground", dark ? "#E6FBFF" : "#0F766E");
-        SetBrush("SliderThumbBackgroundPointerOver", dark ? "#FFFFFF" : "#14B8A6");
-        SetBrush("SliderThumbBackgroundPressed", dark ? "#67E8F9" : "#115E59");
-        Resources["SystemAccentColor"] = Color.Parse(dark ? "#22D3EE" : "#0F766E");
+        SetBrush("SliderTrackFill", dark ? "#4A5863" : "#D2CFC4");
+        SetBrush("SliderTrackFillPointerOver", dark ? "#576875" : "#C2BFB2");
+        SetBrush("SliderTrackFillPressed", dark ? "#43505A" : "#B8B5A7");
+        SetBrush("SliderTrackValueFill", dark ? "#6DC2B3" : "#3A8879");
+        SetBrush("SliderTrackValueFillPointerOver", dark ? "#84D1C3" : "#499B8B");
+        SetBrush("SliderTrackValueFillPressed", dark ? "#59AD9E" : "#2F7567");
+        SetBrush("SliderThumbBackground", dark ? "#EAF0F2" : "#2F7567");
+        SetBrush("SliderThumbBackgroundPointerOver", dark ? "#FFFFFF" : "#3A8879");
+        SetBrush("SliderThumbBackgroundPressed", dark ? "#CBE6E0" : "#245E52");
+        Resources["SystemAccentColor"] = Color.Parse(dark ? "#6DC2B3" : "#3A8879");
     }
 
     private void SetBrush(string key, string color) =>

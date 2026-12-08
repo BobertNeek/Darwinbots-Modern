@@ -6,33 +6,31 @@ using Avalonia.Threading;
 namespace Darwinbots.Desktop.Controls;
 
 /// <summary>
-/// Atmospheric dark-field microscopy banner backdrop with subtle drifting bioluminescent cells
-/// and optical reticle geometry for the commercial startup header.
+/// Calm phase-contrast wet-lab microscope header backdrop with drifting organic cells
+/// (chloroplast-filled algae and flagellated protozoa) on mid-tone mineral glass.
 /// </summary>
 public sealed class BioLabHeroBackdrop : Control
 {
-    private readonly record struct MicroCell(
+    private readonly record struct MicroSpecimen(
         double XRatio,
         double YRatio,
         double Radius,
         double SpeedX,
         double SpeedY,
-        double Phase,
-        Color CoreColor,
-        Color HaloColor);
+        double HeadingRad,
+        bool IsVegetable,
+        uint Seed,
+        Color Pigment);
 
-    private static readonly MicroCell[] Cells =
+    private static readonly MicroSpecimen[] Specimens =
     [
-        new(0.08, 0.28, 12,  0.0045,  0.0012, 0.2, Color.Parse("#22D3EE"), Color.Parse("#2822D3EE")),
-        new(0.16, 0.72,  8,  0.0032, -0.0014, 1.4, Color.Parse("#34D399"), Color.Parse("#2610B981")),
-        new(0.24, 0.36, 15,  0.0024,  0.0011, 2.7, Color.Parse("#38BDF8"), Color.Parse("#2238BDF8")),
-        new(0.35, 0.68,  9, -0.0029,  0.0015, 0.9, Color.Parse("#FBBF24"), Color.Parse("#22F59E0B")),
-        new(0.46, 0.25, 13,  0.0036, -0.0010, 4.1, Color.Parse("#10B981"), Color.Parse("#2610B981")),
-        new(0.55, 0.74, 10, -0.0022, -0.0016, 3.3, Color.Parse("#22D3EE"), Color.Parse("#2822D3EE")),
-        new(0.64, 0.40, 17,  0.0019,  0.0009, 5.2, Color.Parse("#38BDF8"), Color.Parse("#2038BDF8")),
-        new(0.73, 0.65,  8, -0.0034,  0.0012, 1.9, Color.Parse("#A78BFA"), Color.Parse("#248B5CF6")),
-        new(0.82, 0.30, 14,  0.0026, -0.0013, 2.4, Color.Parse("#34D399"), Color.Parse("#2610B981")),
-        new(0.91, 0.62, 11, -0.0025,  0.0010, 0.5, Color.Parse("#22D3EE"), Color.Parse("#2422D3EE")),
+        new(0.11, 0.34, 15,  0.0028,  0.0006,  0.18, true,  101, Color.Parse("#63B882")),
+        new(0.24, 0.72, 11,  0.0036, -0.0008, -0.22, false, 207, Color.Parse("#6AA8C2")),
+        new(0.39, 0.32, 16,  0.0021,  0.0007,  0.30, true,  313, Color.Parse("#74BD8B")),
+        new(0.51, 0.68, 13, -0.0031, -0.0007,  2.95, false, 419, Color.Parse("#CCA063")),
+        new(0.64, 0.42, 18,  0.0024,  0.0005,  0.12, false, 523, Color.Parse("#70B5B0")),
+        new(0.76, 0.66, 12, -0.0025,  0.0009, -2.75, true,  631, Color.Parse("#65B47F")),
+        new(0.88, 0.36, 14, -0.0029, -0.0006,  3.05, false, 739, Color.Parse("#839EC4")),
     ];
 
     private static readonly LinearGradientBrush BaseGradient = new()
@@ -41,41 +39,27 @@ public sealed class BioLabHeroBackdrop : Control
         EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
         GradientStops =
         [
-            new GradientStop(Color.Parse("#06131D"), 0.0),
-            new GradientStop(Color.Parse("#091C2B"), 0.48),
-            new GradientStop(Color.Parse("#0B2430"), 1.0),
+            new GradientStop(Color.Parse("#233038"), 0.0),
+            new GradientStop(Color.Parse("#2A3942"), 0.52),
+            new GradientStop(Color.Parse("#24323B"), 1.0),
         ],
     };
 
-    private static readonly RadialGradientBrush OpticalGlowLeft = new()
+    private static readonly RadialGradientBrush CondenserLight = new()
     {
-        Center = new RelativePoint(0.18, 0.5, RelativeUnit.Relative),
-        GradientOrigin = new RelativePoint(0.18, 0.5, RelativeUnit.Relative),
-        RadiusX = new RelativeScalar(0.36, RelativeUnit.Relative),
-        RadiusY = new RelativeScalar(1.3, RelativeUnit.Relative),
+        Center = new RelativePoint(0.56, 0.48, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(0.56, 0.48, RelativeUnit.Relative),
+        RadiusX = new RelativeScalar(0.46, RelativeUnit.Relative),
+        RadiusY = new RelativeScalar(1.35, RelativeUnit.Relative),
         GradientStops =
         [
-            new GradientStop(Color.Parse("#3310B981"), 0.0),
-            new GradientStop(Color.Parse("#0010B981"), 1.0),
+            new GradientStop(Color.Parse("#26DAEAEF"), 0.0),
+            new GradientStop(Color.Parse("#00DAEAEF"), 1.0),
         ],
     };
 
-    private static readonly RadialGradientBrush OpticalGlowRight = new()
-    {
-        Center = new RelativePoint(0.72, 0.35, RelativeUnit.Relative),
-        GradientOrigin = new RelativePoint(0.72, 0.35, RelativeUnit.Relative),
-        RadiusX = new RelativeScalar(0.38, RelativeUnit.Relative),
-        RadiusY = new RelativeScalar(1.4, RelativeUnit.Relative),
-        GradientStops =
-        [
-            new GradientStop(Color.Parse("#2C22D3EE"), 0.0),
-            new GradientStop(Color.Parse("#0022D3EE"), 1.0),
-        ],
-    };
-
-    private static readonly Pen ReticlePen = new(new SolidColorBrush(Color.Parse("#1F38BDF8")), 1.0);
-    private static readonly Pen GridPen = new(new SolidColorBrush(Color.Parse("#1194A3B8")), 0.75);
-    private static readonly Pen TiePen = new(new SolidColorBrush(Color.Parse("#2A22D3EE")), 1.0);
+    private static readonly Pen ReticlePen = new(new SolidColorBrush(Color.Parse("#1DD8E6EC")), 0.9);
+    private static readonly Pen TickPen = new(new SolidColorBrush(Color.Parse("#14D8E6EC")), 0.75);
 
     private DispatcherTimer? _timer;
     private double _elapsedSeconds;
@@ -90,10 +74,10 @@ public sealed class BioLabHeroBackdrop : Control
     {
         base.OnAttachedToVisualTree(e);
         if (_timer is not null) return;
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(45), DispatcherPriority.Background, (_, _) =>
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(55), DispatcherPriority.Background, (_, _) =>
         {
             if (!IsEffectivelyVisible) return;
-            _elapsedSeconds += 0.045;
+            _elapsedSeconds += 0.055;
             InvalidateVisual();
         });
         _timer.Start();
@@ -112,56 +96,43 @@ public sealed class BioLabHeroBackdrop : Control
         if (bounds.Width <= 1 || bounds.Height <= 1) return;
 
         context.FillRectangle(BaseGradient, bounds);
-        context.FillRectangle(OpticalGlowLeft, bounds);
-        context.FillRectangle(OpticalGlowRight, bounds);
+        context.FillRectangle(CondenserLight, bounds);
 
-        // Subtle scientific reticle grid lines
-        const double gridStep = 44;
-        for (var x = gridStep; x < bounds.Width; x += gridStep)
-            context.DrawLine(GridPen, new Point(x, 0), new Point(x, bounds.Height));
-        context.DrawLine(GridPen, new Point(0, bounds.Height * 0.5), new Point(bounds.Width, bounds.Height * 0.5));
+        // Subtle etched stage micrometer lines
+        const double step = 52;
+        for (var x = step; x < bounds.Width; x += step)
+            context.DrawLine(TickPen, new Point(x, bounds.Height - 7), new Point(x, bounds.Height));
 
-        // Concentric microscope objective rings near center-right
-        var lensCenter = new Point(bounds.Width * 0.62, bounds.Height * 0.52);
-        context.DrawEllipse(null, ReticlePen, lensCenter, 54, 54);
-        context.DrawEllipse(null, ReticlePen, lensCenter, 108, 108);
-        context.DrawEllipse(null, ReticlePen, lensCenter, 168, 168);
+        var lensCenter = new Point(bounds.Width * 0.60, bounds.Height * 0.50);
+        context.DrawEllipse(null, ReticlePen, lensCenter, 58, 58);
+        context.DrawEllipse(null, ReticlePen, lensCenter, 122, 122);
 
-        // Compute cell positions and draw faint vascular connections between close neighbors
-        Span<Point> positions = stackalloc Point[Cells.Length];
-        for (var i = 0; i < Cells.Length; i++)
+        var tick = (ulong)(_elapsedSeconds * 16.0);
+        for (var i = 0; i < Specimens.Length; i++)
         {
-            var c = Cells[i];
-            var nx = (c.XRatio + _elapsedSeconds * c.SpeedX) % 1.0;
+            var s = Specimens[i];
+            var nx = (s.XRatio + _elapsedSeconds * s.SpeedX) % 1.0;
             if (nx < 0) nx += 1.0;
-            var ny = c.YRatio + Math.Sin(_elapsedSeconds * 0.8 + c.Phase) * 0.14;
-            positions[i] = new Point(nx * bounds.Width, ny * bounds.Height);
-        }
+            var ny = s.YRatio + Math.Sin(_elapsedSeconds * 0.65 + i * 1.3) * 0.11;
+            var pt = new Point(nx * bounds.Width, ny * bounds.Height);
+            var driftHeading = s.HeadingRad + Math.Sin(_elapsedSeconds * 0.5 + i) * 0.18;
 
-        for (var i = 0; i < Cells.Length; i++)
-        {
-            for (var j = i + 1; j < Cells.Length; j++)
-            {
-                var dx = positions[i].X - positions[j].X;
-                var dy = positions[i].Y - positions[j].Y;
-                if (dx * dx + dy * dy < 145 * 145)
-                    context.DrawLine(TiePen, positions[i], positions[j]);
-            }
-        }
-
-        // Bioluminescent microorganisms (outer halo, membrane ring, pulsing nucleus)
-        for (var i = 0; i < Cells.Length; i++)
-        {
-            var c = Cells[i];
-            var pt = positions[i];
-            var pulse = 1.0 + 0.10 * Math.Sin(_elapsedSeconds * 2.1 + c.Phase);
-            var haloBrush = new SolidColorBrush(c.HaloColor);
-            var rimPen = new Pen(new SolidColorBrush(Color.FromArgb(135, c.CoreColor.R, c.CoreColor.G, c.CoreColor.B)), 1.15);
-            var coreBrush = new SolidColorBrush(Color.FromArgb(190, c.CoreColor.R, c.CoreColor.G, c.CoreColor.B));
-
-            context.DrawEllipse(haloBrush, null, pt, c.Radius * 1.9 * pulse, c.Radius * 1.9 * pulse);
-            context.DrawEllipse(null, rimPen, pt, c.Radius, c.Radius);
-            context.DrawEllipse(coreBrush, null, new Point(pt.X + c.Radius * 0.18, pt.Y - c.Radius * 0.12), c.Radius * 0.34 * pulse, c.Radius * 0.34 * pulse);
+            OrganicCellRenderer.DrawCell(
+                context,
+                pt,
+                s.Radius,
+                driftHeading,
+                s.Pigment,
+                s.IsVegetable,
+                isCorpse: false,
+                tick: tick,
+                seed: s.Seed,
+                energyNorm: 0.72,
+                shellNorm: 0.0,
+                slimeNorm: i == 4 ? 0.45 : 0.0,
+                wasteNorm: 0.0,
+                speedNorm: s.IsVegetable ? 0.05 : 0.42,
+                drawOrganelles: true);
         }
     }
 }
