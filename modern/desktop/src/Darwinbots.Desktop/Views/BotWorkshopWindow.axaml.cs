@@ -78,7 +78,8 @@ public sealed partial class BotWorkshopWindow : Window
 
     private void UpdatePreview()
     {
-        ThrustPanel.IsVisible = Style != FounderStyle.SunCell && SnapInGenes.Read().IsEmpty;
+        var rack = SnapInGenes.Read();
+        ThrustPanel.IsVisible = Style != FounderStyle.SunCell && !rack.ReplacesPresetSwimmingAndFeeding;
         ThrustReadout.Text = $"Swimming effort: {ThrustSlider.Value:N0}";
         EnergyReadout.Text = $"Energy at release: {EnergySlider.Value:N0}";
         SplitReadout.Text = $"Try dividing above {SplitSlider.Value:N0} energy";

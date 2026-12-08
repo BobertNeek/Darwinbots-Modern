@@ -660,6 +660,10 @@ public static class DnaStaticAnalyzer
         Add("chlr", "Photosynthesis", 920, "Chloroplast count (generates energy inside illuminated light zones).");
         Add("chloroplasts", "Photosynthesis", 920, "Alias for .chlr — chloroplast count.");
         Add("mkchlr", "Photosynthesis", 921, "Spend energy to synthesize chloroplasts.");
+        Add("flagella", "Propulsion", 930, "Number of biological flagella grown on the membrane (0-6).");
+        Add("flagangle", "Propulsion", 931, "Primary flagellum mount offset from rear tail in DB2 aim units (0=rear, ±314=flanks, 628=front).");
+        Add("flagspread", "Propulsion", 932, "Angular spacing between multiple flagella in DB2 aim units (0-628).");
+        Add("flagbeat", "Propulsion", 933, "Autonomous flagellar beat strength (0-50), pushing opposite the mounted flagella with torque if asymmetric.");
         Add("rmchlr", "Photosynthesis", 922, "Recycle chloroplasts back into energy.");
 
         // Eyes & Conspec Recognition

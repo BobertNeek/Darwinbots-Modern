@@ -26,6 +26,10 @@ pub fn sysvar_address(name: &str) -> Option<i32> {
                 ("light", 923),
                 ("availability", 923),
                 ("sharechlr", 924),
+                ("flagella", 930),
+                ("flagangle", 931),
+                ("flagspread", 932),
+                ("flagbeat", 933),
             ] {
                 variables.insert(name.to_owned(), address);
             }
@@ -57,6 +61,10 @@ pub(crate) fn sysvar_name(address: i32) -> Option<String> {
                 ("rmchlr", 922),
                 ("light", 923),
                 ("sharechlr", 924),
+                ("flagella", 930),
+                ("flagangle", 931),
+                ("flagspread", 932),
+                ("flagbeat", 933),
             ] {
                 variables.insert(address, name.to_owned());
             }

@@ -49,7 +49,8 @@ internal static class OrganicCellRenderer
         double slimeNorm,
         double wasteNorm,
         double speedNorm,
-        bool drawOrganelles = true)
+        bool drawOrganelles = true,
+        IReadOnlyList<FlagellumSnapshot>? flagella = null)
     {
         if (radius < 1.5) return;
 
@@ -73,10 +74,44 @@ internal static class OrganicCellRenderer
             context.DrawEllipse(PhaseHaloLight, null, center, haloR, haloR);
         }
 
-        // 3. Undulating posterior flagellum & fine cilia (motile animal cells only)
-        if (!isVegetable && !isCorpse && radius >= 6.5)
+        // 3. Gene-placed flagella (or subtle default posterior tail for classic motile cells)
+        if (!isCorpse && radius >= 5.5)
         {
-            DrawFlagellum(context, center, radius, headingRad, tick, seed, speedNorm, bioColor);
+            if (flagella is { Count: > 0 })
+            {
+                for (var fi = 0; fi < flagella.Count; fi++)
+                {
+                    var f = flagella[fi];
+                    // MountAngleRad is relative to cell nose (`0` = nose, `PI` = rear).
+                    // Invert sign because screen Y goes downward relative to DB2 angle convention.
+                    var worldMountAngle = headingRad - f.MountAngleRad;
+                    DrawMountedFlagellum(
+                        context,
+                        center,
+                        radius,
+                        worldMountAngle,
+                        f.LengthScale,
+                        tick,
+                        seed + (uint)(fi * 17),
+                        Math.Max(speedNorm, 0.35),
+                        bioColor,
+                        drawBasalBody: true);
+                }
+            }
+            else if (!isVegetable && radius >= 6.5)
+            {
+                DrawMountedFlagellum(
+                    context,
+                    center,
+                    radius,
+                    headingRad + Math.PI,
+                    lengthScale: 0.85,
+                    tick,
+                    seed,
+                    speedNorm,
+                    bioColor,
+                    drawBasalBody: false);
+            }
         }
 
         // 4. Organic flexible plasma membrane contour
@@ -285,37 +320,39 @@ internal static class OrganicCellRenderer
         }
     }
 
-    private static void DrawFlagellum(
+    private static void DrawMountedFlagellum(
         DrawingContext context,
         Point center,
         double radius,
-        double headingRad,
+        double mountAngleRad,
+        double lengthScale,
         ulong tick,
         uint seed,
         double speedNorm,
-        Color bioColor)
+        Color bioColor,
+        bool drawBasalBody)
     {
-        // Anchor at posterior pole (opposite heading)
-        var (sinH, cosH) = Math.SinCos(headingRad);
-        var backX = -cosH;
-        var backY = -sinH;
-        var perpX = -sinH;
-        var perpY = cosH;
+        // Anchor on the cell membrane at `mountAngleRad` and stream outward along that axis
+        var (sinM, cosM) = Math.SinCos(mountAngleRad);
+        var outX = cosM;
+        var outY = sinM;
+        var perpX = -sinM;
+        var perpY = cosM;
 
-        var start = new Point(center.X + backX * radius * 0.96, center.Y + backY * radius * 0.96);
-        var tailLen = radius * (0.82 + 0.35 * speedNorm);
-        var wavePhase = tick * (0.22 + 0.25 * speedNorm) + (seed % 31) * 0.41;
-        var amp = radius * (0.14 + 0.10 * speedNorm);
+        var start = new Point(center.X + outX * radius * 0.95, center.Y + outY * radius * 0.95);
+        var tailLen = radius * (0.92 + 0.42 * speedNorm) * lengthScale;
+        var wavePhase = tick * (0.24 + 0.28 * speedNorm) + (seed % 31) * 0.41;
+        var amp = radius * (0.14 + 0.11 * speedNorm);
 
         var c1 = new Point(
-            start.X + backX * tailLen * 0.35 + perpX * Math.Sin(wavePhase) * amp,
-            start.Y + backY * tailLen * 0.35 + perpY * Math.Sin(wavePhase) * amp);
+            start.X + outX * tailLen * 0.34 + perpX * Math.Sin(wavePhase) * amp,
+            start.Y + outY * tailLen * 0.34 + perpY * Math.Sin(wavePhase) * amp);
         var c2 = new Point(
-            start.X + backX * tailLen * 0.72 + perpX * Math.Sin(wavePhase + 2.1) * amp * 1.15,
-            start.Y + backY * tailLen * 0.72 + perpY * Math.Sin(wavePhase + 2.1) * amp * 1.15);
+            start.X + outX * tailLen * 0.70 + perpX * Math.Sin(wavePhase + 2.1) * amp * 1.18,
+            start.Y + outY * tailLen * 0.70 + perpY * Math.Sin(wavePhase + 2.1) * amp * 1.18);
         var end = new Point(
-            start.X + backX * tailLen + perpX * Math.Sin(wavePhase + 3.8) * amp * 0.75,
-            start.Y + backY * tailLen + perpY * Math.Sin(wavePhase + 3.8) * amp * 0.75);
+            start.X + outX * tailLen + perpX * Math.Sin(wavePhase + 3.9) * amp * 0.80,
+            start.Y + outY * tailLen + perpY * Math.Sin(wavePhase + 3.9) * amp * 0.80);
 
         var geo = new StreamGeometry();
         using (var g = geo.Open())
@@ -327,13 +364,21 @@ internal static class OrganicCellRenderer
 
         var flagellumPen = new Pen(
             new SolidColorBrush(Color.FromArgb(
-                120,
-                BlendByte(bioColor.R, 232, 0.55),
-                BlendByte(bioColor.G, 240, 0.55),
-                BlendByte(bioColor.B, 238, 0.55))),
-            Math.Clamp(radius * 0.065, 0.8, 1.8),
+                (byte)(drawBasalBody ? 168 : 115),
+                BlendByte(bioColor.R, 236, 0.58),
+                BlendByte(bioColor.G, 244, 0.58),
+                BlendByte(bioColor.B, 242, 0.58))),
+            Math.Clamp(radius * (drawBasalBody ? 0.08 : 0.062), 0.85, 2.1),
             lineCap: PenLineCap.Round);
         context.DrawGeometry(null, flagellumPen, geo);
+
+        if (drawBasalBody && radius >= 6.5)
+        {
+            // Small protein rotor / basal body anchor where the flagellum roots into the membrane
+            var rotorBrush = new SolidColorBrush(Color.FromArgb(205, 224, 236, 234));
+            var rotorR = Math.Clamp(radius * 0.09, 1.2, 2.8);
+            context.DrawEllipse(rotorBrush, null, start, rotorR, rotorR);
+        }
     }
 
     private static void DrawShellPlates(DrawingContext context, Point center, double radius, double headingRad, double shellNorm)

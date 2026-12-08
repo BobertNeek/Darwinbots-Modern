@@ -550,7 +550,8 @@ public sealed partial class WorldViewport : Control
                 slimeNorm,
                 wasteNorm,
                 speedNorm,
-                drawOrganelles: details);
+                drawOrganelles: details,
+                flagella: organism?.Flagella);
             if (selected) QueueSelectionRim(KeyOf(instance), center, ring);
             return;
         }

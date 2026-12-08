@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
@@ -14,6 +15,41 @@ namespace Darwinbots.Desktop.Tests;
 
 public sealed class CommercialRoadmapTests
 {
+    [Fact]
+    public void AllTwelveSnapInGenesCompileCleanlyAndFlagellaValidateInNativeEngine()
+    {
+        var fullRack = new WorkshopGeneRackRecipe(
+            Hunt: new HuntWhatYouSeeGene(50, 30, WorkshopShot.Energy),
+            Family: new FamilyRecognitionGene(1897),
+            Cruise: new CruisingGene(20, 35),
+            Armor: new ArmorAndSlimeGene(250, 100, 3_000),
+            Tie: new TieLeechGene(100, WorkshopTieMode.Drain),
+            Flagella: new FlagellaPropulsionGene(3, 0, 110, 15, WorkshopFlagellaPreset.RearTuft),
+            Flee: new FleeFromDangerGene(40, 314, WorkshopFleeTrigger.Both),
+            BodyStore: new BodyFatStorageGene(6_000, 2_000, 80),
+            VenomPoison: new VenomAndPoisonGene(250, 150, 3_500, true),
+            WasteFlush: new WasteFlushGene(150),
+            Solar: new SolarChloroplastGene(600, 120),
+            Virus: new ViralInjectorGene(1, 45));
+
+        var built = BotWorkshop.Build("All-In Flagellate", FounderStyle.Grazer, 30, 5_000, 12_000, 35, fullRack);
+        Assert.Contains(".flagella store", built.Dna);
+        Assert.Contains(".flagangle store", built.Dna);
+        Assert.Contains(".flagspread store", built.Dna);
+        Assert.Contains(".flagbeat store", built.Dna);
+        Assert.Contains(".strbody store", built.Dna);
+        Assert.Contains(".mkpoison store", built.Dna);
+        Assert.Contains(".mkvirus store", built.Dna);
+        BotWorkshop.ValidateGeneratedDna(built);
+
+        // Equipping Flagella alone preserves Grazer preset swimming & feeding while adding physical tails
+        var grazerWithTail = BotWorkshop.Build("Flagellated Grazer", FounderStyle.Grazer, 30, 5_000, 12_000, 35,
+            new WorkshopGeneRackRecipe(Flagella: new FlagellaPropulsionGene(2, 0, 380, 0, WorkshopFlagellaPreset.TwinSideFins)));
+        Assert.Contains(".flagella store", grazerWithTail.Dna);
+        Assert.Contains(".shoot store", grazerWithTail.Dna);
+        BotWorkshop.ValidateGeneratedDna(grazerWithTail);
+    }
+
     [Fact]
     public void DnaStaticAnalyzerDetectsSysvarsStackUnderflowsAndBlockMismatches()
     {
@@ -219,6 +255,21 @@ public sealed class CommercialRoadmapTests
                 var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
                     .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
 
+                // Spawn a 3-tail rear tuft hunter and a 6-tail peritrichous ring cell via Snap-In Genes
+                var tuftBot = BotWorkshop.Build("Tuft Sprinter", FounderStyle.Grazer, 30, 5_000, 12_000, 35,
+                    new WorkshopGeneRackRecipe(Flagella: new FlagellaPropulsionGene(3, 0, 110, 10, WorkshopFlagellaPreset.RearTuft)));
+                var ringBot = BotWorkshop.Build("Peritrichous Swimmer", FounderStyle.Roamer, 25, 5_000, 12_000, 35,
+                    new WorkshopGeneRackRecipe(
+                        Flagella: new FlagellaPropulsionGene(6, 0, 209, 0, WorkshopFlagellaPreset.PeritrichousRing),
+                        Armor: new ArmorAndSlimeGene(300, 200, 2000)));
+                BotWorkshop.ValidateGeneratedDna(tuftBot);
+                BotWorkshop.ValidateGeneratedDna(ringBot);
+                await session.ImportSpeciesAsync(tuftBot with { InitialCount = 2 });
+                await session.ImportSpeciesAsync(ringBot with { InitialCount = 1 });
+                await session.StepAsync(5);
+                Assert.Contains(session.LatestSnapshot.Organisms, o => o.Flagella.Count == 3);
+                Assert.Contains(session.LatestSnapshot.Organisms, o => o.Flagella.Count == 6);
+
                 // Phase 2.1: Toggle full-bleed Bio-Lab HUD
                 window.SetBioLabHudMode(true);
                 Assert.True(window.IsBioLabHudActive);
@@ -303,12 +354,23 @@ public sealed class CommercialRoadmapTests
                     var workshop = new BotWorkshopWindow()
                     {
                         WindowState = WindowState.Normal,
-                        Width = 1140,
-                        Height = 740,
+                        Width = 740,
+                        Height = 760,
                     };
                     try
                     {
                         workshop.Show();
+                        var flagDetails = workshop.FindControl<WorkshopGeneRack>("SnapInGenes")!
+                            .GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                            .FirstOrDefault(b => b.Name == "FlagellaDetails");
+                        var flagInclude = workshop.FindControl<WorkshopGeneRack>("SnapInGenes")!
+                            .GetVisualDescendants().OfType<CheckBox>()
+                            .FirstOrDefault(b => b.Name == "FlagellaInclude");
+                        if (flagInclude is not null) flagInclude.IsChecked = true;
+                        if (flagDetails is not null) flagDetails.IsChecked = true;
+                        workshop.UpdateLayout();
+                        if (workshop.FindControl<ScrollViewer>("WorkshopContentsScroll") is { } wsScroll)
+                            wsScroll.Offset = new Vector(0, 360);
                         workshop.UpdateLayout();
                         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                         using var wsFrame = workshop.CaptureRenderedFrame();

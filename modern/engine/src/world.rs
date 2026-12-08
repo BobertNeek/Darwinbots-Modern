@@ -584,6 +584,8 @@ pub struct OrganismSnapshot {
     pub phenotype: VisualPhenotype,
     #[serde(default)]
     pub vision: VisionSnapshot,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flagella: Vec<crate::flagella::FlagellumSnapshot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1785,6 +1787,7 @@ impl From<Db3sV2OrganismSnapshot> for OrganismSnapshot {
             gene_count: 0,
             phenotype: value.phenotype.into(),
             vision: value.vision.into(),
+            flagella: Vec::new(),
         }
     }
 }
@@ -8653,6 +8656,36 @@ impl Engine {
                 robot.kinematics.pending_velocity = movement.velocity;
                 f64::from(voluntary_cost_magnitude(input, mass, settings))
             };
+            let flagella_effect = crate::flagella::compute_flagella_physics(
+                &robot.program.memory,
+                input,
+                robot.kinematics.pending_velocity,
+                mass,
+                settings.movement_efficiency,
+                settings.max_velocity,
+            );
+            robot.kinematics.pending_velocity[0] += flagella_effect.extra_world_impulse[0];
+            robot.kinematics.pending_velocity[1] += flagella_effect.extra_world_impulse[1];
+            let aim_delta = flagella_effect.aim_delta_units.round() as i32;
+            if aim_delta != 0 {
+                let aim_cmd = if aim_delta > 0 {
+                    crate::AimCommands {
+                        turn_right: aim_delta,
+                        turn_left: 0,
+                        set: 0,
+                    }
+                } else {
+                    crate::AimCommands {
+                        turn_right: 0,
+                        turn_left: -aim_delta,
+                        set: 0,
+                    }
+                };
+                native_aim::apply(robot, aim_cmd, 0.0, 0.0, self.native_random.is_some());
+            }
+            if flagella_effect.extra_energy_cost > 0.0 {
+                settle_simulation_cost(robot, flagella_effect.extra_energy_cost);
+            }
             settle_simulation_cost(
                 robot,
                 costs.action_cost_for(SimulationCostAction::Movement, amount, population),
@@ -16023,6 +16056,7 @@ fn snapshot_organism(
                 config.vegetation.daytime,
             ),
         ),
+        flagella: crate::flagella::resolve_flagella(&organism.program.memory),
     }
 }
 

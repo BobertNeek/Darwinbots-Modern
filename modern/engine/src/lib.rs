@@ -1,6 +1,7 @@
 mod backend;
 pub mod biomes;
 mod biology;
+pub mod flagella;
 pub mod campaign_cannibal;
 pub mod campaign_leviathan;
 pub mod campaign_pandemic;

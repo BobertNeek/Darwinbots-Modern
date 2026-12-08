@@ -93,7 +93,10 @@ public sealed record OrganismSnapshot(
     public uint GeneCount { get; init; }
     public ulong BirthCycle { get; init; }
     public ulong Kills { get; init; }
+    public IReadOnlyList<FlagellumSnapshot> Flagella { get; init; } = [];
 }
+
+public sealed record FlagellumSnapshot(float MountAngleRad, float LengthScale);
 
 public sealed record ActivationFrameSnapshot(ulong Tick, bool[] Activations)
 {

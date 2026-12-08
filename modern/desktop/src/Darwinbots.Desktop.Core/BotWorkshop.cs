@@ -100,7 +100,9 @@ public static class BotWorkshop
 
         var divide = new DivideWhenFullGene(splitThreshold, offspringSharePercent);
         var dna = snapInGenes is { IsEmpty: false } rack
-            ? ComposeClassicRpn(style == FounderStyle.SunCell ? behavior : string.Empty, rack.CompileWith(divide))
+            ? ComposeClassicRpn(
+                style == FounderStyle.SunCell || !rack.ReplacesPresetSwimmingAndFeeding ? behavior : string.Empty,
+                rack.CompileWith(divide))
             : ComposeClassicRpn(behavior, divide);
         var plant = style == FounderStyle.SunCell;
         var color = style switch
@@ -163,7 +165,22 @@ public static class BotWorkshop
     }
 }
 
-internal enum WorkshopGeneSlot { Reproduction, FamilySignal, Cruising, Hunting, Defense, Tie }
+internal enum WorkshopGeneSlot
+{
+    Reproduction,
+    Flagella,
+    FamilySignal,
+    Flee,
+    Cruising,
+    Hunting,
+    Defense,
+    VenomPoison,
+    BodyStore,
+    WasteFlush,
+    Solar,
+    Tie,
+    Virus,
+}
 
 internal interface IWorkshopGene
 {

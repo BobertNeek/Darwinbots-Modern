@@ -2,7 +2,7 @@
         xmlns:controls="using:Darwinbots.Desktop.Controls"
         xmlns:desktop="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Bot workshop"
-        Width="510" Height="480" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
+        Width="640" Height="640" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="ToggleButton.rackDisclosure">
       <Setter Property="Background" Value="Transparent"/>

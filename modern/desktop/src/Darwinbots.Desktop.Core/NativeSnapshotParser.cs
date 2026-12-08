@@ -93,6 +93,9 @@ public static class NativeSnapshotParser
             MutationProfile = ParseMutationProfile(organism.MutationProfile),
             DnaLength = organism.DnaLength,
             GeneCount = organism.GeneCount,
+            Flagella = organism.Flagella is { Length: > 0 }
+                ? organism.Flagella.Select(f => new FlagellumSnapshot(f.MountAngleRad, f.LengthScale)).ToArray()
+                : [],
         };
         var organisms = (native.Organisms ?? []).Select(ProjectOrganism).ToArray();
         var renderInstances = (native.RenderInstances ?? []).Select(instance => new RenderInstanceSnapshot(
@@ -1071,7 +1074,12 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("dna_length")] uint DnaLength,
         [property: JsonPropertyName("gene_count")] uint GeneCount,
         [property: JsonPropertyName("flags")] NativeOrganismFlags? Flags,
-        [property: JsonPropertyName("founder_name")] string? FounderName);
+        [property: JsonPropertyName("founder_name")] string? FounderName,
+        [property: JsonPropertyName("flagella")] NativeFlagellum[]? Flagella = null);
+
+    private sealed record NativeFlagellum(
+        [property: JsonPropertyName("mount_angle_rad")] float MountAngleRad,
+        [property: JsonPropertyName("length_scale")] float LengthScale);
 
     private sealed record NativeOrganismFlags([property: JsonPropertyName("corpse")] bool Corpse,
         [property: JsonPropertyName("hidden")] bool Hidden,
