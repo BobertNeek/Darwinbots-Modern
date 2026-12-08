@@ -316,6 +316,29 @@ public sealed partial class WorldViewport
         }
     }
 
+    private void DrawScentPuffs(DrawingContext context)
+    {
+        if (_snapshot.Scents.Count == 0) return;
+        var scaleX = ScaleX * _zoom;
+        var scaleY = ScaleY * _zoom;
+        var baseRadius = Math.Clamp(Math.Min(scaleX, scaleY) * 65.0, 9.0, 44.0);
+
+        foreach (var puff in _snapshot.Scents)
+        {
+            var pt = new Point(puff.Position[0] * scaleX + _pan.X, puff.Position[1] * scaleY + _pan.Y);
+            if (!IsOnScreen(pt, baseRadius + 4)) continue;
+            var alpha = (byte)Math.Clamp(puff.Strength * 52.0, 6.0, 56.0);
+            var tint = puff.Kind switch
+            {
+                2 => Color.FromArgb(alpha, 228, 124, 114), // Danger scent (soft coral)
+                3 => Color.FromArgb(alpha, 134, 212, 186), // Home scent (soft sage)
+                _ => Color.FromArgb(alpha, 232, 198, 114), // Food scent (warm gold)
+            };
+            var r = baseRadius * (0.65 + (1.0 - puff.Strength) * 0.65);
+            context.DrawEllipse(new SolidColorBrush(tint), null, pt, r, r);
+        }
+    }
+
     private void DrawBiomeZones(DrawingContext context)
     {
         if (_snapshot.Biomes.Count == 0) return;

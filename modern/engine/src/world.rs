@@ -586,6 +586,8 @@ pub struct OrganismSnapshot {
     pub vision: VisionSnapshot,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flagella: Vec<crate::flagella::FlagellumSnapshot>,
+    #[serde(default, skip_serializing_if = "crate::cell_powers::CellPowersSnapshot::is_default")]
+    pub powers: crate::cell_powers::CellPowersSnapshot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -670,6 +672,8 @@ pub struct Snapshot {
     pub obstacles: Vec<Obstacle>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub biomes: Vec<BiomeZone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scents: Vec<crate::cell_powers::ScentPuffSnapshot>,
     #[serde(default)]
     pub teleporters: Vec<Teleporter>,
     #[serde(default)]
@@ -715,6 +719,7 @@ impl Default for Snapshot {
             restriction_options: RestrictionOptions::default(),
             obstacles: Vec::new(),
             biomes: Vec::new(),
+            scents: Vec::new(),
             teleporters: Vec::new(),
             file_teleporters: Vec::new(),
             phase_timings: PhaseTimings::default(),
@@ -1788,6 +1793,7 @@ impl From<Db3sV2OrganismSnapshot> for OrganismSnapshot {
             phenotype: value.phenotype.into(),
             vision: value.vision.into(),
             flagella: Vec::new(),
+            powers: crate::cell_powers::CellPowersSnapshot::default(),
         }
     }
 }
@@ -2127,6 +2133,7 @@ impl From<Db3sV2Snapshot> for Snapshot {
             local_mode: LocalModeState::default(),
             obstacles: value.obstacles.into_iter().map(Into::into).collect(),
             biomes: Vec::new(),
+            scents: Vec::new(),
             teleporters: value.teleporters.into_iter().map(Into::into).collect(),
             file_teleporters: Vec::new(),
             phase_timings: value.phase_timings.into(),
@@ -2593,6 +2600,8 @@ pub struct Engine {
     biomes: Vec<BiomeZone>,
     #[serde(skip, default = "LineageObservatory::new")]
     lineage_observatory: LineageObservatory,
+    #[serde(skip, default)]
+    cell_powers_runtime: crate::cell_powers::CellPowersRuntime,
     /// Original shapes keep Single width and height independently of their origin.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     native_obstacle_extents: BTreeMap<u32, [f32; 2]>,
@@ -2855,6 +2864,7 @@ impl Engine {
             obstacles: legacy.obstacles.into_iter().map(Into::into).collect(),
             biomes: Vec::new(),
             lineage_observatory: LineageObservatory::new(),
+            cell_powers_runtime: crate::cell_powers::CellPowersRuntime::default(),
             native_obstacle_extents: BTreeMap::new(),
             trash_compactor: None,
             teleporters: legacy.teleporters.into_iter().map(Into::into).collect(),
@@ -3056,6 +3066,7 @@ impl Engine {
                 local_mode: LocalModeState::default(),
                 obstacles: Vec::new(),
                 biomes: Vec::new(),
+                scents: Vec::new(),
                 teleporters: Vec::new(),
                 file_teleporters: Vec::new(),
                 phase_timings: PhaseTimings::default(),
@@ -3092,6 +3103,7 @@ impl Engine {
             obstacles: Vec::new(),
             biomes: Vec::new(),
             lineage_observatory: LineageObservatory::new(),
+            cell_powers_runtime: crate::cell_powers::CellPowersRuntime::default(),
             native_obstacle_extents: BTreeMap::new(),
             trash_compactor: None,
             teleporters: Vec::new(),
@@ -6649,6 +6661,7 @@ impl Engine {
             self.trace_robot_phase(&mut trace, CyclePhase::StoreClamps);
             self.store_clamps_phase();
         }
+        self.step_cell_powers();
         self.trace_robot_phase(&mut trace, CyclePhase::BigBertha);
         if self.config.body_cutoff > 0 {
             let deaths = self
@@ -6838,6 +6851,7 @@ impl Engine {
             obstacles: self.obstacles.clone(),
             biomes: self.biomes.clone(),
             lineage_observatory: self.lineage_observatory.clone(),
+            cell_powers_runtime: self.cell_powers_runtime.clone(),
             native_obstacle_extents: self.native_obstacle_extents.clone(),
             trash_compactor: self.trash_compactor,
             teleporters: self.teleporters.clone(),
@@ -7584,6 +7598,365 @@ impl Engine {
         restored.publish_snapshot();
         *self = restored;
         Ok(())
+    }
+
+    pub(crate) fn step_cell_powers(&mut self) {
+        use crate::cell_powers::*;
+
+        self.cell_powers_runtime.decay_scents();
+        for transient in self.cell_powers_runtime.transients.values_mut() {
+            transient.harpoon_cooldown = transient.harpoon_cooldown.saturating_sub(1);
+            transient.glow_cooldown = transient.glow_cooldown.saturating_sub(1);
+            transient.share_cooldown = transient.share_cooldown.saturating_sub(1);
+            transient.harpoon_flash_ticks = transient.harpoon_flash_ticks.saturating_sub(1);
+            transient.share_flash_ticks = transient.share_flash_ticks.saturating_sub(1);
+        }
+
+        // Snapshot living bot summaries in one quick pass (avoids borrow conflicts)
+        #[derive(Clone, Copy)]
+        struct BotSummary {
+            slot: usize,
+            id: OrganismId,
+            pos: [f32; 2],
+            heading: f32,
+            radius: f32,
+            species: SpeciesId,
+            vegetable: bool,
+            color: u32,
+            chloroplasts: f32,
+            has_power: bool,
+        }
+
+        let mut bots = Vec::new();
+        let mut any_power = !self.cell_powers_runtime.scents.is_empty();
+        for (slot, entry) in self.slots.iter().enumerate() {
+            let Some(robot) = entry.organism.as_ref() else {
+                continue;
+            };
+            if !robot.flags.exists || robot.flags.corpse || robot.flags.hidden {
+                continue;
+            }
+            let has_power = uses_any_cell_power(&robot.program.memory);
+            any_power |= has_power;
+            bots.push(BotSummary {
+                slot,
+                id: OrganismId::new(slot as u32, entry.generation),
+                pos: robot.kinematics.position,
+                heading: robot.heading(),
+                radius: robot.materials.radius.max(8.0),
+                species: robot.identity.species,
+                vegetable: robot.flags.vegetable,
+                color: robot.phenotype.color,
+                chloroplasts: robot.materials.chloroplasts,
+                has_power,
+            });
+        }
+        if !any_power || bots.is_empty() {
+            return;
+        }
+
+        let mut vel_deltas: Vec<(usize, [f32; 2])> = Vec::new();
+        let mut energy_deltas: Vec<(usize, f32)> = Vec::new();
+        let mut gene_copies: Vec<(usize, usize, usize, [f32; 2])> = Vec::new();
+        let mut spin_targets: Vec<(usize, i32)> = Vec::new();
+        let mut newly_emitted_scents: Vec<([f32; 2], u8)> = Vec::new();
+
+        for actor in &bots {
+            let Some(robot) = self.slots[actor.slot].organism.as_mut() else {
+                continue;
+            };
+
+            // 1. Update Smell sensors if any scents are drifting in the pond
+            if !self.cell_powers_runtime.scents.is_empty() {
+                let (food, danger, turn) =
+                    sample_scents(&self.cell_powers_runtime.scents, actor.pos, actor.heading);
+                robot.program.memory.write(MEM_SMELL_FOOD, food);
+                robot.program.memory.write(MEM_SMELL_DANGER, danger);
+                robot.program.memory.write(MEM_SMELL_TURN, turn);
+            }
+
+            if !actor.has_power {
+                continue;
+            }
+
+            let hairs = robot.program.memory.read(MEM_HAIRS).clamp(0, 3);
+            let hair_pull = hairs > 0 && robot.program.memory.read(MEM_HAIR_PULL) > 0;
+            let drop_scent = robot.program.memory.read(MEM_DROP_SCENT).clamp(0, 3) as u8;
+            let steal_sun = robot.program.memory.read(MEM_STEAL_SUN) > 0;
+            let sleeping = robot.program.memory.read(MEM_SLEEP) > 0;
+            let harpoon_power = robot.program.memory.read(MEM_HARPOON).clamp(0, 100);
+            let harpoon_dir = robot.program.memory.read(MEM_HARPOON_DIR).clamp(-628, 628) as f32 / 200.0;
+            let stretchy_arm = robot.program.memory.read(MEM_ARM) > 0;
+            let arm_dir = robot.program.memory.read(MEM_ARM_DIR).clamp(-628, 628) as f32 / 200.0;
+            let nest_glue = robot.program.memory.read(MEM_NEST_GLUE) > 0;
+            let bubbles = robot.program.memory.read(MEM_BUBBLES).clamp(0, 100) as f32;
+            let share_gene = robot.program.memory.read(MEM_SHARE_GENE).clamp(0, 12) as usize;
+            let glow = robot.program.memory.read(MEM_GLOW).clamp(0, 100);
+            let disguise = robot.program.memory.read(MEM_DISGUISE) > 0;
+
+            // Count nearby same-species friends for Pack Sense
+            let mut pack_count = 0i32;
+            let mut closest_other: Option<(f32, &BotSummary)> = None;
+            for other in &bots {
+                if other.slot == actor.slot {
+                    continue;
+                }
+                let dx = other.pos[0] - actor.pos[0];
+                let dy = other.pos[1] - actor.pos[1];
+                let d2 = dx * dx + dy * dy;
+                if other.species == actor.species && d2 <= 280.0 * 280.0 {
+                    pack_count += 1;
+                }
+                if d2 <= 420.0 * 420.0 && closest_other.is_none_or(|(best, _)| d2 < best) {
+                    closest_other = Some((d2, other));
+                }
+            }
+            robot.program.memory.write(MEM_PACK_COUNT, pack_count);
+
+            // 2. Hibernation Shell (Sleep Pod): curl up, conserve energy, damp motion
+            if sleeping {
+                robot.kinematics.velocity[0] *= 0.65;
+                robot.kinematics.velocity[1] *= 0.65;
+                // Preserve energy during hibernation (low-power survival pod)
+                robot.materials.energy = (robot.materials.energy + 1.8).min(32_000.0);
+                robot.materials.waste = (robot.materials.waste - 0.5).max(0.0);
+                continue;
+            }
+
+            // 3. Smell & Scent Trails: emit scent puff every 6 ticks
+            if drop_scent > 0 && self.tick.is_multiple_of(6) {
+                newly_emitted_scents.push((actor.pos, drop_scent));
+                robot.materials.energy = (robot.materials.energy - 0.15).max(0.0);
+            }
+
+            // 4. Tiny Swim Hairs (Cilia): better traction & gentle Food Puller suction cone
+            if hairs > 0 {
+                // Slight friction recovery so hairy cells hold agility in water/mud
+                let agility = 1.0 + hairs as f32 * 0.025;
+                robot.kinematics.velocity[0] *= agility.min(1.08);
+                robot.kinematics.velocity[1] *= agility.min(1.08);
+                if hair_pull {
+                    let pull_range = actor.radius * 5.2 + 70.0;
+                    for other in &bots {
+                        if other.slot == actor.slot || other.species == actor.species {
+                            continue;
+                        }
+                        let dx = other.pos[0] - actor.pos[0];
+                        let dy = other.pos[1] - actor.pos[1];
+                        let dist = dx.hypot(dy);
+                        if dist < 4.0 || dist > pull_range {
+                            continue;
+                        }
+                        // Check front ~65-degree mouth cone (DB2 heading has Y down via -sin)
+                        let bearing = (-dy).atan2(dx);
+                        if angle_diff(bearing, actor.heading).abs() <= 1.15 {
+                            let pull = (1.0 - dist / pull_range) * (1.2 + hairs as f32 * 0.55);
+                            vel_deltas.push((other.slot, [-(dx / dist) * pull, -(dy / dist) * pull]));
+                        }
+                    }
+                    robot.materials.energy = (robot.materials.energy - 0.12 * hairs as f32).max(0.0);
+                }
+            }
+
+            // 5. Air Bubbles (Float & Dive): buoyant upward lift in pond/world Y
+            if bubbles > 0.0 {
+                let lift = (bubbles / 100.0) * 1.45;
+                robot.kinematics.velocity[1] -= lift;
+            }
+
+            // 6. Pack Sense & Sticky Slime Nest: anchor & harden when huddled with friends
+            if nest_glue && pack_count >= 2 {
+                robot.kinematics.velocity[0] *= 0.72;
+                robot.kinematics.velocity[1] *= 0.72;
+                if robot.materials.slime < 400.0 {
+                    robot.materials.slime += 1.5;
+                }
+            }
+
+            // 7. Solar Thief (Steal Plant Power): siphon chloroplasts from nearby plants
+            if steal_sun && !actor.vegetable && robot.materials.chloroplasts < 900.0 {
+                let reach = actor.radius * 3.0 + 48.0;
+                for other in &bots {
+                    if other.slot == actor.slot || (!other.vegetable && other.chloroplasts < 40.0) {
+                        continue;
+                    }
+                    let d = (other.pos[0] - actor.pos[0]).hypot(other.pos[1] - actor.pos[1]);
+                    if d <= reach {
+                        robot.materials.chloroplasts = (robot.materials.chloroplasts + 45.0).min(900.0);
+                        self.cell_powers_runtime
+                            .transients
+                            .entry(actor.id)
+                            .or_default()
+                            .stolen_solar = true;
+                        break;
+                    }
+                }
+            }
+
+            // 8. Stretchy Arm (Grab & Crawl): cling & siphon close prey in reach direction
+            if stretchy_arm {
+                let reach_angle = actor.heading + arm_dir;
+                let reach = actor.radius * 2.8 + 42.0;
+                for other in &bots {
+                    if other.slot == actor.slot || other.species == actor.species {
+                        continue;
+                    }
+                    let dx = other.pos[0] - actor.pos[0];
+                    let dy = other.pos[1] - actor.pos[1];
+                    let dist = dx.hypot(dy);
+                    if dist > reach || dist < 1.0 {
+                        continue;
+                    }
+                    let bearing = (-dy).atan2(dx);
+                    if angle_diff(bearing, reach_angle).abs() <= 0.85 {
+                        // Grab slow + gentle close-contact bite siphon
+                        vel_deltas.push((other.slot, [-(dx / dist) * 1.4, -(dy / dist) * 1.4]));
+                        energy_deltas.push((other.slot, -14.0));
+                        energy_deltas.push((actor.slot, 12.0));
+                        break;
+                    }
+                }
+            }
+
+            // 9. Sticky Harpoon (Hook & Pull): medium-range barbed tether dart
+            if harpoon_power > 0 {
+                let entry = self.cell_powers_runtime.transients.entry(actor.id).or_default();
+                if entry.harpoon_cooldown == 0 {
+                    let fire_angle = actor.heading + harpoon_dir;
+                    let max_range = 160.0 + harpoon_power as f32 * 2.2;
+                    let mut best_hit: Option<(f32, &BotSummary)> = None;
+                    for other in &bots {
+                        if other.slot == actor.slot || other.species == actor.species {
+                            continue;
+                        }
+                        let dx = other.pos[0] - actor.pos[0];
+                        let dy = other.pos[1] - actor.pos[1];
+                        let dist = dx.hypot(dy);
+                        if dist < actor.radius || dist > max_range {
+                            continue;
+                        }
+                        let bearing = (-dy).atan2(dx);
+                        if angle_diff(bearing, fire_angle).abs() <= 0.38
+                            && best_hit.is_none_or(|(best_d, _)| dist < best_d)
+                        {
+                            best_hit = Some((dist, other));
+                        }
+                    }
+                    if let Some((dist, hit)) = best_hit {
+                        let dx = hit.pos[0] - actor.pos[0];
+                        let dy = hit.pos[1] - actor.pos[1];
+                        let yank = 5.5 + harpoon_power as f32 * 0.08;
+                        vel_deltas.push((hit.slot, [-(dx / dist) * yank, -(dy / dist) * yank]));
+                        robot.materials.energy = (robot.materials.energy - 8.0).max(0.0);
+                        entry.harpoon_cooldown = 18;
+                        entry.harpoon_flash_ticks = 5;
+                        entry.harpoon_target = Some(hit.pos);
+                    }
+                }
+            }
+
+            // 10. Gene Buddy (Share Best Gene): friendly gene copy to adjacent family member
+            if share_gene > 0 {
+                let entry = self.cell_powers_runtime.transients.entry(actor.id).or_default();
+                if entry.share_cooldown == 0 {
+                    let touch_range = actor.radius * 3.2 + 44.0;
+                    for other in &bots {
+                        if other.slot == actor.slot || other.species != actor.species {
+                            continue;
+                        }
+                        let dist = (other.pos[0] - actor.pos[0]).hypot(other.pos[1] - actor.pos[1]);
+                        if dist <= touch_range {
+                            gene_copies.push((actor.slot, other.slot, share_gene, other.pos));
+                            entry.share_cooldown = 30;
+                            entry.share_flash_ticks = 6;
+                            entry.share_target = Some(other.pos);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 11. Glow Flash (Startle Knockback) & Color Disguise
+            if glow >= 30 {
+                let entry = self.cell_powers_runtime.transients.entry(actor.id).or_default();
+                if entry.glow_cooldown == 0 {
+                    let flash_range = 140.0 + glow as f32 * 1.4;
+                    let mut startled_any = false;
+                    for other in &bots {
+                        if other.slot == actor.slot || other.species == actor.species || other.vegetable {
+                            continue;
+                        }
+                        let dx = other.pos[0] - actor.pos[0];
+                        let dy = other.pos[1] - actor.pos[1];
+                        let dist = dx.hypot(dy);
+                        if dist < 2.0 || dist > flash_range {
+                            continue;
+                        }
+                        let push = (1.0 - dist / flash_range) * 4.5;
+                        vel_deltas.push((other.slot, [(dx / dist) * push, (dy / dist) * push]));
+                        spin_targets.push((other.slot, 180));
+                        startled_any = true;
+                    }
+                    if startled_any {
+                        robot.materials.energy = (robot.materials.energy - 5.0).max(0.0);
+                        entry.glow_cooldown = 24;
+                    }
+                }
+            }
+
+            if disguise {
+                if let Some((_, nearest)) = closest_other {
+                    self.cell_powers_runtime
+                        .transients
+                        .entry(actor.id)
+                        .or_default()
+                        .disguise_color = Some(nearest.color);
+                }
+            }
+        }
+
+        // Apply deferred impulses, energy shifts, spins, scents, and friendly gene transfers
+        for (pos, kind) in newly_emitted_scents {
+            self.cell_powers_runtime.emit_scent(pos, kind);
+        }
+        for (slot, dv) in vel_deltas {
+            if let Some(robot) = self.slots[slot].organism.as_mut() {
+                robot.kinematics.velocity[0] += dv[0];
+                robot.kinematics.velocity[1] += dv[1];
+            }
+        }
+        for (slot, de) in energy_deltas {
+            if let Some(robot) = self.slots[slot].organism.as_mut() {
+                robot.materials.energy = (robot.materials.energy + de).clamp(0.0, 32_000.0);
+            }
+        }
+        for (slot, delta) in spin_targets {
+            if let Some(robot) = self.slots[slot].organism.as_mut() {
+                native_aim::apply(
+                    robot,
+                    crate::AimCommands { turn_right: delta, turn_left: 0, set: 0 },
+                    0.0,
+                    0.0,
+                    self.native_random.is_some(),
+                );
+            }
+        }
+        for (donor_slot, recipient_slot, gene_slot, _) in gene_copies {
+            let donor_dna = self.slots[donor_slot]
+                .organism
+                .as_ref()
+                .map(|r| r.program.dna.clone());
+            let recipient_dna = self.slots[recipient_slot]
+                .organism
+                .as_ref()
+                .map(|r| r.program.dna.clone());
+            if let (Some(d_dna), Some(r_dna)) = (donor_dna, recipient_dna)
+                && let Some(merged) = try_copy_gene_to_recipient(&d_dna, &r_dna, gene_slot)
+                && let Some(recipient) = self.slots[recipient_slot].organism.as_mut()
+            {
+                recipient.program.dna = merged;
+            }
+        }
     }
 
     pub(crate) fn record_lineage_milestones(&mut self, force_scan: bool) {
@@ -15110,14 +15483,22 @@ impl Engine {
             .enumerate()
             .filter_map(|(index, slot)| {
                 slot.organism.as_ref().map(|organism| {
-                    snapshot_organism(
-                        OrganismId::new(index as u32, slot.generation),
+                    let id = OrganismId::new(index as u32, slot.generation);
+                    let mut snap = snapshot_organism(
+                        id,
                         organism,
                         self.absolute_parent_id(organism),
                         &self.config,
                         self.native_cycle.is_some(),
                         true,
-                    )
+                    );
+                    snap.powers = self.cell_powers_runtime.snapshot_for(
+                        id,
+                        &organism.program.memory,
+                        organism.flags.vegetable,
+                        organism.materials.chloroplasts,
+                    );
+                    snap
                 })
             })
             .collect();
@@ -15204,6 +15585,7 @@ impl Engine {
             restriction_options: self.restriction_options.clone(),
             obstacles: self.obstacles.clone(),
             biomes: self.biomes.clone(),
+            scents: self.cell_powers_runtime.scents.clone(),
             teleporters: self.teleporters.clone(),
             file_teleporters: self.file_teleporters.clone(),
             phase_timings: self.phase_timings.clone(),
@@ -16057,6 +16439,7 @@ fn snapshot_organism(
             ),
         ),
         flagella: crate::flagella::resolve_flagella(&organism.program.memory),
+        powers: crate::cell_powers::CellPowersSnapshot::default(),
     }
 }
 

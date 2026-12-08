@@ -94,9 +94,25 @@ public sealed record OrganismSnapshot(
     public ulong BirthCycle { get; init; }
     public ulong Kills { get; init; }
     public IReadOnlyList<FlagellumSnapshot> Flagella { get; init; } = [];
+    public CellPowersSnapshot? Powers { get; init; }
 }
 
 public sealed record FlagellumSnapshot(float MountAngleRad, float LengthScale);
+
+public sealed record CellPowersSnapshot(
+    byte Hairs = 0,
+    bool HairPull = false,
+    bool Sleeping = false,
+    float? ArmAngleRad = null,
+    bool NestGlued = false,
+    byte Bubbles = 0,
+    byte Glow = 0,
+    uint? DisguiseColor = null,
+    bool StolenSolar = false,
+    float[]? HarpoonTarget = null,
+    float[]? GeneShareTarget = null);
+
+public sealed record ScentPuffSnapshot(float[] Position, byte Kind, float Strength);
 
 public sealed record ActivationFrameSnapshot(ulong Tick, bool[] Activations)
 {
@@ -469,6 +485,7 @@ public sealed record EngineSnapshot(
     public float[] WorldSize { get; init; } = [16_000f, 12_000f];
     public IReadOnlyList<ObstacleSnapshot> Obstacles { get; init; } = [];
     public IReadOnlyList<BiomeZoneSnapshot> Biomes { get; init; } = [];
+    public IReadOnlyList<ScentPuffSnapshot> Scents { get; init; } = [];
     public IReadOnlyList<TeleporterSnapshot> Teleporters { get; init; } = [];
     public IReadOnlyList<FileTeleporterSnapshot> FileTeleporters { get; init; } = [];
     public IReadOnlyList<CorpseSnapshot> Corpses { get; init; } = [];

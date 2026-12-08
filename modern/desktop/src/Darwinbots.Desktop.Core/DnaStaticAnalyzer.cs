@@ -663,7 +663,25 @@ public static class DnaStaticAnalyzer
         Add("flagella", "Propulsion", 930, "Number of biological flagella grown on the membrane (0-6).");
         Add("flagangle", "Propulsion", 931, "Primary flagellum mount offset from rear tail in DB2 aim units (0=rear, ±314=flanks, 628=front).");
         Add("flagspread", "Propulsion", 932, "Angular spacing between multiple flagella in DB2 aim units (0-628).");
-        Add("flagbeat", "Propulsion", 933, "Autonomous flagellar beat strength (0-50), pushing opposite the mounted flagella with torque if asymmetric.");
+        Add("flagbeat", "Propulsion", 933, "Steady tail beat power (0-50) that pushes opposite your tails automatically.");
+        Add("hairs", "Swim Hairs", 934, "Grow tiny swim hairs around your cell (0-3) for nimble turning and mud grip.");
+        Add("hairpull", "Swim Hairs", 935, "Set to 1 to gently pull nearby food cells in front straight toward your mouth.");
+        Add("dropscent", "Smell Trails", 936, "Drop a fading scent trail behind you (1 = Food, 2 = Danger, 3 = Home).");
+        Add("smellfood", "Smell Trails", 937, "Read-only sensor: how strong nearby food scents smell (0-1000).");
+        Add("smelldanger", "Smell Trails", 938, "Read-only sensor: how strong nearby danger scents smell (0-1000).");
+        Add("smellturn", "Smell Trails", 939, "Read-only sensor: turn hint (-100..+100) toward food scents and away from danger.");
+        Add("stealsun", "Solar Thief", 940, "Set to 1 to steal solar blobs from plants you eat so you make free bonus sunlight energy.");
+        Add("sleep", "Hibernation", 941, "Set to 1 to curl up inside a tough Hibernation Shell that saves energy during famines.");
+        Add("harpoon", "Hunting", 942, "Fire a sticky harpoon dart (1-100 power) that hooks and yanks a nearby target closer.");
+        Add("harpoondir", "Hunting", 943, "Aim offset for your sticky harpoon (-628..+628, 0 = straight ahead).");
+        Add("arm", "Hunting", 944, "Set to 1 to stretch out a sticky arm that grabs and drains close prey.");
+        Add("armdir", "Hunting", 945, "Direction to stretch your sticky arm (-628..+628, 0 = straight ahead).");
+        Add("packcount", "Teamwork", 946, "Read-only sensor: how many family friends are swimming right next to you.");
+        Add("nestglue", "Teamwork", 947, "Set to 1 to lock into a tough sticky nest whenever 2+ family friends huddle together.");
+        Add("bubbles", "Buoyancy", 948, "Inflate internal air bubbles (0-100) to float up toward bright surface sunlight.");
+        Add("sharegene", "Teamwork", 949, "Gene Buddy: gene slot (1-12) to kindly copy into touching family friends.");
+        Add("glow", "Tricks", 950, "Flash bright light (0-100); 30+ startles and pushes back close predators.");
+        Add("disguise", "Tricks", 951, "Set to 1 to disguise yourself by copying the color of the closest cell.");
         Add("rmchlr", "Photosynthesis", 922, "Recycle chloroplasts back into energy.");
 
         // Eyes & Conspec Recognition

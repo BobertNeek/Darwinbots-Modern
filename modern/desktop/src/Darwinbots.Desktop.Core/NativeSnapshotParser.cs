@@ -96,6 +96,13 @@ public static class NativeSnapshotParser
             Flagella = organism.Flagella is { Length: > 0 }
                 ? organism.Flagella.Select(f => new FlagellumSnapshot(f.MountAngleRad, f.LengthScale)).ToArray()
                 : [],
+            Powers = organism.Powers is { } p
+                ? new CellPowersSnapshot(
+                    p.Hairs, p.HairPull, p.Sleeping, p.ArmAngleRad, p.NestGlued,
+                    p.Bubbles, p.Glow, p.DisguiseColor, p.StolenSolar,
+                    p.HarpoonTarget is { Length: 2 } ? p.HarpoonTarget : null,
+                    p.GeneShareTarget is { Length: 2 } ? p.GeneShareTarget : null)
+                : null,
         };
         var organisms = (native.Organisms ?? []).Select(ProjectOrganism).ToArray();
         var renderInstances = (native.RenderInstances ?? []).Select(instance => new RenderInstanceSnapshot(
@@ -301,6 +308,10 @@ public static class NativeSnapshotParser
             WorldSize = native.WorldSize is { Length: 2 } ? native.WorldSize : [16_000f, 12_000f],
             Obstacles = obstacles,
             Biomes = biomes,
+            Scents = (native.Scents ?? [])
+                .Where(s => s.Position is { Length: 2 })
+                .Select(s => new ScentPuffSnapshot(s.Position, s.Kind, s.Strength))
+                .ToArray(),
             Teleporters = teleporters,
             FileTeleporters = fileTeleporters,
             Corpses = corpses,
@@ -649,7 +660,13 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("ordinary_restart_available")] bool OrdinaryRestartAvailable = false,
         [property: JsonPropertyName("native_f1_enabled")] bool NativeF1Enabled = false,
         [property: JsonPropertyName("campaign_progress")] CampaignProgress? CampaignProgress = null,
-        [property: JsonPropertyName("biomes")] NativeBiomeZone[]? Biomes = null);
+        [property: JsonPropertyName("biomes")] NativeBiomeZone[]? Biomes = null,
+        [property: JsonPropertyName("scents")] NativeScentPuff[]? Scents = null);
+
+    private sealed record NativeScentPuff(
+        [property: JsonPropertyName("position")] float[] Position,
+        [property: JsonPropertyName("kind")] byte Kind,
+        [property: JsonPropertyName("strength")] float Strength);
 
     private sealed record NativePostDnaMemory(
         [property: JsonPropertyName("request_id")] ulong RequestId,
@@ -1075,11 +1092,25 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("gene_count")] uint GeneCount,
         [property: JsonPropertyName("flags")] NativeOrganismFlags? Flags,
         [property: JsonPropertyName("founder_name")] string? FounderName,
-        [property: JsonPropertyName("flagella")] NativeFlagellum[]? Flagella = null);
+        [property: JsonPropertyName("flagella")] NativeFlagellum[]? Flagella = null,
+        [property: JsonPropertyName("powers")] NativeCellPowers? Powers = null);
 
     private sealed record NativeFlagellum(
         [property: JsonPropertyName("mount_angle_rad")] float MountAngleRad,
         [property: JsonPropertyName("length_scale")] float LengthScale);
+
+    private sealed record NativeCellPowers(
+        [property: JsonPropertyName("hairs")] byte Hairs,
+        [property: JsonPropertyName("hair_pull")] bool HairPull,
+        [property: JsonPropertyName("sleeping")] bool Sleeping,
+        [property: JsonPropertyName("arm_angle_rad")] float? ArmAngleRad,
+        [property: JsonPropertyName("nest_glued")] bool NestGlued,
+        [property: JsonPropertyName("bubbles")] byte Bubbles,
+        [property: JsonPropertyName("glow")] byte Glow,
+        [property: JsonPropertyName("disguise_color")] uint? DisguiseColor,
+        [property: JsonPropertyName("stolen_solar")] bool StolenSolar,
+        [property: JsonPropertyName("harpoon_target")] float[]? HarpoonTarget,
+        [property: JsonPropertyName("gene_share_target")] float[]? GeneShareTarget);
 
     private sealed record NativeOrganismFlags([property: JsonPropertyName("corpse")] bool Corpse,
         [property: JsonPropertyName("hidden")] bool Hidden,

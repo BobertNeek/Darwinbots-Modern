@@ -411,6 +411,7 @@ public sealed partial class WorldViewport : Control
             && MicroscopePlate.IsLowLight(underwater ? _aquarium.Deepwater : Color.FromUInt32(arenaArgb));
         _precomposedSurfaces.BeginFrame(_lowLightPlate);
         DrawBiomeZones(context);
+        DrawScentPuffs(context);
         DrawWorldFeatures(context, overlay);
         if (_snapshot.Organisms.Count == 0)
         {
@@ -551,7 +552,12 @@ public sealed partial class WorldViewport : Control
                 wasteNorm,
                 speedNorm,
                 drawOrganelles: details,
-                flagella: organism?.Flagella);
+                flagella: organism?.Flagella,
+                powers: organism?.Powers);
+            if (organism?.Powers?.HarpoonTarget is { Length: 2 } harpoonPt)
+                OrganicCellRenderer.DrawHarpoonFlash(context, center, ScreenPoint(harpoonPt, scaleX, scaleY));
+            if (organism?.Powers?.GeneShareTarget is { Length: 2 } sharePt)
+                OrganicCellRenderer.DrawGeneShareBridge(context, center, ScreenPoint(sharePt, scaleX, scaleY), _snapshot.Tick);
             if (selected) QueueSelectionRim(KeyOf(instance), center, ring);
             return;
         }

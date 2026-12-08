@@ -2,7 +2,7 @@
         xmlns:controls="using:Darwinbots.Desktop.Controls"
         xmlns:desktop="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Bot workshop"
-        Width="640" Height="640" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
+        Width="740" Height="660" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="ToggleButton.rackDisclosure">
       <Setter Property="Background" Value="Transparent"/>
@@ -87,11 +87,11 @@
                        TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
           </StackPanel>
         </Border>
-        <controls:WorkshopGeneRack x:Name="SnapInGenes"/>
         <Expander x:Name="GeneratedDnaSection" Header="See generated DNA" IsExpanded="False" HorizontalAlignment="Stretch">
           <TextBox x:Name="DnaPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
                    Height="136" FontFamily="{x:Static desktop:DesktopFonts.Editor}" AutomationProperties.Name="Generated DNA"/>
         </Expander>
+        <controls:WorkshopGeneRack x:Name="SnapInGenes"/>
       </StackPanel>
         </ScrollViewer>
       </TabItem>

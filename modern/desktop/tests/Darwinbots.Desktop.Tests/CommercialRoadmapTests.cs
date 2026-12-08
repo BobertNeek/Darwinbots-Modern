@@ -30,22 +30,42 @@ public sealed class CommercialRoadmapTests
             VenomPoison: new VenomAndPoisonGene(250, 150, 3_500, true),
             WasteFlush: new WasteFlushGene(150),
             Solar: new SolarChloroplastGene(600, 120),
-            Virus: new ViralInjectorGene(1, 45));
+            Virus: new ViralInjectorGene(1, 45),
+            SwimHairs: new SwimHairsGene(2, true),
+            SmellTrails: new SmellTrailsGene(WorkshopScentKind.Food, true, true),
+            SolarThief: new SolarThiefGene(true),
+            Hibernation: new HibernationShellGene(1_400, 2_800),
+            Harpoon: new StickyHarpoonGene(65, 0, 28),
+            StretchyArm: new StretchyArmGene(0),
+            PackNest: new PackNestGene(2),
+            AirBubbles: new AirBubblesGene(60, false),
+            GeneBuddy: new GeneBuddyGene(1),
+            GlowDisguise: new GlowAndDisguiseGene(75, true, true));
 
-        var built = BotWorkshop.Build("All-In Flagellate", FounderStyle.Grazer, 30, 5_000, 12_000, 35, fullRack);
+        var built = BotWorkshop.Build("All-In Creature", FounderStyle.Grazer, 30, 5_000, 12_000, 35, fullRack);
         Assert.Contains(".flagella store", built.Dna);
-        Assert.Contains(".flagangle store", built.Dna);
-        Assert.Contains(".flagspread store", built.Dna);
-        Assert.Contains(".flagbeat store", built.Dna);
-        Assert.Contains(".strbody store", built.Dna);
-        Assert.Contains(".mkpoison store", built.Dna);
-        Assert.Contains(".mkvirus store", built.Dna);
+        Assert.Contains(".hairs store", built.Dna);
+        Assert.Contains(".dropscent store", built.Dna);
+        Assert.Contains(".stealsun store", built.Dna);
+        Assert.Contains(".sleep store", built.Dna);
+        Assert.Contains(".harpoon store", built.Dna);
+        Assert.Contains(".arm store", built.Dna);
+        Assert.Contains(".nestglue store", built.Dna);
+        Assert.Contains(".bubbles store", built.Dna);
+        Assert.Contains(".sharegene store", built.Dna);
+        Assert.Contains(".glow store", built.Dna);
+        Assert.Contains(".disguise store", built.Dna);
         BotWorkshop.ValidateGeneratedDna(built);
 
-        // Equipping Flagella alone preserves Grazer preset swimming & feeding while adding physical tails
+        // Equipping additive cell powers alone keeps Grazer swimming & biting intact
         var grazerWithTail = BotWorkshop.Build("Flagellated Grazer", FounderStyle.Grazer, 30, 5_000, 12_000, 35,
-            new WorkshopGeneRackRecipe(Flagella: new FlagellaPropulsionGene(2, 0, 380, 0, WorkshopFlagellaPreset.TwinSideFins)));
+            new WorkshopGeneRackRecipe(
+                Flagella: new FlagellaPropulsionGene(2, 0, 380, 0, WorkshopFlagellaPreset.TwinSideFins),
+                SwimHairs: new SwimHairsGene(2, true),
+                AirBubbles: new AirBubblesGene(50, false)));
         Assert.Contains(".flagella store", grazerWithTail.Dna);
+        Assert.Contains(".hairs store", grazerWithTail.Dna);
+        Assert.Contains(".bubbles store", grazerWithTail.Dna);
         Assert.Contains(".shoot store", grazerWithTail.Dna);
         BotWorkshop.ValidateGeneratedDna(grazerWithTail);
     }
@@ -255,20 +275,32 @@ public sealed class CommercialRoadmapTests
                 var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
                     .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
 
-                // Spawn a 3-tail rear tuft hunter and a 6-tail peritrichous ring cell via Snap-In Genes
+                // Spawn showcase cells demonstrating Flagella, Swim Hairs + Food Puller, Stretchy Arm, Air Bubbles, Scent Trails, and Hibernation Shell
                 var tuftBot = BotWorkshop.Build("Tuft Sprinter", FounderStyle.Grazer, 30, 5_000, 12_000, 35,
-                    new WorkshopGeneRackRecipe(Flagella: new FlagellaPropulsionGene(3, 0, 110, 10, WorkshopFlagellaPreset.RearTuft)));
-                var ringBot = BotWorkshop.Build("Peritrichous Swimmer", FounderStyle.Roamer, 25, 5_000, 12_000, 35,
+                    new WorkshopGeneRackRecipe(
+                        Flagella: new FlagellaPropulsionGene(3, 0, 110, 10, WorkshopFlagellaPreset.RearTuft),
+                        SmellTrails: new SmellTrailsGene(WorkshopScentKind.Food, true, true),
+                        AirBubbles: new AirBubblesGene(65, false)));
+                var hairyBot = BotWorkshop.Build("Hairy Grabber", FounderStyle.Roamer, 25, 5_000, 12_000, 35,
                     new WorkshopGeneRackRecipe(
                         Flagella: new FlagellaPropulsionGene(6, 0, 209, 0, WorkshopFlagellaPreset.PeritrichousRing),
+                        SwimHairs: new SwimHairsGene(3, true),
+                        StretchyArm: new StretchyArmGene(0),
                         Armor: new ArmorAndSlimeGene(300, 200, 2000)));
+                var sleeperBot = BotWorkshop.Build("Sleep Pod", FounderStyle.Roamer, 10, 3_500, 12_000, 35,
+                    new WorkshopGeneRackRecipe(Hibernation: new HibernationShellGene(5_000, 8_000)));
                 BotWorkshop.ValidateGeneratedDna(tuftBot);
-                BotWorkshop.ValidateGeneratedDna(ringBot);
+                BotWorkshop.ValidateGeneratedDna(hairyBot);
+                BotWorkshop.ValidateGeneratedDna(sleeperBot);
                 await session.ImportSpeciesAsync(tuftBot with { InitialCount = 2 });
-                await session.ImportSpeciesAsync(ringBot with { InitialCount = 1 });
-                await session.StepAsync(5);
+                await session.ImportSpeciesAsync(hairyBot with { InitialCount = 1 });
+                await session.ImportSpeciesAsync(sleeperBot with { InitialCount = 1 });
+                await session.StepAsync(12);
                 Assert.Contains(session.LatestSnapshot.Organisms, o => o.Flagella.Count == 3);
                 Assert.Contains(session.LatestSnapshot.Organisms, o => o.Flagella.Count == 6);
+                Assert.Contains(session.LatestSnapshot.Organisms, o => o.Powers?.Hairs == 3 && o.Powers.HairPull && o.Powers.ArmAngleRad.HasValue);
+                Assert.Contains(session.LatestSnapshot.Organisms, o => o.Powers?.Sleeping == true);
+                Assert.NotEmpty(session.LatestSnapshot.Scents);
 
                 // Phase 2.1: Toggle full-bleed Bio-Lab HUD
                 window.SetBioLabHudMode(true);

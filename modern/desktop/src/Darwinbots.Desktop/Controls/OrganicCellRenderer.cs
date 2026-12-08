@@ -34,6 +34,21 @@ internal static class OrganicCellRenderer
     private static readonly ImmutablePen ChitinPlatePen = new(Color.FromArgb(215, 222, 216, 200).ToUInt32(), 2.1, lineCap: PenLineCap.Round);
     private static readonly ImmutablePen ChitinPlateHighlight = new(Color.FromArgb(150, 248, 245, 236).ToUInt32(), 0.85, lineCap: PenLineCap.Round);
 
+    // Visual accents for the 10 cellular game powers
+    private static readonly ImmutablePen SwimHairPen = new(Color.FromArgb(155, 220, 236, 238).ToUInt32(), 0.95, lineCap: PenLineCap.Round);
+    private static readonly ImmutablePen FoodPullWavePen = new(Color.FromArgb(115, 166, 224, 210).ToUInt32(), 1.15, lineCap: PenLineCap.Round);
+    private static readonly ImmutableSolidColorBrush HibernationFill = new(Color.FromArgb(185, 178, 134, 68));
+    private static readonly ImmutablePen HibernationOuterWall = new(Color.FromArgb(230, 226, 184, 112).ToUInt32(), 2.6);
+    private static readonly ImmutablePen HibernationInnerWall = new(Color.FromArgb(180, 116, 84, 38).ToUInt32(), 1.2);
+    private static readonly ImmutableSolidColorBrush NestGlueFill = new(Color.FromArgb(46, 204, 196, 134));
+    private static readonly ImmutablePen NestGlueRim = new(Color.FromArgb(145, 216, 208, 148).ToUInt32(), 1.6);
+    private static readonly ImmutableSolidColorBrush AirBubbleFill = new(Color.FromArgb(145, 222, 242, 250));
+    private static readonly ImmutablePen AirBubbleRim = new(Color.FromArgb(190, 244, 252, 255).ToUInt32(), 0.85);
+    private static readonly ImmutablePen HarpoonLinePen = new(Color.FromArgb(225, 236, 198, 128).ToUInt32(), 1.6, lineCap: PenLineCap.Round);
+    private static readonly ImmutableSolidColorBrush HarpoonBarbFill = new(Color.FromArgb(240, 248, 222, 166));
+    private static readonly ImmutablePen GeneShareBridgePen = new(Color.FromArgb(195, 134, 222, 184).ToUInt32(), 1.5, lineCap: PenLineCap.Round);
+    private static readonly ImmutableSolidColorBrush GeneShareOrbFill = new(Color.FromArgb(230, 182, 245, 214));
+
     public static void DrawCell(
         DrawingContext context,
         Point center,
@@ -50,14 +65,46 @@ internal static class OrganicCellRenderer
         double wasteNorm,
         double speedNorm,
         bool drawOrganelles = true,
-        IReadOnlyList<FlagellumSnapshot>? flagella = null)
+        IReadOnlyList<FlagellumSnapshot>? flagella = null,
+        CellPowersSnapshot? powers = null)
     {
         if (radius < 1.5) return;
 
-        // Soften overly harsh/saturated pure RGB colors into believable biological stains
-        var bioColor = isCorpse ? Desaturate(pigment, 0.72) : SoftenBiologicalPigment(pigment, isVegetable);
+        // Color Disguise shifts the cell's displayed pigment toward the copied neighbor color
+        var effectivePigment = powers?.DisguiseColor is { } disguiseArgb && !isCorpse
+            ? Color.FromUInt32(disguiseArgb)
+            : pigment;
+        var bioColor = isCorpse ? Desaturate(effectivePigment, 0.72) : SoftenBiologicalPigment(effectivePigment, isVegetable);
         var phase = (seed % 97) * 0.19;
         var breathe = isCorpse ? 0.0 : Math.Sin(tick * 0.085 + phase);
+
+        // Hibernation Shell: curled amber survival pod
+        if (!isCorpse && powers?.Sleeping == true)
+        {
+            var podR = radius * 0.88;
+            context.DrawEllipse(HibernationFill, HibernationOuterWall, center, podR, podR * 0.94);
+            context.DrawEllipse(null, HibernationInnerWall, center, podR * 0.74, podR * 0.69);
+            context.DrawEllipse(SpecularMeniscus, null, new Point(center.X - podR * 0.28, center.Y - podR * 0.28), podR * 0.24, podR * 0.14);
+            return;
+        }
+
+        // Glow Flash startle halo
+        if (!isCorpse && powers is { Glow: >= 20 } glowPower && radius >= 4.0)
+        {
+            var intensity = glowPower.Glow / 100.0;
+            var flashPulse = 1.0 + 0.14 * Math.Sin(tick * 0.45 + phase);
+            var glowAlpha = (byte)Math.Clamp(30 + intensity * 65, 25, 105);
+            var glowBrush = new SolidColorBrush(Color.FromArgb(glowAlpha, 246, 240, 198));
+            context.DrawEllipse(glowBrush, null, center, radius * (1.55 + 0.45 * intensity) * flashPulse, radius * (1.55 + 0.45 * intensity) * flashPulse);
+        }
+
+        // Sticky Slime Nest webbing when huddled with friends
+        if (!isCorpse && powers?.NestGlued == true && radius >= 5.0)
+        {
+            var nestR = radius * 1.24;
+            var nestGeo = BuildOrganicContour(center, nestR, headingRad, seed + 41, isVegetable: true, tick * 0.02, 0.07, 1.0);
+            context.DrawGeometry(NestGlueFill, NestGlueRim, nestGeo);
+        }
 
         // 1. Optional mucilage (.slime) capsule around membrane
         if (!isCorpse && slimeNorm > 0.01 && radius >= 5.0)
@@ -72,6 +119,18 @@ internal static class OrganicCellRenderer
         {
             var haloR = radius * 1.11;
             context.DrawEllipse(PhaseHaloLight, null, center, haloR, haloR);
+        }
+
+        // 2b. Tiny Swim Hairs (Cilia) fringe & Food Puller suction waves
+        if (!isCorpse && powers is { Hairs: > 0 } hairPower && radius >= 5.5)
+        {
+            DrawSwimHairs(context, center, radius, headingRad, tick, seed, hairPower.Hairs, hairPower.HairPull);
+        }
+
+        // 2c. Stretchy Arm reaching outward from the cell membrane
+        if (!isCorpse && powers?.ArmAngleRad is { } armOffset && radius >= 5.5)
+        {
+            DrawStretchyArm(context, center, radius, headingRad - armOffset, bioColor, tick, seed);
         }
 
         // 3. Gene-placed flagella (or subtle default posterior tail for classic motile cells)
@@ -185,6 +244,33 @@ internal static class OrganicCellRenderer
             else
             {
                 DrawAnimalOrganelles(context, center, radius, headingRad, sinH, cosH, seed, isCorpse, breathe, energyNorm, wasteNorm, bioColor);
+            }
+
+            // Stolen green solar blobs (Solar Thief power inside a predator!)
+            if (!isVegetable && !isCorpse && powers?.StolenSolar == true && radius >= 7.5)
+            {
+                for (var si = 0; si < 3; si++)
+                {
+                    var sa = headingRad + 1.4 + si * 1.65;
+                    var sp = new Point(center.X + Math.Cos(sa) * radius * 0.44, center.Y + Math.Sin(sa) * radius * 0.44);
+                    context.DrawEllipse(ChloroplastOuter, ChloroplastRim, sp, radius * 0.15, radius * 0.11);
+                    context.DrawEllipse(ChloroplastInner, null, sp, radius * 0.07, radius * 0.05);
+                }
+            }
+
+            // Shiny internal Air Bubbles (Float & Dive power)
+            if (!isCorpse && powers is { Bubbles: > 5 } bubblePower && radius >= 7.0)
+            {
+                var bubbleCount = 1 + bubblePower.Bubbles / 28;
+                for (var bi = 0; bi < bubbleCount; bi++)
+                {
+                    var ba = -Math.PI * 0.5 + (bi - (bubbleCount - 1) * 0.5) * 0.58;
+                    var bd = radius * (0.28 + (bi % 2) * 0.16);
+                    var bp = new Point(center.X + Math.Cos(ba) * bd, center.Y + Math.Sin(ba) * bd);
+                    var br = radius * (0.11 + (bubblePower.Bubbles / 100.0) * 0.07) * (bi == 0 ? 1.15 : 0.85);
+                    context.DrawEllipse(AirBubbleFill, AirBubbleRim, bp, br, br);
+                    context.DrawEllipse(SpecularPinpoint, null, new Point(bp.X - br * 0.3, bp.Y - br * 0.3), br * 0.28, br * 0.28);
+                }
             }
 
             // Subtle wet convex specular meniscus on upper-left quadrant
@@ -379,6 +465,122 @@ internal static class OrganicCellRenderer
             var rotorR = Math.Clamp(radius * 0.09, 1.2, 2.8);
             context.DrawEllipse(rotorBrush, null, start, rotorR, rotorR);
         }
+    }
+
+    private static void DrawSwimHairs(
+        DrawingContext context,
+        Point center,
+        double radius,
+        double headingRad,
+        ulong tick,
+        uint seed,
+        byte density,
+        bool pullingFood)
+    {
+        var count = 10 + density * 6;
+        var hairLen = Math.Clamp(radius * (0.22 + density * 0.04), 2.5, 9.0);
+        for (var i = 0; i < count; i++)
+        {
+            var angle = headingRad + i * (Math.Tau / count);
+            var wave = Math.Sin(tick * 0.35 + i * 0.9 + seed) * 0.22;
+            var root = new Point(center.X + Math.Cos(angle) * radius * 0.97, center.Y + Math.Sin(angle) * radius * 0.97);
+            var tip = new Point(
+                center.X + Math.Cos(angle + wave) * (radius + hairLen),
+                center.Y + Math.Sin(angle + wave) * (radius + hairLen));
+            context.DrawLine(SwimHairPen, root, tip);
+        }
+
+        if (pullingFood && radius >= 7.0)
+        {
+            // Gentle curved water-suction ripples in front of the mouth
+            var (sinH, cosH) = Math.SinCos(headingRad);
+            var perpX = -sinH;
+            var perpY = cosH;
+            for (var rIdx = 0; rIdx < 2; rIdx++)
+            {
+                var phase = 1.0 - ((tick * 0.09 + rIdx * 0.5) % 1.0);
+                var dist = radius * (1.35 + phase * 1.45);
+                var spread = radius * (0.55 + phase * 0.45);
+                var mid = new Point(center.X + cosH * dist, center.Y + sinH * dist);
+                var left = new Point(mid.X + perpX * spread - cosH * radius * 0.22, mid.Y + perpY * spread - sinH * radius * 0.22);
+                var right = new Point(mid.X - perpX * spread - cosH * radius * 0.22, mid.Y - perpY * spread - sinH * radius * 0.22);
+                var arc = new StreamGeometry();
+                using (var g = arc.Open())
+                {
+                    g.BeginFigure(left, false);
+                    g.QuadraticBezierTo(mid, right);
+                    g.EndFigure(false);
+                }
+                context.DrawGeometry(null, FoodPullWavePen, arc);
+            }
+        }
+    }
+
+    private static void DrawStretchyArm(
+        DrawingContext context,
+        Point center,
+        double radius,
+        double armAngleRad,
+        Color bioColor,
+        ulong tick,
+        uint seed)
+    {
+        var (sinA, cosA) = Math.SinCos(armAngleRad);
+        var perpX = -sinA;
+        var perpY = cosA;
+        var reach = radius * (1.72 + 0.14 * Math.Sin(tick * 0.16 + seed));
+        var baseHalfW = radius * 0.36;
+        var tipHalfW = radius * 0.24;
+
+        var baseL = new Point(center.X + cosA * radius * 0.65 + perpX * baseHalfW, center.Y + sinA * radius * 0.65 + perpY * baseHalfW);
+        var baseR = new Point(center.X + cosA * radius * 0.65 - perpX * baseHalfW, center.Y + sinA * radius * 0.65 - perpY * baseHalfW);
+        var tip = new Point(center.X + cosA * reach, center.Y + sinA * reach);
+        var midL = new Point(center.X + cosA * (reach * 0.72) + perpX * tipHalfW, center.Y + sinA * (reach * 0.72) + perpY * tipHalfW);
+        var midR = new Point(center.X + cosA * (reach * 0.72) - perpX * tipHalfW, center.Y + sinA * (reach * 0.72) - perpY * tipHalfW);
+
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(baseL, true);
+            g.QuadraticBezierTo(midL, tip);
+            g.QuadraticBezierTo(midR, baseR);
+            g.EndFigure(true);
+        }
+
+        var fill = new SolidColorBrush(Color.FromArgb(165, BlendByte(bioColor.R, 215, 0.35), BlendByte(bioColor.G, 228, 0.35), BlendByte(bioColor.B, 224, 0.35)));
+        var rim = new Pen(new SolidColorBrush(Color.FromArgb(195, ScaleByte(bioColor.R, 0.55), ScaleByte(bioColor.G, 0.55), ScaleByte(bioColor.B, 0.55))), 1.2);
+        context.DrawGeometry(fill, rim, geo);
+    }
+
+    public static void DrawHarpoonFlash(DrawingContext context, Point from, Point to)
+    {
+        context.DrawLine(HarpoonLinePen, from, to);
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 2.0) return;
+        var ux = dx / len;
+        var uy = dy / len;
+        var px = -uy;
+        var py = ux;
+        var barb = new StreamGeometry();
+        using (var g = barb.Open())
+        {
+            g.BeginFigure(to, true);
+            g.LineTo(new Point(to.X - ux * 7 + px * 4, to.Y - uy * 7 + py * 4));
+            g.LineTo(new Point(to.X - ux * 4, to.Y - uy * 4));
+            g.LineTo(new Point(to.X - ux * 7 - px * 4, to.Y - uy * 7 - py * 4));
+            g.EndFigure(true);
+        }
+        context.DrawGeometry(HarpoonBarbFill, null, barb);
+    }
+
+    public static void DrawGeneShareBridge(DrawingContext context, Point from, Point to, ulong tick)
+    {
+        context.DrawLine(GeneShareBridgePen, from, to);
+        var t = (tick % 10) / 10.0;
+        var orb = new Point(from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t);
+        context.DrawEllipse(GeneShareOrbFill, null, orb, 3.2, 3.2);
     }
 
     private static void DrawShellPlates(DrawingContext context, Point center, double radius, double headingRad, double shellNorm)
