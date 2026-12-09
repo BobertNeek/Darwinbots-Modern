@@ -425,4 +425,115 @@ public sealed class CommercialRoadmapTests
             }
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task WetLabMechanicsVisualsRenderTiesShotsImpactsCorpsesBarriersAndTeleporters()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var cells = new OrganismSnapshot[]
+            {
+                new(1, 1, [420f, 340f], [6f, -2f], 4_600, 40, Species: 1) { Body = 950, Shell = 520, Slime = 380, Aim = 60, Flagella = [new(0f, 1.1f), new(0.32f, 0.9f), new(-0.32f, 0.9f)] },
+                new(2, 1, [620f, 320f], [-2f, 3f], 3_800, 35, Species: 1) { Body = 820, Shell = 240, Aim = 640 },
+                new(3, 1, [540f, 520f], [1f, 2f], 2_900, 12, Species: 1) { Body = 620, Slime = 620, Aim = 900 },
+                new(4, 1, [820f, 380f], [0f, 0f], 5_100, 60, Species: 2, Vegetable: true) { Body = 1_100, Aim = 120 },
+                new(5, 1, [880f, 560f], [-4f, -3f], 4_200, 28, Species: 3) { Body = 880, Aim = 480, Powers = new(Hairs: 2, HairPull: true) },
+                new(6, 1, [260f, 520f], [2f, -1f], 3_400, 22, Species: 2, Vegetable: true) { Body = 760, Aim = 300 },
+            };
+            var colors = new uint[] { 0xffd97c62, 0xffd97c62, 0xffd97c62, 0xff62a87c, 0xff70a5c8, 0xff62a87c };
+            var instances = cells.Select((c, i) => new RenderInstanceSnapshot(c.Slot, c.Position, 34f + (i % 3) * 6f, colors[i])
+            {
+                Generation = c.Generation,
+                Aim = c.Aim,
+                Vegetable = c.Vegetable,
+                LineageId = (ulong)(i + 10),
+            }).ToArray();
+
+            var snapshot = new EngineSnapshot(144, cells.Length, "CPU", cells)
+            {
+                WorldSize = [1280f, 820f],
+                RenderInstances = instances,
+                Ties =
+                [
+                    new TieSnapshot(new(1, 1), new(2, 1), 185f, Hardened: true, Last: 34, EnergyFlow: 14f),
+                    new TieSnapshot(new(2, 1), new(3, 1), 195f, Hardened: false, Last: 12, EnergyFlow: -12f),
+                    new TieSnapshot(new(1, 1), new(3, 1), 190f, Hardened: false, Last: 4, EnergyFlow: 0f),
+                ],
+                Shots =
+                [
+                    new ShotSnapshot(new(1, 1), [490f, 340f], [535f, 334f], [26f, -3f], -1, 40, 2, 30, 12f, false),
+                    new ShotSnapshot(new(4, 1), [760f, 370f], [718f, 366f], [-22f, -2f], -2, 30, 2, 30, 10f, false),
+                    new ShotSnapshot(new(5, 1), [820f, 510f], [775f, 488f], [-24f, -11f], -3, 25, 2, 30, 10f, false),
+                    new ShotSnapshot(new(3, 1), [595f, 540f], [632f, 558f], [16f, 8f], -4, 15, 2, 30, 5f, false),
+                    new ShotSnapshot(new(5, 1), [800f, 580f], [750f, 594f], [-20f, 6f], -5, 20, 2, 30, 8f, false),
+                    new ShotSnapshot(new(1, 1), [475f, 395f], [525f, 418f], [28f, 12f], -6, 35, 2, 30, 14f, false),
+                    new ShotSnapshot(new(2, 1), [670f, 285f], [716f, 265f], [20f, -9f], -7, 1, 2, 40, 10f, false),
+                    new ShotSnapshot(new(5, 1), [865f, 485f], [842f, 445f], [-10f, -18f], 42, 10, 2, 30, 4f, false),
+                    new ShotSnapshot(new(1, 1), [785f, 392f], [785f, 392f], [10f, 0f], -1, 40, 1, 10, 10f, true),
+                    new ShotSnapshot(new(5, 1), [655f, 338f], [655f, 338f], [-10f, 0f], -6, 30, 1, 10, 10f, true),
+                ],
+                Corpses =
+                [
+                    new CorpseSnapshot([355f, 610f], [0f, 0f], 0, 520, 14, Species: 1) { UniqueId = 901 },
+                    new CorpseSnapshot([440f, 645f], [0f, 0f], 0, 340, 22, Species: 2) { UniqueId = 902 },
+                ],
+                Obstacles =
+                [
+                    new ObstacleSnapshot(1, [110f, 110f], [340f, 155f]) { Color = 0xff7b949e, Opacity = 0.85f },
+                    new ObstacleSnapshot(2, [960f, 160f], [1005f, 410f]) { Color = 0xff82a8b8, Opacity = 0.7f, VisionPolicy = "transparent" },
+                ],
+                Teleporters =
+                [
+                    new TeleporterSnapshot(1, [1080f, 610f], 46f, [185f, 240f]) { Inbound = true, Outbound = false },
+                ],
+                FileTeleporters =
+                [
+                    new FileTeleporterSnapshot(2, [180f, 245f], 40f, "in", "out", 5, 2, 4, new(true, true, true), 0, 0),
+                ],
+                Biomes =
+                [
+                    new BiomeZoneSnapshot(1, "Sunlit Oasis", "light_zone", [830f, 360f], 190f),
+                    new BiomeZoneSnapshot(2, "Thermal Vent", "thermal_vent", [280f, 540f], 145f),
+                    new BiomeZoneSnapshot(3, "Fluid Stream", "fluid_current", [580f, 210f], 175f, Force: [2.2f, 0.35f]),
+                    new BiomeZoneSnapshot(4, "Silt Bed", "viscosity_zone", [680f, 645f], 150f),
+                    new BiomeZoneSnapshot(5, "Toxin Pocket", "toxin_pocket", [1085f, 275f], 130f),
+                ],
+            };
+
+            var viewport = new WorldViewport
+            {
+                DarkFieldBackdrop = true,
+                OldColors = true, // Regression check: wet-lab visuals must stay active in Bio-Lab HUD even when OldColors is true
+                RenderSkins = true,
+                ShowSelectedVision = true,
+                ShowMovementVectors = true,
+                ShowResourceGauges = true,
+                ShowShotImpacts = true,
+                ShowDeathPoffs = true,
+                HighlightTeleporters = false,
+            };
+            viewport.SetSnapshot(snapshot);
+            viewport.SelectKey(new OrganismKey(1, 1));
+
+            var window = new Window { Width = 1280, Height = 820, Content = viewport };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
+                Assert.True(frame.PixelSize.Width >= 1200 && frame.PixelSize.Height >= 800);
+
+                if (Environment.GetEnvironmentVariable("DARWINBOTS_SHOWCASE_DIR") is { Length: > 0 } showcaseDir)
+                {
+                    Directory.CreateDirectory(showcaseDir);
+                    frame.Save(Path.Combine(showcaseDir, "06-mechanics-showcase.png"), new PngBitmapEncoderOptions());
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
 }

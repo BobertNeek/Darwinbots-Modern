@@ -437,6 +437,9 @@ public sealed partial class WorldViewport : Control
         else
             DrawFallbackOrganisms(context, scaleX, scaleY, monitorFrames);
 
+        if (UseWetLabVisuals)
+            DrawShots(context, overlay, scaleX * _zoom, scaleY * _zoom);
+
         // Hold focus above overlapping bodies, but below functional inspection overlays.
         foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
         if (_focusRim is { } focus) DrawSelectionRim(context, focus);
@@ -457,8 +460,12 @@ public sealed partial class WorldViewport : Control
     private void DrawPhylogeny(DrawingContext context, double scaleX, double scaleY)
     {
         if (_phylogenyLinks.Count == 0) return;
-        var gray = new Pen(Brushes.Gray, 1);
-        var white = new Pen(Brushes.White, 1);
+        var parentPen = UseWetLabVisuals
+            ? new Pen(new SolidColorBrush(Color.FromArgb(145, 134, 198, 186)), 1.2)
+            : new Pen(Brushes.Gray, 1);
+        var childPen = UseWetLabVisuals
+            ? new Pen(new SolidColorBrush(Color.FromArgb(190, 224, 240, 236)), 1.2)
+            : new Pen(Brushes.White, 1);
         foreach (var link in _phylogenyLinks)
         {
             if (!_organismsByKey.TryGetValue(link.Parent, out var parent)
@@ -469,8 +476,8 @@ public sealed partial class WorldViewport : Control
             var reverse = _snapshot.NativeCycle.HasValue
                 ? unchecked((int)parent.UniqueId) > unchecked((int)child.UniqueId)
                 : parent.UniqueId > child.UniqueId;
-            context.DrawLine(reverse ? white : gray, from, middle);
-            context.DrawLine(reverse ? gray : white, middle, to);
+            context.DrawLine(reverse ? childPen : parentPen, from, middle);
+            context.DrawLine(reverse ? parentPen : childPen, middle, to);
         }
     }
 
@@ -520,7 +527,7 @@ public sealed partial class WorldViewport : Control
         if (organism?.IsHidden == true) return;
         if (monitorFrames is not null && organism is not null && IsOnScreen(center, radius))
             monitorFrames.Add(new MonitorFrame(organism, center, radius));
-        if (_selectedKey == KeyOf(instance) && slide) _focusBodyRadius = radius;
+        if (_selectedKey == KeyOf(instance) && (slide || (_darkFieldBackdrop && RenderSkins))) _focusBodyRadius = radius;
         var pigment = OrganismPigment(instance.Color, color);
         var pale = HasPalePigment(color);
         var spent = organism?.IsCorpse == true && RenderSkins && (!OldColors || _darkFieldBackdrop);
@@ -597,7 +604,7 @@ public sealed partial class WorldViewport : Control
         DrawHeading(context, instance, center, radius, pale);
     }
 
-    private bool ForegroundSelection => RenderSkins && !OldColors;
+    private bool ForegroundSelection => RenderSkins && (!OldColors || _darkFieldBackdrop);
 
     private readonly record struct SelectionRim(Point Center, double Radius);
 
@@ -608,8 +615,13 @@ public sealed partial class WorldViewport : Control
         else _selectionRims.Add(rim);
     }
 
-    private static void DrawSelectionRim(DrawingContext context, SelectionRim rim)
+    private void DrawSelectionRim(DrawingContext context, SelectionRim rim)
     {
+        if (UseWetLabVisuals)
+        {
+            DrawWetLabSelectionRim(context, rim);
+            return;
+        }
         context.DrawEllipse(null, SelectionHalo, rim.Center, rim.Radius + 1.4, rim.Radius + 1.4);
         context.DrawEllipse(null, SelectionInk, rim.Center, rim.Radius, rim.Radius);
     }
@@ -740,13 +752,13 @@ public sealed partial class WorldViewport : Control
             new(origin.X + range * Math.Cos(bearing) * scaleX, origin.Y - range * Math.Sin(bearing) * scaleY);
     }
 
-    private static void DrawVisionSector(
+    private void DrawVisionSector(
         DrawingContext context,
         Point center,
         double range,
         EyeSectorGeometry sector)
     {
-        const int curveSteps = 8;
+        const int curveSteps = 10;
         var geometry = new StreamGeometry();
         using (var geometryContext = geometry.Open())
         {
@@ -760,9 +772,34 @@ public sealed partial class WorldViewport : Control
             }
             geometryContext.EndFigure(true);
         }
-        var fill = new SolidColorBrush(Color.Parse(sector.Focused ? "#28E26722" : "#1E239AC0"));
-        var edge = new Pen(new SolidColorBrush(Color.Parse(sector.Focused ? "#A8E26722" : "#7A239AC0")), 0.65);
-        context.DrawGeometry(fill, edge, geometry);
+        if (UseWetLabVisuals)
+        {
+            var fill = new SolidColorBrush(Color.Parse(sector.Focused ? "#22DFA255" : "#146DC2B3"));
+            var edge = new Pen(new SolidColorBrush(Color.Parse(sector.Focused ? "#8EDFA255" : "#4E84C9BC")), sector.Focused ? 1.0 : 0.65);
+            context.DrawGeometry(fill, edge, geometry);
+            if (sector.Focused && range > 28)
+            {
+                // Subtle mid-range eyepiece calibration arc inside the focus eye
+                var midRange = range * 0.55;
+                var arc = new StreamGeometry();
+                using (var g = arc.Open())
+                {
+                    for (var step = 0; step <= curveSteps; step++)
+                    {
+                        var angle = sector.StartRadians + sector.SweepRadians * step / curveSteps;
+                        var pt = new Point(center.X + Math.Cos(angle) * midRange, center.Y - Math.Sin(angle) * midRange);
+                        if (step == 0) g.BeginFigure(pt, false);
+                        else g.LineTo(pt);
+                    }
+                    g.EndFigure(false);
+                }
+                context.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(88, 223, 162, 85)), 0.75), arc);
+            }
+            return;
+        }
+        var legacyFill = new SolidColorBrush(Color.Parse(sector.Focused ? "#28E26722" : "#1E239AC0"));
+        var legacyEdge = new Pen(new SolidColorBrush(Color.Parse(sector.Focused ? "#A8E26722" : "#7A239AC0")), 0.65);
+        context.DrawGeometry(legacyFill, legacyEdge, geometry);
     }
 
     private void DrawFallbackOrganisms(DrawingContext context, double scaleX, double scaleY, List<MonitorFrame>? monitorFrames)
@@ -1174,7 +1211,9 @@ public sealed partial class WorldViewport : Control
 
     private void DrawToroidalEdges(DrawingContext context)
     {
-        var pen = new Pen(new SolidColorBrush(Color.Parse("#239AC0"), 0.35), 2);
+        var pen = UseWetLabVisuals
+            ? new Pen(new SolidColorBrush(Color.FromArgb(64, 109, 194, 179)), 1.25)
+            : new Pen(new SolidColorBrush(Color.Parse("#239AC0"), 0.35), 2);
         if (WrapX)
         {
             context.DrawLine(pen, new Point(1, 0), new Point(1, Bounds.Height));
@@ -1382,6 +1421,115 @@ public sealed partial class WorldViewport : Control
         {
             DrawOrganicTies(context, scaleX, scaleY);
         }
+        if (!UseWetLabVisuals)
+        {
+            DrawShots(context, overlay, scaleX, scaleY);
+        }
+        foreach (var obstacle in _snapshot.Obstacles)
+        {
+            var rectangle = new Rect(
+                obstacle.Minimum[0] * scaleX + _pan.X,
+                obstacle.Minimum[1] * scaleY + _pan.Y,
+                (obstacle.Maximum[0] - obstacle.Minimum[0]) * scaleX,
+                (obstacle.Maximum[1] - obstacle.Minimum[1]) * scaleY);
+            var selected = _selectedFeature is { Kind: WorldFeatureKind.Obstacle } feature && feature.Id == obstacle.Id;
+            if (UseWetLabVisuals)
+            {
+                DrawWetLabObstacle(context, obstacle, rectangle, selected);
+                continue;
+            }
+            var color = Color.FromUInt32(obstacle.Color);
+            if (color.A == byte.MaxValue && obstacle.Opacity is 0f or 1f)
+            {
+                // VB6 DrawObstacles uses each shape's color and the previous DrawShots pen width.
+                var brush = new SolidColorBrush(color);
+                var stroke = nativeDrawWidth / RenderScale;
+                context.DrawRectangle(obstacle.Opacity == 0f ? null : brush, new Pen(brush, stroke), rectangle);
+                if (selected)
+                    context.DrawRectangle(null, new Pen(Brushes.White, stroke),
+                        rectangle.Inflate(new Thickness(2 * scaleX, 2 * scaleY)));
+                continue;
+            }
+            context.FillRectangle(new SolidColorBrush(color, Math.Clamp(obstacle.Opacity, 0f, 1f)), rectangle);
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.Parse(selected ? "#202725" : "#69716D")), selected ? 2.4 : 1.2), rectangle);
+        }
+        foreach (var teleporter in _snapshot.Teleporters)
+        {
+            var center = new Point(teleporter.Center[0] * scaleX + _pan.X, teleporter.Center[1] * scaleY + _pan.Y);
+            var radius = Math.Max(4.0, teleporter.Radius * Math.Min(scaleX, scaleY));
+            var selected = _selectedFeature is { Kind: WorldFeatureKind.Teleporter } feature && feature.Id == teleporter.Id;
+            var highlighted = selected || HighlightTeleporters;
+            if (UseWetLabVisuals)
+            {
+                Point? dest = !teleporter.RandomDestination && teleporter.Destination is { Length: 2 } d
+                    && string.Equals(teleporter.Mode, "intrasim", StringComparison.OrdinalIgnoreCase)
+                    ? new Point(d[0] * scaleX + _pan.X, d[1] * scaleY + _pan.Y)
+                    : null;
+                DrawWetLabTeleporter(context, center, Math.Max(radius, 8.0), isFileTeleporter: false, highlighted,
+                    teleporter.Inbound, teleporter.Outbound, dest);
+                continue;
+            }
+            context.DrawEllipse(
+                new SolidColorBrush(Color.Parse(HighlightTeleporters ? "#55239AC0" : "#35239AC0")),
+                new Pen(new SolidColorBrush(Color.Parse(highlighted ? "#E26722" : "#239AC0")), highlighted ? 3 : 2),
+                center,
+                radius,
+                radius);
+        }
+        foreach (var teleporter in _snapshot.FileTeleporters)
+        {
+            var center = new Point(teleporter.Center[0] * scaleX + _pan.X, teleporter.Center[1] * scaleY + _pan.Y);
+            var radius = Math.Max(4.0, teleporter.Radius * Math.Min(scaleX, scaleY));
+            var selected = _selectedFeature is { Kind: WorldFeatureKind.Teleporter } feature && feature.Id == teleporter.Id;
+            var highlighted = selected || HighlightTeleporters;
+            if (UseWetLabVisuals)
+            {
+                DrawWetLabTeleporter(context, center, Math.Max(radius, 8.0), isFileTeleporter: true, highlighted,
+                    inbound: !string.IsNullOrWhiteSpace(teleporter.InboundPath),
+                    outbound: !string.IsNullOrWhiteSpace(teleporter.OutboundPath),
+                    destination: null);
+                continue;
+            }
+            context.DrawEllipse(
+                new SolidColorBrush(Color.Parse("#553E7B36")),
+                new Pen(new SolidColorBrush(Color.Parse(highlighted ? "#E26722" : "#3E7B36")), highlighted ? 3 : 2),
+                center,
+                radius,
+                radius);
+        }
+        if (!ShowDeathPoffs || _snapshot.Corpses.Count == 0) return;
+        var arenaBodies = _snapshot.Organisms
+            .Select(robot => (robot.UniqueId, robot.Position[0], robot.Position[1])).ToHashSet();
+        foreach (var corpse in _snapshot.Corpses)
+        {
+            // Arena corpses already have a full robot body and tie rendering.
+            if (corpse.UniqueId != 0 && arenaBodies.Contains(
+                (corpse.UniqueId, corpse.Position[0], corpse.Position[1]))) continue;
+            var center = new Point(corpse.Position[0] * scaleX + _pan.X, corpse.Position[1] * scaleY + _pan.Y);
+            var worldRadius = Math.Clamp(Math.Sqrt(Math.Max(1, corpse.Body)) * 0.45, 2.0, 24.0);
+            if (UseWetLabVisuals)
+            {
+                var ghostR = Math.Clamp(worldRadius * Math.Min(scaleX, scaleY) * 1.4, 4.0, 18.0);
+                DrawWetLabCorpse(context, corpse, center, ghostR);
+                continue;
+            }
+            var radius = Math.Clamp(worldRadius * Math.Min(scaleX, scaleY), 1.5, 9.0);
+            context.DrawEllipse(
+                new SolidColorBrush(Color.Parse("#858982")),
+                new Pen(new SolidColorBrush(Color.Parse("#555A55")), 0.8),
+                center,
+                radius,
+                radius);
+        }
+    }
+
+    private void DrawShots(DrawingContext context, WorldOverlayProjection overlay, double scaleX, double scaleY)
+    {
+        if (_snapshot.Shots.Count == 0) return;
+        var visibleWorldWidth = Math.Max(1.0, _snapshot.WorldSize[0] / _zoom);
+        var nativeDrawWidth = Math.Clamp(Math.Floor(50.0 / (visibleWorldWidth / 120.0) + 1.0), 1.0, 2.0);
+        var wetLab = UseWetLabVisuals;
+
         foreach (var shot in _snapshot.Shots)
         {
             if (!RenderWaste && shot.Kind == -4) continue;
@@ -1389,6 +1537,22 @@ public sealed partial class WorldViewport : Control
             // DrawShots tests flash before exist/stored; a dead or stored packet
             // may still display its one-cycle impact at the previous position.
             if (!drawFlash && (!shot.Alive || shot.Stored)) continue;
+
+            var end = new Point(shot.End[0] * scaleX + _pan.X, shot.End[1] * scaleY + _pan.Y);
+            if (wetLab)
+            {
+                if (drawFlash)
+                {
+                    var start = new Point(shot.Start[0] * scaleX + _pan.X, shot.Start[1] * scaleY + _pan.Y);
+                    DrawWetLabShotImpact(context, shot, start, scaleX, scaleY);
+                    continue;
+                }
+                if (TryDrawMicroscopyShot(context, shot, end, scaleX, scaleY))
+                {
+                    continue;
+                }
+            }
+
             var color = drawFlash ? shot.Kind switch
             {
                 -1 => Color.Parse("#FF0000"),
@@ -1410,7 +1574,6 @@ public sealed partial class WorldViewport : Control
                 -5 => Color.Parse("#D9AA24"),
                 _ => ShotOwnerColor(shot.Owner),
             };
-            var end = new Point(shot.End[0] * scaleX + _pan.X, shot.End[1] * scaleY + _pan.Y);
             // Distinguish an airborne courier from an ordinary point shot at play
             // scale. The saved-color endpoint and typed impacts remain authoritative.
             if (!drawFlash && shot.Kind == -7 && RenderSkins && !OldColors && _zoom >= 1
@@ -1431,7 +1594,8 @@ public sealed partial class WorldViewport : Control
                     MicroscopePlate.DrawCompactCourier(context, center);
                 }
             }
-            if (!drawFlash && RenderSkins && !OldColors && TryDrawMicroscopyShot(context, shot, end, scaleX, scaleY))
+            if (!drawFlash && RenderSkins && !OldColors && !_snapshot.NativeCycle.HasValue
+                && TryDrawMicroscopyShot(context, shot, end, scaleX, scaleY))
             {
                 continue;
             }
@@ -1464,73 +1628,6 @@ public sealed partial class WorldViewport : Control
                     end);
             }
         }
-        foreach (var obstacle in _snapshot.Obstacles)
-        {
-            var rectangle = new Rect(
-                obstacle.Minimum[0] * scaleX + _pan.X,
-                obstacle.Minimum[1] * scaleY + _pan.Y,
-                (obstacle.Maximum[0] - obstacle.Minimum[0]) * scaleX,
-                (obstacle.Maximum[1] - obstacle.Minimum[1]) * scaleY);
-            var color = Color.FromUInt32(obstacle.Color);
-            var selected = _selectedFeature is { Kind: WorldFeatureKind.Obstacle } feature && feature.Id == obstacle.Id;
-            if (color.A == byte.MaxValue && obstacle.Opacity is 0f or 1f)
-            {
-                // VB6 DrawObstacles uses each shape's color and the previous DrawShots pen width.
-                var brush = new SolidColorBrush(color);
-                var stroke = nativeDrawWidth / RenderScale;
-                context.DrawRectangle(obstacle.Opacity == 0f ? null : brush, new Pen(brush, stroke), rectangle);
-                if (selected)
-                    context.DrawRectangle(null, new Pen(Brushes.White, stroke),
-                        rectangle.Inflate(new Thickness(2 * scaleX, 2 * scaleY)));
-                continue;
-            }
-            context.FillRectangle(new SolidColorBrush(color, Math.Clamp(obstacle.Opacity, 0f, 1f)), rectangle);
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.Parse(selected ? "#202725" : "#69716D")), selected ? 2.4 : 1.2), rectangle);
-        }
-        foreach (var teleporter in _snapshot.Teleporters)
-        {
-            var center = new Point(teleporter.Center[0] * scaleX + _pan.X, teleporter.Center[1] * scaleY + _pan.Y);
-            var radius = Math.Max(4.0, teleporter.Radius * Math.Min(scaleX, scaleY));
-            var selected = _selectedFeature is { Kind: WorldFeatureKind.Teleporter } feature && feature.Id == teleporter.Id;
-            var highlighted = selected || HighlightTeleporters;
-            context.DrawEllipse(
-                new SolidColorBrush(Color.Parse(HighlightTeleporters ? "#55239AC0" : "#35239AC0")),
-                new Pen(new SolidColorBrush(Color.Parse(highlighted ? "#E26722" : "#239AC0")), highlighted ? 3 : 2),
-                center,
-                radius,
-                radius);
-        }
-        foreach (var teleporter in _snapshot.FileTeleporters)
-        {
-            var center = new Point(teleporter.Center[0] * scaleX + _pan.X, teleporter.Center[1] * scaleY + _pan.Y);
-            var radius = Math.Max(4.0, teleporter.Radius * Math.Min(scaleX, scaleY));
-            var selected = _selectedFeature is { Kind: WorldFeatureKind.Teleporter } feature && feature.Id == teleporter.Id;
-            var highlighted = selected || HighlightTeleporters;
-            context.DrawEllipse(
-                new SolidColorBrush(Color.Parse("#553E7B36")),
-                new Pen(new SolidColorBrush(Color.Parse(highlighted ? "#E26722" : "#3E7B36")), highlighted ? 3 : 2),
-                center,
-                radius,
-                radius);
-        }
-        if (!ShowDeathPoffs || _snapshot.Corpses.Count == 0) return;
-        var arenaBodies = _snapshot.Organisms
-            .Select(robot => (robot.UniqueId, robot.Position[0], robot.Position[1])).ToHashSet();
-        foreach (var corpse in _snapshot.Corpses)
-        {
-            // Arena corpses already have a full robot body and tie rendering.
-            if (corpse.UniqueId != 0 && arenaBodies.Contains(
-                (corpse.UniqueId, corpse.Position[0], corpse.Position[1]))) continue;
-            var center = new Point(corpse.Position[0] * scaleX + _pan.X, corpse.Position[1] * scaleY + _pan.Y);
-            var worldRadius = Math.Clamp(Math.Sqrt(Math.Max(1, corpse.Body)) * 0.45, 2.0, 24.0);
-            var radius = Math.Clamp(worldRadius * Math.Min(scaleX, scaleY), 1.5, 9.0);
-            context.DrawEllipse(
-                new SolidColorBrush(Color.Parse("#858982")),
-                new Pen(new SolidColorBrush(Color.Parse("#555A55")), 0.8),
-                center,
-                radius,
-                radius);
-        }
     }
 
     private Color ShotOwnerColor(OrganismKey owner)
@@ -1558,7 +1655,9 @@ public sealed partial class WorldViewport : Control
     {
         if (!overlay.ShowMovementVectors || _selectedKey is not { } selected
             || !_organismsByKey.TryGetValue(selected, out var organism) || organism.IsHidden) return;
-        var pen = new Pen(new SolidColorBrush(Color.Parse("#A5239AC0")), 0.9);
+        var pen = UseWetLabVisuals
+            ? new Pen(new SolidColorBrush(Color.FromArgb(180, 148, 212, 204)), 1.25, lineCap: PenLineCap.Round)
+            : new Pen(new SolidColorBrush(Color.Parse("#A5239AC0")), 0.9);
         var start = ScreenPoint(organism.Position, scaleX, scaleY);
         var end = new Point(
             start.X + organism.Velocity[0] * scaleX * _zoom * 12,
@@ -1595,35 +1694,74 @@ public sealed partial class WorldViewport : Control
             || !_organismsByKey.TryGetValue(overlay.Gauges[0].Organism, out var organism)) return;
         var center = ScreenPoint(organism.Position, scaleX, scaleY);
         if (!IsOnScreen(center, 160)) return;
-        var width = 26.0;
-        var top = center.Y - 17;
-        if (_focusBodyRadius > 28)
+        var wetLab = UseWetLabVisuals;
+        var width = wetLab ? 34.0 : 26.0;
+        var pitch = wetLab ? 7.0 : 6.0;
+        var barH = wetLab ? 4.0 : 3.5;
+        var stackHeight = pitch * overlay.Gauges.Count + (wetLab ? 8 : 5);
+        var top = center.Y - Math.Max(17.0, _focusBodyRadius + stackHeight + 4.0);
+        if (_focusBodyRadius > 28 || wetLab)
         {
-            var stackHeight = 6 * overlay.Gauges.Count + 5;
-            top = center.Y - _focusBodyRadius - stackHeight;
-            if (top < 3) top = center.Y + _focusBodyRadius + 5;
-            top = Math.Clamp(top, 3, Math.Max(3, Bounds.Height - stackHeight));
+            if (top < 4) top = center.Y + Math.Max(18.0, _focusBodyRadius) + 6;
+            top = Math.Clamp(top, 4, Math.Max(4, Bounds.Height - stackHeight - 4));
         }
         var origin = new Point(center.X - width / 2, top);
+        FormattedText[]? wetLabTexts = null;
+        if (wetLab)
+        {
+            wetLabTexts = new FormattedText[overlay.Gauges.Count];
+            var maxLabelWidth = 0.0;
+            var labelBrush = new SolidColorBrush(Color.FromArgb(232, 226, 236, 240));
+            var typeface = new Typeface(DesktopFonts.Heading, FontStyle.Normal, FontWeight.SemiBold);
+            for (var i = 0; i < overlay.Gauges.Count; i++)
+            {
+                var ft = new FormattedText(overlay.Gauges[i].Text, System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, typeface, 7.5, labelBrush);
+                wetLabTexts[i] = ft;
+                if (ft.Width > maxLabelWidth) maxLabelWidth = ft.Width;
+            }
+            var cardW = width + 4 + maxLabelWidth + 12;
+            origin = new Point(Math.Clamp(center.X - cardW * 0.5 + 6, 8, Math.Max(8, Bounds.Width - cardW + 4)), top);
+            var card = new Rect(origin.X - 6, origin.Y - 4, cardW, overlay.Gauges.Count * pitch + 7);
+            context.DrawRectangle(
+                new SolidColorBrush(Color.FromArgb(188, 33, 44, 51)),
+                new Pen(new SolidColorBrush(Color.FromArgb(118, 108, 134, 146)), 0.85),
+                new RoundedRect(card, 5));
+        }
         for (var gaugeIndex = 0; gaugeIndex < overlay.Gauges.Count; gaugeIndex++)
         {
             var gauge = overlay.Gauges[gaugeIndex];
-            var row = gaugeIndex;
-            var rowOrigin = new Point(origin.X, origin.Y + row * 6);
-            context.FillRectangle(
-                new SolidColorBrush(Color.Parse("#A0D0CEC5")),
-                new Rect(rowOrigin, new Size(width, 3.5)));
-            context.FillRectangle(
-                new SolidColorBrush(Color.Parse(gauge.Color)),
-                new Rect(rowOrigin, new Size(width * gauge.Ratio, 3.5)));
-            var text = new FormattedText(
-                gauge.Text,
-                System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                new Typeface(DesktopFonts.Heading),
-                7,
-                new SolidColorBrush(Color.Parse(gauge.Color)));
-            context.DrawText(text, new Point(origin.X + width + 4, rowOrigin.Y - 2));
+            var rowOrigin = new Point(origin.X, origin.Y + gaugeIndex * pitch);
+            if (wetLab && wetLabTexts is not null)
+            {
+                context.DrawRectangle(
+                    new SolidColorBrush(Color.FromArgb(120, 74, 92, 102)),
+                    null,
+                    new RoundedRect(new Rect(rowOrigin, new Size(width, barH)), 2));
+                var fillW = Math.Max(1.5, width * Math.Clamp(gauge.Ratio, 0.0, 1.0));
+                context.DrawRectangle(
+                    new SolidColorBrush(Color.Parse(gauge.Color)),
+                    null,
+                    new RoundedRect(new Rect(rowOrigin, new Size(fillW, barH)), 2));
+                context.DrawText(wetLabTexts[gaugeIndex], new Point(origin.X + width + 5, rowOrigin.Y - 2.3));
+            }
+            else
+            {
+                context.FillRectangle(
+                    new SolidColorBrush(Color.Parse("#A0D0CEC5")),
+                    new Rect(rowOrigin, new Size(width, barH)));
+                context.FillRectangle(
+                    new SolidColorBrush(Color.Parse(gauge.Color)),
+                    new Rect(rowOrigin, new Size(width * gauge.Ratio, barH)));
+                var text = new FormattedText(
+                    gauge.Text,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    new Typeface(DesktopFonts.Heading),
+                    7,
+                    new SolidColorBrush(Color.Parse(gauge.Color)));
+                context.DrawText(text, new Point(origin.X + width + 4, rowOrigin.Y - 2));
+            }
         }
     }
 
@@ -1652,12 +1790,25 @@ public sealed partial class WorldViewport : Control
             cells[key] = (value.Count + 1, value.Energy + organism.Energy);
         }
         var maximum = Math.Max(1.0, cells.Values.Max(value => value.Energy));
+        var wetLab = UseWetLabVisuals;
+        var gridBorder = wetLab ? new Pen(new SolidColorBrush(Color.FromArgb(46, 132, 186, 168)), 0.75) : null;
         foreach (var (cell, value) in cells)
         {
-            var intensity = (byte)Math.Clamp(24 + value.Energy / maximum * 92, 24, 116);
-            context.FillRectangle(
-                new SolidColorBrush(Color.FromArgb(intensity, 63, 145, 56)),
-                new Rect(cell.X * cellSize, cell.Y * cellSize, cellSize, cellSize));
+            var intensity = (byte)Math.Clamp(24 + value.Energy / maximum * (wetLab ? 74 : 92), 20, wetLab ? 96 : 116);
+            var rect = new Rect(cell.X * cellSize, cell.Y * cellSize, cellSize, cellSize);
+            if (wetLab)
+            {
+                context.DrawRectangle(
+                    new SolidColorBrush(Color.FromArgb(intensity, 84, 158, 136)),
+                    gridBorder,
+                    new RoundedRect(rect.Deflate(1.5), 4));
+            }
+            else
+            {
+                context.FillRectangle(
+                    new SolidColorBrush(Color.FromArgb(intensity, 63, 145, 56)),
+                    rect);
+            }
         }
     }
 
