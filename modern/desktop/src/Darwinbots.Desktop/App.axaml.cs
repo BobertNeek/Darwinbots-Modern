@@ -12,13 +12,26 @@ namespace Darwinbots.Desktop;
 
 public sealed partial class App : Application
 {
-    public App() => DesktopUiPreferences.Changed += ApplyUiPreferences;
+    public App()
+    {
+        DesktopUiPreferences.Changed += ApplyUiPreferences;
+        GamePreferences.Changed += ApplyUiPreferences;
+    }
 
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
         Resources["ContentControlThemeFontFamily"] = DesktopFonts.Body;
-        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => WindowChromeHelper.ApplyDarkTitleBar(window));
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+        {
+            WindowChromeHelper.ApplyDarkTitleBar(window);
+            ApplyAccessibilityFontSizeToWindow(window);
+        });
+        ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((_, e) =>
+        {
+            if (!GamePreferences.Interface.ShowContextualTips)
+                e.Cancel = true;
+        });
         ApplyUiPreferences();
     }
 
@@ -194,39 +207,122 @@ public sealed partial class App : Application
         return null;
     }
 
+    private static double ComputeEffectiveUiFontSize()
+    {
+        var baseFont = GamePreferences.Accessibility.FontSize switch
+        {
+            UiFontSizeOption.Large => 15.5,
+            UiFontSizeOption.ExtraLarge => 18.0,
+            _ => 13.0,
+        };
+        var scale = Math.Clamp(GamePreferences.Interface.UiScalePercent / 100.0, 0.85, 1.25);
+        return Math.Round(baseFont * scale, 1);
+    }
+
+    private static void ApplyAccessibilityFontSizeToWindow(Window window)
+    {
+        window.FontSize = ComputeEffectiveUiFontSize();
+    }
+
     private void ApplyUiPreferences()
     {
         var dark = DesktopUiPreferences.Theme != DesktopUiTheme.Light;
+        var acc = GamePreferences.Accessibility;
+        var hc = acc.HighContrastMode;
+
         RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
 
-        SetBrush("WindowBrush", dark ? "#2C343A" : "#F3F0E8");
-        SetBrush("HeaderBrush", dark ? "#343D44" : "#FBF9F2");
-        SetBrush("ToolbarBrush", dark ? "#434E57" : "#E9E7DE");
-        SetBrush("PanelBrush", dark ? "#3A444C" : "#FBF9F2");
-        SetBrush("BorderBrush", dark ? "#566570" : "#C8C5BB");
-        SetBrush("TextBrush", dark ? "#F1F5F7" : "#202725");
-        SetBrush("MutedBrush", dark ? "#BCC8D0" : "#69716D");
-        SetBrush("FieldBrush", dark ? "#262E34" : "#F9F8F2");
+        if (dark && hc)
+        {
+            // High-Contrast dark lab palette: stark separation, bright borders, pure white primary text
+            SetBrush("WindowBrush", "#12161A");
+            SetBrush("HeaderBrush", "#181E24");
+            SetBrush("ToolbarBrush", "#242E37");
+            SetBrush("PanelBrush", "#1B2229");
+            SetBrush("BorderBrush", "#9EB4C4");
+            SetBrush("TextBrush", "#FFFFFF");
+            SetBrush("MutedBrush", "#DCE8F0");
+            SetBrush("FieldBrush", "#0D1115");
+        }
+        else if (!dark && hc)
+        {
+            SetBrush("WindowBrush", "#FFFFFF");
+            SetBrush("HeaderBrush", "#F4F6F8");
+            SetBrush("ToolbarBrush", "#E4E8EC");
+            SetBrush("PanelBrush", "#FFFFFF");
+            SetBrush("BorderBrush", "#1C242B");
+            SetBrush("TextBrush", "#000000");
+            SetBrush("MutedBrush", "#242D35");
+            SetBrush("FieldBrush", "#FFFFFF");
+        }
+        else
+        {
+            SetBrush("WindowBrush", dark ? "#2C343A" : "#F3F0E8");
+            SetBrush("HeaderBrush", dark ? "#343D44" : "#FBF9F2");
+            SetBrush("ToolbarBrush", dark ? "#434E57" : "#E9E7DE");
+            SetBrush("PanelBrush", dark ? "#3A444C" : "#FBF9F2");
+            SetBrush("BorderBrush", dark ? "#566570" : "#C8C5BB");
+            SetBrush("TextBrush", dark ? "#F1F5F7" : "#202725");
+            SetBrush("MutedBrush", dark ? "#BCC8D0" : "#69716D");
+            SetBrush("FieldBrush", dark ? "#262E34" : "#F9F8F2");
+        }
 
-        // Calm botanical & mineral laboratory accents (mid-tone, non-neon)
-        SetBrush("AccentCyanBrush", dark ? "#6DC2B3" : "#2E7D6F");
-        SetBrush("AccentEmeraldBrush", dark ? "#4CA378" : "#2A7A53");
-        SetBrush("AccentAmberBrush", dark ? "#DFA053" : "#B47028");
-        SetBrush("AccentSubtleBrush", dark ? "#3E5252" : "#E4EFE9");
-        SetBrush("HoverBorderBrush", dark ? "#82BFB5" : "#498777");
-        SetBrush("DangerHoverFillBrush", dark ? "#5C323B" : "#FDE8EC");
-        SetBrush("DangerHoverBorderBrush", dark ? "#D67382" : "#D1435B");
+        // Colorblind-safe & standard botanical/mineral laboratory accents
+        var (cyan, emerald, amber, subtle, hover, dangerFill, dangerBorder) = acc.ColorblindMode switch
+        {
+            ColorblindModeOption.Deuteranopia or ColorblindModeOption.Protanopia => (
+                dark ? "#56B4E9" : "#0072B2", // Sky / Vivid Blue (primary accent)
+                dark ? "#4EA1D3" : "#0072B2", // Blue-safe positive/confirm
+                dark ? "#E69F00" : "#B87800", // Okabe-Ito Golden Amber
+                dark ? "#2E4759" : "#DCEBF5",
+                dark ? "#7EC8F2" : "#0072B2",
+                dark ? "#633519" : "#FCE9DB",
+                dark ? "#E6732E" : "#C84B00"),
+            ColorblindModeOption.Tritanopia => (
+                dark ? "#45C4BE" : "#188A85", // Teal Cyan
+                dark ? "#E36666" : "#C43B3B", // Coral Red
+                dark ? "#E58CB8" : "#B2487B", // Rose Magenta
+                dark ? "#2F4C4D" : "#DCF0EF",
+                dark ? "#6ED6D1" : "#188A85",
+                dark ? "#612A3E" : "#FAE2EA",
+                dark ? "#E85D82" : "#B82954"),
+            _ => (
+                dark ? (hc ? "#88E8D7" : "#6DC2B3") : "#2E7D6F",
+                dark ? (hc ? "#66D99F" : "#4CA378") : "#2A7A53",
+                dark ? (hc ? "#FFB85C" : "#DFA053") : "#B47028",
+                dark ? (hc ? "#2D4C4E" : "#3E5252") : "#E4EFE9",
+                dark ? (hc ? "#A6F2E4" : "#82BFB5") : "#498777",
+                dark ? "#5C323B" : "#FDE8EC",
+                dark ? "#D67382" : "#D1435B"),
+        };
 
-        SetBrush("SliderTrackFill", dark ? "#4A5863" : "#D2CFC4");
-        SetBrush("SliderTrackFillPointerOver", dark ? "#576875" : "#C2BFB2");
+        SetBrush("AccentCyanBrush", cyan);
+        SetBrush("AccentEmeraldBrush", emerald);
+        SetBrush("AccentAmberBrush", amber);
+        SetBrush("AccentSubtleBrush", subtle);
+        SetBrush("HoverBorderBrush", hover);
+        SetBrush("DangerHoverFillBrush", dangerFill);
+        SetBrush("DangerHoverBorderBrush", dangerBorder);
+
+        SetBrush("SliderTrackFill", dark ? (hc ? "#5B6D7C" : "#4A5863") : "#D2CFC4");
+        SetBrush("SliderTrackFillPointerOver", dark ? "#697E8F" : "#C2BFB2");
         SetBrush("SliderTrackFillPressed", dark ? "#43505A" : "#B8B5A7");
-        SetBrush("SliderTrackValueFill", dark ? "#6DC2B3" : "#3A8879");
-        SetBrush("SliderTrackValueFillPointerOver", dark ? "#84D1C3" : "#499B8B");
-        SetBrush("SliderTrackValueFillPressed", dark ? "#59AD9E" : "#2F7567");
-        SetBrush("SliderThumbBackground", dark ? "#EAF0F2" : "#2F7567");
-        SetBrush("SliderThumbBackgroundPointerOver", dark ? "#FFFFFF" : "#3A8879");
-        SetBrush("SliderThumbBackgroundPressed", dark ? "#CBE6E0" : "#245E52");
-        Resources["SystemAccentColor"] = Color.Parse(dark ? "#6DC2B3" : "#3A8879");
+        SetBrush("SliderTrackValueFill", cyan);
+        SetBrush("SliderTrackValueFillPointerOver", hover);
+        SetBrush("SliderTrackValueFillPressed", emerald);
+        SetBrush("SliderThumbBackground", dark ? "#FFFFFF" : "#2F7567");
+        SetBrush("SliderThumbBackgroundPointerOver", "#FFFFFF");
+        SetBrush("SliderThumbBackgroundPressed", subtle);
+        Resources["SystemAccentColor"] = Color.Parse(cyan);
+
+        // Live UI text size + UI scale across every open window
+        var effectiveFont = ComputeEffectiveUiFontSize();
+        Resources["ControlContentThemeFontSize"] = effectiveFont;
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            foreach (var win in desktop.Windows)
+                win.FontSize = effectiveFont;
+        }
     }
 
     private void SetBrush(string key, string color) =>

@@ -845,7 +845,12 @@ public sealed partial class SetupWindow : Window
         _shapeDrift = setup.ShapeDrift;
         _obstacles = setup.Obstacles;
         _legacySettingsFields = setup.LegacySettingsFields;
-        StarterMode.IsChecked = setup.StartingMode == StartingMode.StarterBotsAndVegetables;
+        var isEvolutionRoster = setup.StartingMode == StartingMode.StarterBotsAndVegetables
+            && (setup.Species.Count == 0
+                || setup.Species.Any(s => s.Name.Equals("Reef grazer", StringComparison.OrdinalIgnoreCase)
+                                       || s.Name.Equals("Sun leaf", StringComparison.OrdinalIgnoreCase)));
+        EvolutionMode.IsChecked = isEvolutionRoster;
+        StarterMode.IsChecked = setup.StartingMode == StartingMode.StarterBotsAndVegetables && !isEvolutionRoster;
         ZerobotMode.IsChecked = setup.StartingMode == StartingMode.Zerobots;
         ZerobotVegetableMode.IsChecked = setup.StartingMode == StartingMode.ZerobotsAndVegetables;
         _rosterCulture = CurrentCulture();

@@ -81,6 +81,17 @@ public sealed partial class MainWindow : Window
     private bool TryHandleGameKeyBinding(KeyEventArgs e, RoutedEventArgs routed)
     {
         if (FocusManager?.GetFocusedElement() is TextBox) return false;
+        if (GamePreferences.Matches("game_menu", e) || (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None))
+        {
+            TogglePauseMenu();
+            return true;
+        }
+        if (IsPauseMenuOpen) return false;
+        if (GamePreferences.Matches("fast_mode", e))
+        {
+            ToolbarFast_Click(this, routed);
+            return true;
+        }
         if (GamePreferences.Matches("stop_follow", e))
         {
             if (Viewport.IsFollowing || _following)
@@ -734,6 +745,13 @@ public sealed partial class MainWindow : Window
         ToolbarSlot10.Content = _fastMode ? "FAST ON" : "FAST OFF";
         AutomationProperties.SetName(ToolbarSlot10, _fastMode ? "FAST MODE ON" : "FAST MODE OFF");
         _viewModel.Status = _fastMode ? "FAST MODE ON" : "FAST MODE OFF";
+        if (_bioFastModeToggle is not null)
+        {
+            _bioFastModeToggle.IsChecked = _fastMode;
+            _bioFastModeToggle.Content = _fastMode ? "Fast On" : "Fast";
+            _bioFastModeToggle.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(_fastMode ? "#5C492E" : "#3D4952"));
+            _bioFastModeToggle.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(_fastMode ? "#DFA255" : "#5D6E7B"));
+        }
     }
 
     private void ToolbarFlicker_Click(object? sender, RoutedEventArgs e)
@@ -3670,10 +3688,22 @@ public sealed partial class MainWindow : Window
         _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/UPDATE";
     }
 
-    private void UpdateRunTimerInterval() =>
-        _runTimer.Interval = _session?.LatestSnapshot.CampaignProgress is not null
-            ? CampaignCycleInterval
-            : TimeSpan.FromMilliseconds(_limitMode ? 67 : (_turbo || _maximumSpeed ? 1 : 16));
+    private void UpdateRunTimerInterval()
+    {
+        if (_runTimer is null) return;
+        if (_session?.LatestSnapshot.CampaignProgress is not null)
+        {
+            _runTimer.Interval = CampaignCycleInterval;
+            return;
+        }
+        var baseMs = _limitMode ? 67.0 : (_turbo || _maximumSpeed ? 1.0 : 16.0);
+        var fpsLimit = IsActive
+            ? GamePreferences.Display.GameplayFpsLimit
+            : GamePreferences.Display.BackgroundFpsLimit;
+        if (fpsLimit > 0 && !_turbo && !_maximumSpeed)
+            baseMs = Math.Max(baseMs, 1000.0 / fpsLimit);
+        _runTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(baseMs, 1.0, 250.0));
+    }
 
     private void Follow_Click(object? sender, RoutedEventArgs e)
     {

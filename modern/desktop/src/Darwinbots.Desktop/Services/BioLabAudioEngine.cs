@@ -140,8 +140,9 @@ public sealed class BioLabAudioEngine : IDisposable
         _masterVolume = Math.Clamp(prefs.MasterVolume, 0f, 1f);
         _musicEnabled = prefs.MusicEnabled;
         _musicVolume = Math.Clamp(prefs.MusicVolume, 0f, 1f);
-        if (prefs.MovementIndex != _composer.CurrentMovementIndex)
-            _composer.SelectMovement(prefs.MovementIndex);
+        _composer.PlaybackMode = prefs.PlaybackMode;
+        if (prefs.TrackIndex != _composer.CurrentTrackIndex)
+            _composer.SelectTrack(prefs.TrackIndex);
         _sfxEnabled = prefs.SfxEnabled;
         _sfxVolume = Math.Clamp(prefs.SfxVolume, 0f, 1f);
         _ambientEnabled = prefs.AmbientEnabled;
@@ -153,13 +154,27 @@ public sealed class BioLabAudioEngine : IDisposable
         _muteWhenUnfocused = prefs.MuteWhenUnfocused;
     }
 
-    public string CurrentMovementTitle => _composer.CurrentMovementTitle;
+    public string CurrentTrackTitle => _composer.CurrentTrackTitle;
+    public int CurrentTrackIndex => _composer.CurrentTrackIndex;
+    public static IReadOnlyList<string> TrackTitles => MoodyClassicalComposer.TrackTitles;
+    public MusicPlaybackMode PlaybackMode
+    {
+        get => _composer.PlaybackMode;
+        set => _composer.PlaybackMode = value;
+    }
+    public event Action<int, string>? TrackChanged
+    {
+        add => _composer.TrackChanged += value;
+        remove => _composer.TrackChanged -= value;
+    }
+    public void SelectTrack(int index) => _composer.SelectTrack(index);
+    public int NextTrack() => _composer.NextTrack();
 
-    public int CurrentMovementIndex => _composer.CurrentMovementIndex;
-
-    public static IReadOnlyList<string> MovementTitles => MoodyClassicalComposer.MovementTitles;
-
-    public void SelectMovement(int index) => _composer.SelectMovement(index);
+    // Back-compat aliases
+    public string CurrentMovementTitle => CurrentTrackTitle;
+    public int CurrentMovementIndex => CurrentTrackIndex;
+    public static IReadOnlyList<string> MovementTitles => TrackTitles;
+    public void SelectMovement(int index) => SelectTrack(index);
 
     public bool IsStreaming => _running;
 

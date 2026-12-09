@@ -116,7 +116,7 @@ public sealed class SetupControlSurfaceTests
             window.Show();
 
             Assert.Equal(WindowState.Maximized, window.WindowState);
-            Assert.Equal(2, window.Species.Count);
+            Assert.Equal(3, window.Species.Count);
             Select(window, window.FindControl<RadioButton>("ZerobotMode")!, "Zerobots");
             Assert.Single(window.Species);
             Assert.Equal("Zerobot", window.Species[0].Name);
@@ -617,7 +617,7 @@ public sealed class SetupControlSurfaceTests
             window.Show();
             try
             {
-                Assert.Equal(2, window.Species.Count);
+                Assert.Equal(3, window.Species.Count);
                 window.FindControl<Button>("LoadSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitFor(() => window.FindControl<TextBlock>("SetupStatus")!.Text == "SETTINGS LOADED");
                 Assert.Empty(window.Species);

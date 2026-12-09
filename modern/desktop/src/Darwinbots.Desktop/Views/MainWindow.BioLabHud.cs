@@ -28,6 +28,8 @@ public sealed partial class MainWindow
     private bool _hyperWarpSuspendsViewport;
 
     private Grid? _bioLabOverlay;
+    private Grid? _bioPauseMenuOverlay;
+    private bool _pauseMenuWasRunning;
     private Border? _bioTopPill;
     private Border? _bioLeftDrawer;
     private Border? _bioRightDrawer;
@@ -35,6 +37,8 @@ public sealed partial class MainWindow
     private TextBlock? _bioPerfOverlayText;
     private Button? _bioLeftToggle;
     private Button? _bioRightToggle;
+    private ToggleButton? _bioFastModeToggle;
+    private Button? _bioSpeedButton;
     private ToggleButton? _bioAutoDirectorToggle;
     private ToggleButton? _bioAudioMuteToggle;
     private Button? _bioFollowButton;
@@ -42,6 +46,7 @@ public sealed partial class MainWindow
     private TextBlock? _bioDirectorBadge;
     private TextBlock? _bioToolStatusText;
     private TextBlock? _bioScoreNowPlayingText;
+    private Button? _bioPlaybackModeButton;
     private Border? _bioLivePulseDot;
     private readonly Dictionary<DishToolMode, (Button Button, string AccentHex)> _dishToolButtons = [];
 
@@ -61,6 +66,8 @@ public sealed partial class MainWindow
             UpdateBioLabFollowButton(isFollowing);
         };
         GamePreferences.Changed += ApplyLiveGraphicsPreferences;
+        Activated += (_, _) => UpdateRunTimerInterval();
+        Deactivated += (_, _) => UpdateRunTimerInterval();
         Closed += (_, _) => GamePreferences.Changed -= ApplyLiveGraphicsPreferences;
         ApplyLiveGraphicsPreferences();
         if (PlayfieldPanel.Child is not Grid playfieldGrid) return;
@@ -107,10 +114,40 @@ public sealed partial class MainWindow
             BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.65f);
             Step_Click(null, new RoutedEventArgs());
         });
+        _bioFastModeToggle = new ToggleButton
+        {
+            Name = "BioLabFastModeToggle",
+            Content = "Fast",
+            IsChecked = _fastMode,
+            FontSize = 11.5,
+            FontWeight = FontWeight.SemiBold,
+            Padding = new Thickness(9, 5),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse(_fastMode ? "#5C492E" : "#3D4952")),
+            BorderBrush = new SolidColorBrush(Color.Parse(_fastMode ? "#DFA255" : "#5D6E7B")),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")),
+        };
+        ToolTip.SetTip(_bioFastModeToggle, "Fast Mode: skips intermediate visual frames so the pond evolves up to 10x faster.");
+        _bioFastModeToggle.IsCheckedChanged += (_, _) =>
+        {
+            var wantFast = _bioFastModeToggle.IsChecked == true;
+            if (wantFast != _fastMode)
+                ToolbarFast_Click(this, new RoutedEventArgs());
+        };
+        _bioSpeedButton = HudActionButton(FormatHudSpeedLabel(), "#3D4952", "#5D6E7B", (_, _) =>
+        {
+            RuntimeSpeed.SelectedIndex = (RuntimeSpeed.SelectedIndex + 1) % 4;
+            _bioSpeedButton!.Content = FormatHudSpeedLabel();
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.55f);
+        });
+        _bioSpeedButton.Name = "BioLabSpeedButton";
+        ToolTip.SetTip(_bioSpeedButton, "Click to cycle simulation speed (1x -> 5x -> 20x -> Max).");
+
         _bioAutoDirectorToggle = new ToggleButton
         {
             Name = "BioLabAutoDirectorToggle",
-            Content = "Auto-Director",
+            Content = "Auto-Cam",
             FontSize = 11.5,
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(10, 5),
@@ -120,6 +157,7 @@ public sealed partial class MainWindow
             BorderThickness = new Thickness(1),
             Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")),
         };
+        ToolTip.SetTip(_bioAutoDirectorToggle, "Auto-Cam: automatically pans the camera toward active fights, births, and colonies. Click to turn off.");
         _bioAutoDirectorToggle.IsCheckedChanged += (_, _) =>
         {
             _autoDirectorEnabled = _bioAutoDirectorToggle.IsChecked == true;
@@ -158,6 +196,9 @@ public sealed partial class MainWindow
             _bioAudioMuteToggle.Background = new SolidColorBrush(Color.Parse(soundOn ? "#375654" : "#3D4952"));
             if (soundOn) BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
         };
+        var hudMenuBtn = HudActionButton("Menu", "#36414A", "#576874", (_, _) => TogglePauseMenu());
+        hudMenuBtn.Name = "BioLabMenuButton";
+        ToolTip.SetTip(hudMenuBtn, "Open Pause / Game Menu (Esc)");
         var hudSettingsBtn = HudActionButton("Settings", "#36414A", "#576874", (_, _) => OpenGameSettingsFromHud());
         hudSettingsBtn.Name = "BioLabSettingsButton";
         var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
@@ -216,7 +257,7 @@ public sealed partial class MainWindow
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 6,
-                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, hudSettingsBtn, exitHudBtn },
+                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioFastModeToggle, _bioSpeedButton, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, hudSettingsBtn, exitHudBtn, hudMenuBtn },
                     },
                     _bioDirectorBadge,
                 },
@@ -545,6 +586,9 @@ public sealed partial class MainWindow
             Children = { topPill, leftDock, rightDock, _bioPerfOverlayBadge },
         };
         playfieldGrid.Children.Add(_bioLabOverlay);
+
+        _bioPauseMenuOverlay = BuildPauseMenuOverlay();
+        playfieldGrid.Children.Add(_bioPauseMenuOverlay);
         ApplyLiveGraphicsPreferences();
     }
 
@@ -768,6 +812,7 @@ public sealed partial class MainWindow
 
         if (enabled)
         {
+            CameraToolsPanel.Margin = new Thickness(0, 36, 12, 0);
             MainSurfaceGrid.ColumnDefinitions[0].Width = new GridLength(0);
             MainSurfaceGrid.ColumnDefinitions[2].Width = new GridLength(0);
             MainSurfaceGrid.RowDefinitions[0].Height = new GridLength(0);
@@ -781,6 +826,7 @@ public sealed partial class MainWindow
         }
         else
         {
+            CameraToolsPanel.Margin = new Thickness(0, 12, 12, 0);
             Viewport.ActiveDishTool = DishToolMode.None;
             UpdateDishToolButtonHighlights(DishToolMode.None);
             MainSurfaceGrid.ColumnDefinitions[0].Width = new GridLength(250);
@@ -794,23 +840,173 @@ public sealed partial class MainWindow
         }
     }
 
+    private string FormatHudSpeedLabel() => RuntimeSpeed.SelectedIndex switch
+    {
+        1 => "5x",
+        2 => "20x",
+        3 => "Max",
+        _ => "1x",
+    };
+
+    private static string FormatPlaybackModeShort(MusicPlaybackMode mode) => mode switch
+    {
+        MusicPlaybackMode.RepeatTrack => "Repeat",
+        MusicPlaybackMode.Shuffle => "Shuffle",
+        _ => "Cycle",
+    };
+
+    private Grid BuildPauseMenuOverlay()
+    {
+        Button MenuButton(string label, bool primary, Action onClick)
+        {
+            var btn = new Button
+            {
+                Content = label,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(16, 9),
+                CornerRadius = new CornerRadius(7),
+                FontSize = 13.5,
+                FontWeight = FontWeight.SemiBold,
+                Background = new SolidColorBrush(Color.Parse(primary ? "#44926B" : "#38444D")),
+                BorderBrush = new SolidColorBrush(Color.Parse(primary ? "#6CC093" : "#596B78")),
+                BorderThickness = new Thickness(1),
+                Foreground = new SolidColorBrush(Color.Parse("#F5FAF7")),
+            };
+            btn.Click += (_, _) =>
+            {
+                BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.65f);
+                onClick();
+            };
+            return btn;
+        }
+
+        var card = new Border
+        {
+            Width = 320,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Color.Parse("#F22B343B")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#657886")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(24, 22),
+            BoxShadow = BoxShadows.Parse("0 14 36 0 #88000000"),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "Game Menu",
+                        FontFamily = DesktopFonts.Heading,
+                        FontSize = 20,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = new SolidColorBrush(Color.Parse("#F2F7F9")),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = "Press Esc to resume the pond",
+                        FontSize = 11.5,
+                        Foreground = new SolidColorBrush(Color.Parse("#B5C4CD")),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(0, -4, 0, 6),
+                    },
+                    MenuButton("Resume", true, () => SetPauseMenuOpen(false)),
+                    MenuButton("Game Settings", false, () => { SetPauseMenuOpen(false); OpenGameSettingsFromHud(); }),
+                    MenuButton("Save World", false, () => { SetPauseMenuOpen(false); Save_Click(this, new RoutedEventArgs()); }),
+                    MenuButton("Load World", false, () => { SetPauseMenuOpen(false); Load_Click(this, new RoutedEventArgs()); }),
+                    MenuButton("New World / Setup", false, async () => { SetPauseMenuOpen(false); await OpenNewSimulationSetupAsync(); }),
+                    MenuButton("Quit to Desktop", false, () => { SetPauseMenuOpen(false); Close(); }),
+                },
+            },
+        };
+
+        return new Grid
+        {
+            Name = "BioLabPauseMenuOverlay",
+            IsVisible = false,
+            ZIndex = 30,
+            Background = new SolidColorBrush(Color.Parse("#9910161B")),
+            Children = { card },
+        };
+    }
+
+    public bool IsPauseMenuOpen => _bioPauseMenuOverlay?.IsVisible == true;
+
+    public void TogglePauseMenu() => SetPauseMenuOpen(!IsPauseMenuOpen);
+
+    public void SetPauseMenuOpen(bool open)
+    {
+        if (_bioPauseMenuOverlay is null || _bioPauseMenuOverlay.IsVisible == open) return;
+        if (open)
+        {
+            _pauseMenuWasRunning = _runTimer.IsEnabled;
+            if (_pauseMenuWasRunning) Pause_Click(this, new RoutedEventArgs());
+            _bioPauseMenuOverlay.IsVisible = true;
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPause, volume: 0.7f);
+        }
+        else
+        {
+            _bioPauseMenuOverlay.IsVisible = false;
+            if (_pauseMenuWasRunning && _session is not null)
+                Run_Click(this, new RoutedEventArgs());
+            _pauseMenuWasRunning = false;
+        }
+    }
+
     private Border BuildBioLabAudioCard(IBrush muted)
     {
         var audio = BioLabAudioEngine.Shared;
         _bioScoreNowPlayingText = new TextBlock
         {
             Name = "BioLabScoreNowPlayingText",
-            Text = $"♪ {audio.CurrentMovementTitle}",
+            Text = $"♪ {audio.CurrentTrackTitle}",
             FontSize = 11,
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(Color.Parse("#D7E7E4")),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
 
+        var nextTrackBtn = HudActionButton("Next", "#3A464F", "#596A76", (_, _) =>
+        {
+            var next = audio.NextTrack();
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { TrackIndex = next }, persist: false);
+            _bioScoreNowPlayingText.Text = $"♪ {audio.CurrentTrackTitle}";
+        });
+        nextTrackBtn.Padding = new Thickness(7, 3);
+        nextTrackBtn.FontSize = 10.5;
+        ToolTip.SetTip(nextTrackBtn, "Skip to the next song in the soundtrack");
+
+        _bioPlaybackModeButton = HudActionButton(FormatPlaybackModeShort(audio.PlaybackMode), "#3A464F", "#596A76", (_, _) =>
+        {
+            var nextMode = audio.PlaybackMode switch
+            {
+                MusicPlaybackMode.CyclePlaylist => MusicPlaybackMode.RepeatTrack,
+                MusicPlaybackMode.RepeatTrack => MusicPlaybackMode.Shuffle,
+                _ => MusicPlaybackMode.CyclePlaylist,
+            };
+            audio.PlaybackMode = nextMode;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { PlaybackMode = nextMode }, persist: false);
+            _bioPlaybackModeButton!.Content = FormatPlaybackModeShort(nextMode);
+        });
+        _bioPlaybackModeButton.Padding = new Thickness(7, 3);
+        _bioPlaybackModeButton.FontSize = 10.5;
+        ToolTip.SetTip(_bioPlaybackModeButton, "Cycle Playlist -> Repeat Track -> Shuffle");
+
+        var trackControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            Children = { nextTrackBtn, _bioPlaybackModeButton },
+        };
+
         var musicToggle = new CheckBox
         {
             Name = "BioLabMusicToggle",
-            Content = "Classical Score",
+            Content = "Soundtrack",
             IsChecked = audio.MusicEnabled,
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
@@ -860,7 +1056,7 @@ public sealed partial class MainWindow
                 Children =
                 {
                     _bioScoreNowPlayingText,
-                    new TextBlock { Text = "Chamber piano, cello & muted strings", FontSize = 10, Foreground = muted },
+                    trackControls,
                     musicToggle,
                     musicSlider,
                     sfxToggle,
@@ -880,16 +1076,30 @@ public sealed partial class MainWindow
 
     private void ApplyLiveGraphicsPreferences()
     {
+        var disp = GamePreferences.Display;
         var gfx = GamePreferences.Graphics;
         var acc = GamePreferences.Accessibility;
         var hud = GamePreferences.Interface;
 
+        Viewport.DishBrightness = disp.BrightnessPercent / 100.0;
         Viewport.RenderSkins = gfx.OrganicMicroscopy;
         Viewport.AmbientWaterMotion = gfx.AmbientWaterMotion && !acc.DisableFluidShimmer;
         Viewport.ShowShotImpacts = gfx.ShowShotImpacts && !acc.DisableImpactFlashes;
         Viewport.ShowSelectedVision = gfx.ShowVisionCones;
         Viewport.ShowDeathPoffs = gfx.ShowDeathPoffs;
         Viewport.ShowResourceGauges = gfx.ShowResourceGauges;
+        Viewport.ShowVignette = gfx.ShowVignette;
+        Viewport.DisableCellPulse = acc.DisableCellPulse;
+        Viewport.HighContrastMode = acc.HighContrastMode;
+        Viewport.ColorblindMode = acc.ColorblindMode;
+
+        // Live HUD Preset switching (Classic Lab vs Bio-Lab Full / Minimal)
+        if (_bioLabOverlay is not null)
+        {
+            var wantBioHud = hud.HudPreset != HudPresetOption.ClassicLab;
+            if (wantBioHud != _bioLabHudActive && IsVisible)
+                SetBioLabHudMode(wantBioHud);
+        }
 
         var opacity = Math.Clamp(hud.HudOpacityPercent / 100.0, 0.4, 1.0);
         if (_bioTopPill is not null)
@@ -921,6 +1131,11 @@ public sealed partial class MainWindow
             _bioAudioMuteToggle.IsChecked = soundOn;
             _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
         }
+        if (_bioScoreNowPlayingText is not null)
+            _bioScoreNowPlayingText.Text = $"♪ {BioLabAudioEngine.Shared.CurrentTrackTitle}";
+        if (_bioPlaybackModeButton is not null)
+            _bioPlaybackModeButton.Content = FormatPlaybackModeShort(BioLabAudioEngine.Shared.PlaybackMode);
+        UpdateRunTimerInterval();
     }
 
     private async void OpenGameSettingsFromHud()
@@ -1042,8 +1257,13 @@ public sealed partial class MainWindow
         BioLabAudioEngine.Shared.ObserveSnapshot(snapshot);
         if (_bioScoreNowPlayingText is not null)
         {
-            var title = $"♪ {BioLabAudioEngine.Shared.CurrentMovementTitle}";
+            var title = $"♪ {BioLabAudioEngine.Shared.CurrentTrackTitle}";
             if (_bioScoreNowPlayingText.Text != title) _bioScoreNowPlayingText.Text = title;
+        }
+        if (_bioSpeedButton is not null)
+        {
+            var speedText = FormatHudSpeedLabel();
+            if (_bioSpeedButton.Content as string != speedText) _bioSpeedButton.Content = speedText;
         }
         if (_autoDirectorEnabled) ApplyAutoDirector(snapshot);
         if (!_bioLabHudActive) return;
@@ -1115,7 +1335,9 @@ public sealed partial class MainWindow
         Viewport.ApplyDirectorTarget(target);
         if (_bioDirectorBadge is not null)
         {
-            _bioDirectorBadge.Text = target.Headline;
+            _bioDirectorBadge.Text = target.Headline
+                .Replace("AUTO-DIRECTOR", "AUTO-CAM", StringComparison.OrdinalIgnoreCase)
+                .Replace("motile", "active", StringComparison.OrdinalIgnoreCase);
             _bioDirectorBadge.IsVisible = true;
         }
     }

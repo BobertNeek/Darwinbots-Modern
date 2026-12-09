@@ -24,7 +24,7 @@ public sealed class ControlSurfaceBindingTests
             // Compact setup + General tab audio/graphics/controls routes.
             new Surface("SetupWindow.axaml", typeof(SetupWindow), 29),
             new Surface("AdvancedSettingsWindow.axaml", typeof(AdvancedSettingsWindow), 4),
-            new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 11),
+            new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 12),
             new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 3),
             // Includes selecting the starting recipe, saving/loading a draft, and syncing raw RPN from Snap-In Genes.
             new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 8),

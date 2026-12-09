@@ -177,15 +177,24 @@
             </StackPanel></Border>
 
             <Border Classes="card"><StackPanel Spacing="11">
-              <TextBlock Classes="section" Text="CLASSICAL CHAMBER SCORE"/>
+              <TextBlock Classes="section" Text="SOUNDTRACK"/>
               <Grid ColumnDefinitions="155,*,48" ColumnSpacing="10">
-                <CheckBox x:Name="ClassicalScoreEnabled" Content="Music" VerticalAlignment="Center" Tag="Classical Chamber Score|Procedural felt upright piano, bowed cello, and muted strings in concert-hall reverb.|Applies Live"/>
-                <Slider Grid.Column="1" x:Name="MusicVolumeSlider" Minimum="0" Maximum="100" VerticalAlignment="Center" Tag="Music Volume|Balances the moody classical chamber soundtrack.|Applies Live"/>
+                <CheckBox x:Name="ClassicalScoreEnabled" Content="Music" VerticalAlignment="Center" Tag="Soundtrack Music|Enables the procedural classical soundtrack (felt piano, harpsichord, cello, strings, and celesta).|Applies Live"/>
+                <Slider Grid.Column="1" x:Name="MusicVolumeSlider" Minimum="0" Maximum="100" VerticalAlignment="Center" Tag="Music Volume|Balances the soundtrack relative to pond sound effects and ambience.|Applies Live"/>
                 <TextBlock Grid.Column="2" x:Name="MusicVolumeLabel" Text="55%" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="{x:Static typography:DesktopFonts.Inspector}"/>
               </Grid>
+              <Grid ColumnDefinitions="155,*,Auto" ColumnSpacing="10">
+                <TextBlock Text="Track" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" x:Name="ScoreMovementSelector" HorizontalAlignment="Stretch" Tag="Current Track|Select any song in the classical soundtrack to play immediately. Each piece has its own tempo, meter, melody, and instruments.|Applies Live"/>
+                <Button Grid.Column="2" x:Name="NextTrackButton" Content="Next" Click="NextTrack_Click" Tag="Next Track|Skips immediately to the next track in the playlist (or a random track when Shuffle is active).|Applies Live"/>
+              </Grid>
               <Grid ColumnDefinitions="155,*" ColumnSpacing="10">
-                <TextBlock Text="Movement" VerticalAlignment="Center"/>
-                <ComboBox Grid.Column="1" x:Name="ScoreMovementSelector" HorizontalAlignment="Stretch" Tag="Chamber Movement|Jump straight to any of the four brooding minor-key classical movements.|Applies Live"/>
+                <TextBlock Text="Playback" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" x:Name="MusicPlaybackModeBox" HorizontalAlignment="Stretch" Tag="Playback Mode|Cycle Playlist plays through all songs in order (default). Repeat Track loops the selected song. Shuffle plays tracks in random order.|Applies Live">
+                  <ComboBoxItem Content="Cycle Playlist"/>
+                  <ComboBoxItem Content="Repeat Track"/>
+                  <ComboBoxItem Content="Shuffle"/>
+                </ComboBox>
               </Grid>
             </StackPanel></Border>
 

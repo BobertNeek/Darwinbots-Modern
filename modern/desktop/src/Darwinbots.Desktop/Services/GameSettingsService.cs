@@ -7,6 +7,7 @@ namespace Darwinbots.Desktop.Services;
 public enum DisplayModeOption { BorderlessWindowed, Windowed, Fullscreen }
 public enum GraphicsPresetOption { Low, Medium, High, Ultra, Custom }
 public enum AudioDynamicRangeOption { Standard, WideConcertHall, NightMode }
+public enum MusicPlaybackMode { CyclePlaylist, RepeatTrack, Shuffle }
 public enum HudPresetOption { FullBioLab, Minimal, ClassicLab }
 public enum PerfOverlayModeOption { Off, FpsOnly, Detailed }
 public enum OverlayCornerOption { TopLeft, TopRight, BottomLeft, BottomRight }
@@ -65,7 +66,14 @@ public sealed record AudioPreferences
     public float MasterVolume { get; init; } = 0.85f;
     public bool MusicEnabled { get; init; } = true;
     public float MusicVolume { get; init; } = 0.55f;
-    public int MovementIndex { get; init; } = 0;
+    public int TrackIndex { get; init; } = 0;
+    public MusicPlaybackMode PlaybackMode { get; init; } = MusicPlaybackMode.CyclePlaylist;
+    [JsonIgnore]
+    public int MovementIndex
+    {
+        get => TrackIndex;
+        init => TrackIndex = value;
+    }
     public bool SfxEnabled { get; init; } = true;
     public float SfxVolume { get; init; } = 0.65f;
     public bool AmbientEnabled { get; init; } = true;
@@ -377,14 +385,16 @@ public static class GamePreferences
 
     public static List<KeyBindingEntry> CreateDefaultBindings() =>
     [
+        new("game_menu", "Interface", "Open / Close Game Menu", Key.Escape),
         new("play_pause", "Playback", "Play / Pause Simulation", Key.Space, KeyModifiers.None, Key.P),
         new("step_tick", "Playback", "Step Single Cycle", Key.S, KeyModifiers.None, Key.OemPeriod),
+        new("fast_mode", "Playback", "Toggle Fast Mode", Key.T),
         new("follow_toggle", "Camera", "Follow / Stop Following Cell", Key.F),
-        new("stop_follow", "Camera", "Stop Following / Clear Tool", Key.Escape),
+        new("stop_follow", "Camera", "Stop Following / Clear Tool", Key.X),
         new("fit_world", "Camera", "Fit Entire Pond", Key.D0, KeyModifiers.None, Key.Home),
         new("zoom_in", "Camera", "Zoom In", Key.OemPlus, KeyModifiers.None, Key.Add),
         new("zoom_out", "Camera", "Zoom Out", Key.OemMinus, KeyModifiers.None, Key.Subtract),
-        new("auto_director", "Camera", "Toggle Auto-Director Camera", Key.A),
+        new("auto_director", "Camera", "Toggle Auto-Cam", Key.A),
         new("toggle_hud", "Interface", "Toggle Bio-Lab HUD / Classic Lab", Key.H, KeyModifiers.None, Key.F11),
         new("open_settings", "Interface", "Open Game Settings", Key.G, KeyModifiers.Control),
         new("mute_audio", "Audio", "Mute / Unmute All Audio", Key.M),

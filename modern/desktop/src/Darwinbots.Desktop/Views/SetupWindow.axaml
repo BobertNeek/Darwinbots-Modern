@@ -231,21 +231,21 @@
             </Style>
           </Grid.Styles>
           <RadioButton x:Name="EvolutionMode" Classes="culture" Grid.Row="0" Grid.ColumnSpan="3"
-                       GroupName="Mode" Click="Mode_Checked" AutomationProperties.Name="Evolution pond"
+                       GroupName="Mode" IsChecked="True" Click="Mode_Checked" AutomationProperties.Name="Evolution pond"
                        AutomationProperties.HelpText="Start with a small population that can have offspring early.">
             <StackPanel Spacing="4" Margin="0,0,26,0">
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <TextBlock Text="Evolution Pond" FontFamily="{x:Static typography:DesktopFonts.Heading}"
                            FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                 <Border Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="7,1.5" VerticalAlignment="Center">
-                  <TextBlock Text="Recommended" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyanBrush}"/>
+                  <TextBlock Text="Recommended · Default" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyanBrush}"/>
                 </Border>
               </StackPanel>
               <TextBlock Text="48 founders. Watch families grow as cells reproduce, mutate, and compete."
                          TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Row="1" Grid.Column="0" GroupName="Mode" IsChecked="True" Click="Mode_Checked"
+          <RadioButton x:Name="StarterMode" Classes="culture" Grid.Row="1" Grid.Column="0" GroupName="Mode" Click="Mode_Checked"
                        AutomationProperties.Name="Plants and animals" AutomationProperties.HelpText="Start with active cells and plants they can eat." ToolTip.Tip="Start with active cells and plants they can eat.">
             <StackPanel Spacing="5">
               <Border Width="42" Height="32" CornerRadius="6" Background="{DynamicResource FieldBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" HorizontalAlignment="Left" Padding="4,2">

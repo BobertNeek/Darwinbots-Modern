@@ -1,37 +1,62 @@
 namespace Darwinbots.Desktop.Services;
 
 /// <summary>
-/// Real-time procedural moody classical chamber score synthesizer (44.1 kHz stereo).
-/// Combines a warm felt upright piano, expressive bowed cello, muted string ensemble,
-/// and a stereo Schroeder concert-hall reverb across four evolving minor-key movements
-/// inspired by Satie, Chopin, and Arvo Pärt.
+/// Real-time procedural classical soundtrack synthesizer (44.1 kHz stereo).
+/// Synthesizes five genuinely distinct classical pieces with different meters, tempos,
+/// composed melodic themes, and instrumental timbres (felt upright piano, plucked baroque
+/// harpsichord, expressive bowed cello, lush string quartet, and crystalline celesta),
+/// plus playlist cycling, single-track repeat, and shuffle playback modes.
 /// </summary>
 public sealed class MoodyClassicalComposer
 {
     public const int SampleRate = 44_100;
 
-    private readonly struct MovementDef(
-        string title,
-        double bpm,
-        int[][] chords,          // Each chord is [bassMidi, lowMid, mid, upper]
-        int[] melodyPool,        // Expressive upper-register melodic pitches
-        int[][] arpeggioPattern, // Step offsets into the active chord
-        int barsPerChord)
+    private enum TrackStyle
     {
-        public string Title { get; } = title;
-        public double Bpm { get; } = bpm;
-        public int[][] Chords { get; } = chords;
-        public int[] MelodyPool { get; } = melodyPool;
-        public int[][] ArpeggioPattern { get; } = arpeggioPattern;
-        public int BarsPerChord { get; } = barsPerChord;
+        NocturnePiano,
+        BaroqueHarpsichord,
+        AdagioStrings,
+        GymnopedieCelesta,
+        ScherzoWaltz,
     }
 
-    private sealed class PianoVoice
+    private enum VoiceTimbre
+    {
+        FeltPiano,
+        Harpsichord,
+        CelestaBell,
+        Pizzicato,
+    }
+
+    private readonly struct TrackDef(
+        string title,
+        TrackStyle style,
+        double bpm,
+        int stepsPerBar,
+        double stepBeats,
+        int[][] chords,          // Each chord: [bassMidi, lowMid, mid, upper, top]
+        int[] composedMelody,    // Fixed melodic motif per step (0 = rest, >0 = MIDI pitch)
+        int[][] pattern,         // Accompaniment chord-slot offsets
+        int phrasesBeforeAdvance)
+    {
+        public string Title { get; } = title;
+        public TrackStyle Style { get; } = style;
+        public double Bpm { get; } = bpm;
+        public int StepsPerBar { get; } = stepsPerBar;
+        public double StepBeats { get; } = stepBeats;
+        public int[][] Chords { get; } = chords;
+        public int[] ComposedMelody { get; } = composedMelody;
+        public int[][] Pattern { get; } = pattern;
+        public int PhrasesBeforeAdvance { get; } = phrasesBeforeAdvance;
+    }
+
+    private sealed class PluckedVoice
     {
         public bool Active;
+        public VoiceTimbre Timbre;
         public double Phase1, Phase2, Phase3, Phase4;
         public double Inc1, Inc2, Inc3, Inc4;
-        public double Env, DecayRate, Attack;
+        public double Env, DecayRate, Attack, AttackStep;
         public double Velocity;
         public double PanL, PanR;
         public double LpState;
@@ -43,12 +68,13 @@ public sealed class MoodyClassicalComposer
     {
         public bool Active;
         public double TargetFreq, CurrentFreq;
-        public double Phase, SubPhase;
+        public double Phase;
         public double VibPhase;
         public double Env, TargetEnv;
         public double Lp1, Lp2;
+        public double Cutoff = 0.12;
         public int HoldSamples, AgeSamples;
-        public double PanL, PanR;
+        public double PanL = 0.78, PanR = 0.62;
     }
 
     private sealed class StringPadVoice
@@ -61,166 +87,287 @@ public sealed class MoodyClassicalComposer
         public double PanL, PanR;
     }
 
-    private sealed class CombFilter
+    private sealed class CombFilter(int delaySamples, float feedback, float damp)
     {
-        private readonly float[] _buf;
+        private readonly float[] _buf = new float[delaySamples];
         private int _idx;
         private float _lp;
-        private readonly float _feedback;
-        private readonly float _damp;
-
-        public CombFilter(int delaySamples, float feedback, float damp)
-        {
-            _buf = new float[delaySamples];
-            _feedback = feedback;
-            _damp = damp;
-        }
 
         public float Process(float input)
         {
             var outVal = _buf[_idx];
-            _lp = outVal * (1f - _damp) + _lp * _damp;
-            _buf[_idx] = input + _lp * _feedback;
+            _lp = outVal * (1f - damp) + _lp * damp;
+            _buf[_idx] = input + _lp * feedback;
             if (++_idx >= _buf.Length) _idx = 0;
             return outVal;
         }
     }
 
-    private sealed class AllPassFilter
+    private sealed class AllPassFilter(int delaySamples, float gain = 0.5f)
     {
-        private readonly float[] _buf;
+        private readonly float[] _buf = new float[delaySamples];
         private int _idx;
-        private readonly float _gain;
-
-        public AllPassFilter(int delaySamples, float gain = 0.5f)
-        {
-            _buf = new float[delaySamples];
-            _gain = gain;
-        }
 
         public float Process(float input)
         {
             var bufOut = _buf[_idx];
             var outVal = -input + bufOut;
-            _buf[_idx] = input + bufOut * _gain;
+            _buf[_idx] = input + bufOut * gain;
             if (++_idx >= _buf.Length) _idx = 0;
             return outVal;
         }
     }
 
-    // Four brooding, intimate minor-key chamber movements
-    private static readonly MovementDef[] Movements =
+    // Five genuinely distinct classical pieces: distinct keys, meters, tempos, timbres, and melodies.
+    private static readonly TrackDef[] Tracks =
     [
+        // 0: Slow, intimate Chopin-style 6/8 felt piano & cello nocturne (58 BPM)
         new(
             "Nocturne in D Minor",
-            60.0,
+            TrackStyle.NocturnePiano,
+            bpm: 58.0,
+            stepsPerBar: 6,
+            stepBeats: 0.5,
+            chords:
             [
-                [38, 50, 57, 64, 65], // Dm9
+                [38, 50, 57, 62, 65], // Dm
                 [34, 46, 53, 57, 62], // Bbmaj7
                 [43, 50, 55, 58, 65], // Gm7
                 [45, 52, 57, 61, 64], // A7
-                [38, 50, 57, 62, 65], // Dm
-                [36, 48, 55, 62, 64], // Csus2
+                [38, 50, 57, 64, 65], // Dm9
+                [36, 48, 55, 60, 64], // C
                 [34, 46, 53, 60, 62], // Bbadd9
-                [45, 52, 57, 62, 64], // Asus4
+                [45, 52, 57, 61, 64], // A7
             ],
-            [69, 70, 72, 74, 76, 77, 81, 65, 67, 64], // D minor lyrical upper register
-            [[1, 2, 3, 4, 3, 2], [1, 3, 2, 4, 2, 3]],
-            1),
-        new(
-            "Microscope Elegy (G Minor)",
-            56.0,
+            composedMelody:
             [
-                [43, 50, 55, 58, 69], // Gm9
-                [39, 46, 55, 58, 62], // Ebmaj7
-                [36, 48, 55, 58, 63], // Cm7
-                [38, 50, 57, 60, 66], // D7
-                [43, 50, 58, 62, 67], // Gm
-                [41, 48, 53, 57, 65], // F6
-                [39, 46, 55, 62, 63], // Ebmaj7
-                [38, 50, 55, 57, 62], // Dsus4
+                69, 0, 0, 74, 0, 72,
+                70, 0, 69, 65, 0, 0,
+                67, 0, 70, 74, 0, 72,
+                69, 0, 0, 64, 0, 0,
+                77, 0, 76, 74, 0, 72,
+                76, 0, 74, 72, 0, 67,
+                70, 0, 74, 72, 0, 69,
+                69, 0, 67, 64, 0, 0,
             ],
-            [74, 75, 77, 79, 81, 82, 70, 72, 69, 67],
-            [[1, 2, 4, 3, 2, 3], [1, 2, 3, 4, 2, 1]],
-            1),
+            pattern: [[1, 2, 3, 4, 3, 2], [1, 3, 2, 4, 2, 3]],
+            phrasesBeforeAdvance: 2),
+
+        // 1: Brisk Bach-style 4/4 plucked harpsichord prelude (112 BPM, 8th-note baroque motor)
         new(
-            "Still Water (A Minor)",
-            58.0,
+            "Baroque Prelude in G Minor",
+            TrackStyle.BaroqueHarpsichord,
+            bpm: 112.0,
+            stepsPerBar: 8,
+            stepBeats: 0.5,
+            chords:
             [
-                [45, 52, 57, 60, 71], // Am9
-                [41, 48, 53, 57, 64], // Fmaj7
-                [38, 50, 57, 60, 64], // Dm9
-                [40, 47, 52, 57, 59], // Esus4
-                [45, 52, 60, 64, 67], // Am7
-                [43, 50, 55, 59, 64], // G6
-                [41, 48, 57, 60, 64], // Fmaj7
-                [40, 47, 52, 56, 62], // E7
-            ],
-            [76, 77, 79, 81, 83, 84, 72, 74, 71, 69],
-            [[1, 3, 4, 2, 3, 4], [1, 2, 4, 3, 4, 2]],
-            1),
-        new(
-            "Petri Glass Reverie (C Minor)",
-            54.0,
-            [
-                [36, 48, 55, 58, 62], // Cm9
-                [32, 44, 51, 55, 60], // Abmaj7
-                [41, 48, 53, 56, 63], // Fm7
-                [43, 50, 55, 59, 62], // G7
+                [43, 55, 58, 62, 67], // Gm
+                [42, 54, 57, 62, 66], // D/F#
+                [43, 55, 58, 62, 67], // Gm
                 [36, 48, 55, 60, 63], // Cm
-                [34, 46, 53, 60, 62], // Bbadd9
-                [32, 44, 51, 58, 60], // Abadd9
-                [43, 50, 55, 60, 62], // Gsus4
+                [41, 53, 57, 60, 65], // F
+                [34, 46, 53, 58, 62], // Bb
+                [39, 51, 55, 58, 63], // Eb
+                [38, 50, 57, 60, 66], // D7
             ],
-            [72, 74, 75, 77, 79, 80, 67, 68, 70, 63],
-            [[1, 2, 3, 4, 3, 1], [1, 4, 3, 2, 3, 4]],
-            1),
+            composedMelody:
+            [
+                74, 79, 77, 75, 74, 72, 70, 69,
+                70, 74, 72, 70, 69, 66, 69, 74,
+                79, 77, 75, 74, 75, 79, 82, 79,
+                75, 72, 74, 75, 79, 75, 74, 72,
+                77, 74, 72, 70, 72, 77, 81, 77,
+                74, 70, 69, 67, 70, 74, 77, 74,
+                75, 70, 67, 70, 75, 79, 77, 75,
+                74, 72, 70, 69, 66, 69, 72, 74,
+            ],
+            pattern: [[1, 2, 3, 4, 2, 3, 4, 3], [1, 3, 2, 4, 3, 2, 1, 2]],
+            phrasesBeforeAdvance: 3),
+
+        // 2: Deep, slow cinematic 4/4 string quartet & singing cello Adagio (44 BPM, almost no piano)
+        new(
+            "Adagio for Strings (C Minor)",
+            TrackStyle.AdagioStrings,
+            bpm: 44.0,
+            stepsPerBar: 4,
+            stepBeats: 1.0,
+            chords:
+            [
+                [36, 48, 55, 60, 63], // Cm
+                [35, 47, 55, 62, 65], // G7/B
+                [36, 48, 55, 60, 67], // Cm
+                [32, 44, 51, 56, 63], // Ab
+                [41, 53, 56, 60, 65], // Fm
+                [36, 48, 55, 60, 63], // Cm/G
+                [38, 50, 56, 59, 65], // Dm7b5
+                [43, 50, 55, 59, 62], // G
+            ],
+            composedMelody:
+            [
+                67, 0, 68, 67,
+                65, 0, 62, 0,
+                63, 0, 67, 72,
+                75, 0, 72, 68,
+                72, 0, 70, 68,
+                67, 0, 63, 0,
+                65, 63, 62, 60,
+                62, 0, 59, 0,
+            ],
+            pattern: [[1, 0, 3, 0]],
+            phrasesBeforeAdvance: 2),
+
+        // 3: Minimalist Satie-inspired 3/4 waltz with crystalline celesta bells (76 BPM)
+        new(
+            "Gymnopédie Waltz (A Minor)",
+            TrackStyle.GymnopedieCelesta,
+            bpm: 76.0,
+            stepsPerBar: 3,
+            stepBeats: 1.0,
+            chords:
+            [
+                [45, 57, 60, 64, 71], // Am9
+                [41, 53, 57, 60, 64], // Fmaj7
+                [45, 57, 60, 64, 71], // Am9
+                [41, 53, 57, 60, 64], // Fmaj7
+                [38, 50, 57, 60, 64], // Dm9
+                [40, 52, 55, 59, 64], // Em7
+                [41, 53, 57, 60, 67], // Fadd9
+                [40, 52, 56, 59, 64], // E7
+            ],
+            composedMelody:
+            [
+                0, 76, 79,
+                77, 76, 72,
+                0, 71, 72,
+                76, 0, 0,
+                0, 74, 77,
+                76, 74, 71,
+                0, 72, 76,
+                71, 0, 0,
+            ],
+            pattern: [[0, 2, 0]],
+            phrasesBeforeAdvance: 3),
+
+        // 4: Lively, kinetic 3/4 chamber Scherzo with crisp pizzicato strings & agile melody (128 BPM)
+        new(
+            "Scherzo in E Minor",
+            TrackStyle.ScherzoWaltz,
+            bpm: 128.0,
+            stepsPerBar: 6,
+            stepBeats: 0.5,
+            chords:
+            [
+                [40, 52, 55, 59, 64], // Em
+                [47, 54, 59, 63, 66], // B7
+                [40, 52, 55, 59, 64], // Em
+                [45, 52, 57, 60, 64], // Am
+                [43, 55, 59, 62, 67], // G
+                [38, 50, 54, 57, 62], // D
+                [36, 48, 55, 60, 64], // C
+                [47, 54, 57, 59, 63], // B7
+            ],
+            composedMelody:
+            [
+                76, 0, 79, 78, 76, 71,
+                75, 0, 78, 76, 75, 71,
+                76, 79, 83, 0, 79, 76,
+                81, 0, 79, 76, 72, 0,
+                79, 0, 83, 81, 79, 74,
+                78, 0, 81, 79, 78, 74,
+                76, 72, 76, 79, 76, 72,
+                75, 0, 71, 75, 78, 0,
+            ],
+            pattern: [[0, 0, 2, 3, 2, 0]],
+            phrasesBeforeAdvance: 3),
     ];
 
-    private readonly PianoVoice[] _piano = Enumerable.Range(0, 18).Select(_ => new PianoVoice()).ToArray();
+    private readonly PluckedVoice[] _voices = Enumerable.Range(0, 22).Select(_ => new PluckedVoice()).ToArray();
     private readonly CelloVoice _cello = new();
     private readonly StringPadVoice[] _strings = Enumerable.Range(0, 5).Select(_ => new StringPadVoice()).ToArray();
 
-    // Stereo Schroeder concert-hall reverb (prime delay lengths, asymmetric L/R for width)
+    // Stereo Schroeder concert-hall reverb
     private readonly CombFilter[] _combsL =
     [
-        new(1557, 0.83f, 0.34f),
-        new(1617, 0.81f, 0.36f),
-        new(1491, 0.84f, 0.32f),
-        new(1422, 0.82f, 0.38f),
+        new(1557, 0.81f, 0.34f),
+        new(1617, 0.79f, 0.36f),
+        new(1491, 0.82f, 0.32f),
+        new(1422, 0.80f, 0.38f),
     ];
     private readonly CombFilter[] _combsR =
     [
-        new(1583, 0.83f, 0.34f),
-        new(1641, 0.81f, 0.36f),
-        new(1515, 0.84f, 0.32f),
-        new(1447, 0.82f, 0.38f),
+        new(1583, 0.81f, 0.34f),
+        new(1641, 0.79f, 0.36f),
+        new(1515, 0.82f, 0.32f),
+        new(1447, 0.80f, 0.38f),
     ];
     private readonly AllPassFilter[] _allPassL = [new(556, 0.5f), new(441, 0.5f)];
     private readonly AllPassFilter[] _allPassR = [new(579, 0.5f), new(463, 0.5f)];
 
-    private int _movementIdx;
+    private readonly object _sync = new();
+    private int _trackIdx;
     private int _chordIdx;
     private int _stepInBar;
     private int _phraseCount;
-    private double _samplesUntilNextStep = 1200; // Soft immediate entry
+    private MusicPlaybackMode _playbackMode = MusicPlaybackMode.CyclePlaylist;
+    private double _samplesUntilNextStep = 600;
     private uint _rng = 0x5EED_C1A5u;
-    private float _intensity = 0.35f; // Gently tracks pond activity (0.15 quiet .. 0.85 bustling)
-    private int _lastMelodyMidi = 74;
+    private float _intensity = 0.35f;
 
-    public static IReadOnlyList<string> MovementTitles { get; } = Movements.Select(m => m.Title).ToArray();
+    public static IReadOnlyList<string> TrackTitles { get; } = Tracks.Select(m => m.Title).ToArray();
+    public static IReadOnlyList<string> MovementTitles => TrackTitles;
 
-    public string CurrentMovementTitle => Movements[_movementIdx].Title;
+    public string CurrentTrackTitle => Tracks[_trackIdx].Title;
+    public int CurrentTrackIndex => _trackIdx;
 
-    public int CurrentMovementIndex => _movementIdx;
+    // Back-compat aliases
+    public string CurrentMovementTitle => CurrentTrackTitle;
+    public int CurrentMovementIndex => CurrentTrackIndex;
 
-    public void SelectMovement(int index)
+    public MusicPlaybackMode PlaybackMode
     {
-        if (index < 0 || index >= Movements.Length) return;
-        _movementIdx = index;
-        _chordIdx = 0;
-        _stepInBar = 0;
-        _samplesUntilNextStep = 600;
+        get => _playbackMode;
+        set => _playbackMode = value;
+    }
+
+    public event Action<int, string>? TrackChanged;
+
+    public void SelectTrack(int index)
+    {
+        if (index < 0 || index >= Tracks.Length) return;
+        string title;
+        lock (_sync)
+        {
+            _trackIdx = index;
+            _chordIdx = 0;
+            _stepInBar = 0;
+            _phraseCount = 0;
+            _samplesUntilNextStep = 450; // Audible immediate start (~10ms)
+            DampAllVoicesLocked();
+            title = Tracks[_trackIdx].Title;
+        }
+        TrackChanged?.Invoke(index, title);
+    }
+
+    public void SelectMovement(int index) => SelectTrack(index);
+
+    public int NextTrack()
+    {
+        int next;
+        string title;
+        lock (_sync)
+        {
+            next = PickNextTrackIndexLocked(_playbackMode == MusicPlaybackMode.Shuffle);
+            _trackIdx = next;
+            _chordIdx = 0;
+            _stepInBar = 0;
+            _phraseCount = 0;
+            _samplesUntilNextStep = 450;
+            DampAllVoicesLocked();
+            title = Tracks[_trackIdx].Title;
+        }
+        TrackChanged?.Invoke(next, title);
+        return next;
     }
 
     public void SetPondIntensity(float intensity) =>
@@ -234,283 +381,425 @@ public sealed class MoodyClassicalComposer
             return;
         }
 
-        var frames = interleavedStereo.Length / 2;
-        for (var f = 0; f < frames; f++)
+        int? trackAdvancedTo = null;
+        string? trackAdvancedTitle = null;
+
+        lock (_sync)
         {
-            if (_samplesUntilNextStep <= 0)
+            var style = Tracks[_trackIdx].Style;
+            var reverbSendScale = style switch
             {
-                AdvanceScoreStep();
-            }
-            _samplesUntilNextStep -= 1.0;
-
-            double dryL = 0, dryR = 0;
-            double sendL = 0, sendR = 0;
-
-            // 1. Felt Chamber Piano voices
-            for (var i = 0; i < _piano.Length; i++)
+                TrackStyle.AdagioStrings => 0.78,
+                TrackStyle.GymnopedieCelesta => 0.70,
+                TrackStyle.BaroqueHarpsichord => 0.34,
+                TrackStyle.ScherzoWaltz => 0.36,
+                _ => 0.56,
+            };
+            var stringScale = style switch
             {
-                var v = _piano[i];
-                if (!v.Active) continue;
+                TrackStyle.AdagioStrings => 0.24 + _intensity * 0.12,
+                TrackStyle.BaroqueHarpsichord => 0.0,
+                TrackStyle.ScherzoWaltz => 0.04,
+                TrackStyle.GymnopedieCelesta => 0.05,
+                _ => 0.075 + _intensity * 0.07,
+            };
 
-                v.AgeSamples++;
-                if (v.Attack < 1.0) v.Attack = Math.Min(1.0, v.Attack + 0.0065); // Soft felt hammer attack (~3.5ms)
-                v.Env *= v.DecayRate;
-                if (v.Env < 0.00025)
+            var frames = interleavedStereo.Length / 2;
+            for (var f = 0; f < frames; f++)
+            {
+                if (_samplesUntilNextStep <= 0)
                 {
-                    v.Active = false;
-                    continue;
+                    var prev = _trackIdx;
+                    AdvanceScoreStepLocked();
+                    if (_trackIdx != prev)
+                    {
+                        trackAdvancedTo = _trackIdx;
+                        trackAdvancedTitle = Tracks[_trackIdx].Title;
+                        style = Tracks[_trackIdx].Style;
+                    }
+                }
+                _samplesUntilNextStep -= 1.0;
+
+                double dryL = 0, dryR = 0;
+                double sendL = 0, sendR = 0;
+
+                // 1. Plucked / Hammered / Bell Voices (Felt Piano, Harpsichord, Celesta, Pizzicato)
+                for (var i = 0; i < _voices.Length; i++)
+                {
+                    var v = _voices[i];
+                    if (!v.Active) continue;
+
+                    v.AgeSamples++;
+                    if (v.Attack < 1.0) v.Attack = Math.Min(1.0, v.Attack + v.AttackStep);
+                    v.Env *= v.DecayRate;
+                    if (v.Env < 0.00025)
+                    {
+                        v.Active = false;
+                        continue;
+                    }
+
+                    v.Phase1 += v.Inc1;
+                    v.Phase2 += v.Inc2;
+                    v.Phase3 += v.Inc3;
+                    v.Phase4 += v.Inc4;
+
+                    double raw;
+                    switch (v.Timbre)
+                    {
+                        case VoiceTimbre.Harpsichord:
+                        {
+                            // Bright metallic plucked quill: strong upper harmonics & rapid bite
+                            var bite = Math.Exp(-v.AgeSamples / (SampleRate * 0.28));
+                            raw = Math.Sin(v.Phase1) * 0.36
+                                + Math.Sin(v.Phase2) * (0.30 * (0.4 + 0.6 * bite))
+                                + Math.Sin(v.Phase3) * (0.20 * (0.3 + 0.7 * bite))
+                                + Math.Sin(v.Phase4) * (0.14 * bite);
+                            break;
+                        }
+                        case VoiceTimbre.CelestaBell:
+                        {
+                            // Pure glassy celesta bell: fundamental + shimmering inharmonic upper shimmer
+                            var bell = Math.Exp(-v.AgeSamples / (SampleRate * 0.45));
+                            raw = Math.Sin(v.Phase1) * 0.74
+                                + Math.Sin(v.Phase2) * (0.18 * bell)
+                                + Math.Sin(v.Phase4) * (0.09 * bell * bell);
+                            break;
+                        }
+                        case VoiceTimbre.Pizzicato:
+                        {
+                            // Snappy woody plucked chamber string
+                            var snap = Math.Exp(-v.AgeSamples / (SampleRate * 0.12));
+                            raw = Math.Sin(v.Phase1) * 0.64
+                                + Math.Sin(v.Phase2) * (0.24 * snap)
+                                + Math.Sin(v.Phase3) * (0.10 * snap * snap);
+                            break;
+                        }
+                        default:
+                        {
+                            // Warm felt upright piano
+                            var upperFade = Math.Exp(-v.AgeSamples / (SampleRate * 0.65));
+                            raw = Math.Sin(v.Phase1) * 0.68
+                                + Math.Sin(v.Phase2) * (0.22 * (0.45 + 0.55 * upperFade))
+                                + Math.Sin(v.Phase3) * (0.08 * upperFade)
+                                + Math.Sin(v.Phase4) * (0.03 * upperFade * upperFade);
+                            break;
+                        }
+                    }
+
+                    v.LpState += (raw - v.LpState) * v.Brightness;
+                    var sample = v.LpState * v.Attack * v.Env * v.Velocity * 0.25;
+
+                    dryL += sample * v.PanL;
+                    dryR += sample * v.PanR;
+                    sendL += sample * v.PanL * reverbSendScale;
+                    sendR += sample * v.PanR * reverbSendScale;
                 }
 
-                v.Phase1 += v.Inc1;
-                v.Phase2 += v.Inc2;
-                v.Phase3 += v.Inc3;
-                v.Phase4 += v.Inc4;
-
-                // Warm decaying harmonic content (upper partials fade faster than fundamental, like real strings)
-                var upperFade = Math.Exp(-v.AgeSamples / (SampleRate * 0.65));
-                var raw = Math.Sin(v.Phase1) * 0.68
-                    + Math.Sin(v.Phase2) * (0.22 * (0.45 + 0.55 * upperFade))
-                    + Math.Sin(v.Phase3) * (0.08 * upperFade)
-                    + Math.Sin(v.Phase4) * (0.03 * upperFade * upperFade);
-
-                // Warm felt low-pass filter
-                v.LpState += (raw - v.LpState) * v.Brightness;
-                var sample = v.LpState * v.Attack * v.Env * v.Velocity * 0.24;
-
-                dryL += sample * v.PanL;
-                dryR += sample * v.PanR;
-                sendL += sample * v.PanL * 0.62;
-                sendR += sample * v.PanR * 0.62;
-            }
-
-            // 2. Expressive Bowed Cello voice
-            if (_cello.Active)
-            {
-                _cello.AgeSamples++;
-                if (_cello.AgeSamples > _cello.HoldSamples)
-                    _cello.TargetEnv = 0.0;
-
-                // Smooth portamento & slow bow envelope
-                _cello.CurrentFreq += (_cello.TargetFreq - _cello.CurrentFreq) * 0.0018;
-                var envRate = _cello.TargetEnv > _cello.Env ? 0.00014 : 0.00011;
-                _cello.Env += (_cello.TargetEnv - _cello.Env) * envRate;
-                if (_cello.Env < 0.0002 && _cello.TargetEnv <= 0.0)
+                // 2. Expressive Bowed Cello voice
+                if (_cello.Active)
                 {
-                    _cello.Active = false;
+                    _cello.AgeSamples++;
+                    if (_cello.AgeSamples > _cello.HoldSamples)
+                        _cello.TargetEnv = 0.0;
+
+                    _cello.CurrentFreq += (_cello.TargetFreq - _cello.CurrentFreq) * 0.0020;
+                    var envRate = _cello.TargetEnv > _cello.Env ? 0.00018 : 0.00016;
+                    _cello.Env += (_cello.TargetEnv - _cello.Env) * envRate;
+                    if (_cello.Env < 0.0002 && _cello.TargetEnv <= 0.0)
+                    {
+                        _cello.Active = false;
+                    }
+                    else
+                    {
+                        _cello.VibPhase += Math.Tau * 4.8 / SampleRate;
+                        var vibDepth = Math.Clamp((_cello.AgeSamples - SampleRate * 0.35) / (SampleRate * 0.8), 0.0, 1.0) * 0.0048;
+                        var freq = _cello.CurrentFreq * (1.0 + Math.Sin(_cello.VibPhase) * vibDepth);
+                        _cello.Phase += Math.Tau * freq / SampleRate;
+
+                        var bow = Math.Sin(_cello.Phase) * 0.50
+                            + Math.Sin(_cello.Phase * 2.0) * 0.28
+                            + Math.Sin(_cello.Phase * 3.0) * 0.14
+                            + Math.Sin(_cello.Phase * 4.0) * 0.06
+                            + Math.Sin(_cello.Phase * 5.0) * 0.03;
+
+                        _cello.Lp1 += (bow - _cello.Lp1) * _cello.Cutoff;
+                        _cello.Lp2 += (_cello.Lp1 - _cello.Lp2) * _cello.Cutoff;
+                        var sample = _cello.Lp2 * _cello.Env * (style == TrackStyle.AdagioStrings ? 0.34 : 0.26);
+
+                        dryL += sample * _cello.PanL;
+                        dryR += sample * _cello.PanR;
+                        sendL += sample * _cello.PanL * 0.72;
+                        sendR += sample * _cello.PanR * 0.72;
+                    }
                 }
-                else
+
+                // 3. Chamber String Quartet Pad
+                for (var i = 0; i < _strings.Length; i++)
                 {
-                    // Gentle expressive vibrato blooming after 0.45s
-                    _cello.VibPhase += Math.Tau * 4.7 / SampleRate;
-                    var vibDepth = Math.Clamp((_cello.AgeSamples - SampleRate * 0.40) / (SampleRate * 0.9), 0.0, 1.0) * 0.0045;
-                    var freq = _cello.CurrentFreq * (1.0 + Math.Sin(_cello.VibPhase) * vibDepth);
-                    var inc = Math.Tau * freq / SampleRate;
-                    _cello.Phase += inc;
-                    _cello.SubPhase += inc * 2.0;
-
-                    // Rich bowed-string harmonic blend (warm wood body resonance)
-                    var bow = Math.Sin(_cello.Phase) * 0.52
-                        + Math.Sin(_cello.Phase * 2.0) * 0.28
-                        + Math.Sin(_cello.Phase * 3.0) * 0.14
-                        + Math.Sin(_cello.Phase * 4.0) * 0.06
-                        + Math.Sin(_cello.Phase * 5.0) * 0.025;
-
-                    // Two-pole warm cello body low-pass
-                    _cello.Lp1 += (bow - _cello.Lp1) * 0.11;
-                    _cello.Lp2 += (_cello.Lp1 - _cello.Lp2) * 0.11;
-                    var sample = _cello.Lp2 * _cello.Env * 0.28;
-
-                    dryL += sample * _cello.PanL;
-                    dryR += sample * _cello.PanR;
-                    sendL += sample * _cello.PanL * 0.72;
-                    sendR += sample * _cello.PanR * 0.72;
+                    var s = _strings[i];
+                    if (!s.Active && s.Env < 0.0002) continue;
+                    var target = stringScale <= 0.001 ? 0.0 : s.TargetEnv;
+                    s.Env += (target - s.Env) * 0.00009;
+                    if (s.Env < 0.0002 && target <= 0)
+                    {
+                        s.Active = false;
+                        continue;
+                    }
+                    s.PhaseA += s.IncA;
+                    s.PhaseB += s.IncB;
+                    var raw = (Math.Sin(s.PhaseA) + Math.Sin(s.PhaseA * 2.0) * 0.26 + Math.Sin(s.PhaseA * 3.0) * 0.08
+                             + Math.Sin(s.PhaseB) + Math.Sin(s.PhaseB * 2.0) * 0.26 + Math.Sin(s.PhaseB * 3.0) * 0.08) * 0.42;
+                    s.LpState += (raw - s.LpState) * (style == TrackStyle.AdagioStrings ? 0.11 : 0.075);
+                    var sample = s.LpState * s.Env * Math.Max(0.05, stringScale);
+                    dryL += sample * s.PanL * 0.50;
+                    dryR += sample * s.PanR * 0.50;
+                    sendL += sample * s.PanL * 0.82;
+                    sendR += sample * s.PanR * 0.82;
                 }
-            }
 
-            // 3. Muted Chamber Strings Pad (subtle harmonic haze that swells with pond life)
-            var stringScale = 0.065 + _intensity * 0.075;
-            for (var i = 0; i < _strings.Length; i++)
-            {
-                var s = _strings[i];
-                if (!s.Active && s.Env < 0.0002) continue;
-                s.Env += (s.TargetEnv - s.Env) * 0.000055;
-                if (s.Env < 0.0002 && s.TargetEnv <= 0)
+                // 4. Stereo Schroeder Concert-Hall Reverb
+                var inL = (float)(sendL + sendR * 0.25);
+                var inR = (float)(sendR + sendL * 0.25);
+                float revL = 0f, revR = 0f;
+                for (var c = 0; c < _combsL.Length; c++)
                 {
-                    s.Active = false;
-                    continue;
+                    revL += _combsL[c].Process(inL);
+                    revR += _combsR[c].Process(inR);
                 }
-                s.PhaseA += s.IncA;
-                s.PhaseB += s.IncB;
-                var raw = (Math.Sin(s.PhaseA) + Math.Sin(s.PhaseA * 2.0) * 0.28
-                         + Math.Sin(s.PhaseB) + Math.Sin(s.PhaseB * 2.0) * 0.28) * 0.42;
-                s.LpState += (raw - s.LpState) * 0.07;
-                var sample = s.LpState * s.Env * stringScale;
-                dryL += sample * s.PanL * 0.45;
-                dryR += sample * s.PanR * 0.45;
-                sendL += sample * s.PanL * 0.85;
-                sendR += sample * s.PanR * 0.85;
-            }
+                revL *= 0.25f;
+                revR *= 0.25f;
+                for (var a = 0; a < _allPassL.Length; a++)
+                {
+                    revL = _allPassL[a].Process(revL);
+                    revR = _allPassR[a].Process(revR);
+                }
 
-            // 4. Stereo Schroeder Concert-Hall Reverb
-            var inL = (float)(sendL + sendR * 0.25);
-            var inR = (float)(sendR + sendL * 0.25);
-            float revL = 0f, revR = 0f;
-            for (var c = 0; c < _combsL.Length; c++)
-            {
-                revL += _combsL[c].Process(inL);
-                revR += _combsR[c].Process(inR);
+                var wetMix = style == TrackStyle.BaroqueHarpsichord ? 0.28 : style == TrackStyle.AdagioStrings ? 0.62 : 0.46;
+                var outL = (float)(dryL * 0.78 + revL * wetMix) * masterGain;
+                var outR = (float)(dryR * 0.78 + revR * wetMix) * masterGain;
+                interleavedStereo[f * 2] = SoftClip(outL);
+                interleavedStereo[f * 2 + 1] = SoftClip(outR);
             }
-            revL *= 0.25f;
-            revR *= 0.25f;
-            for (var a = 0; a < _allPassL.Length; a++)
-            {
-                revL = _allPassL[a].Process(revL);
-                revR = _allPassR[a].Process(revR);
-            }
-
-            var outL = (float)(dryL * 0.72 + revL * 0.52) * masterGain;
-            var outR = (float)(dryR * 0.72 + revR * 0.52) * masterGain;
-            interleavedStereo[f * 2] = SoftClip(outL);
-            interleavedStereo[f * 2 + 1] = SoftClip(outR);
         }
+
+        if (trackAdvancedTo is { } idx && trackAdvancedTitle is { } title)
+            TrackChanged?.Invoke(idx, title);
     }
 
-    private void AdvanceScoreStep()
+    private void DampAllVoicesLocked()
     {
-        var mov = Movements[_movementIdx];
-        var chord = mov.Chords[_chordIdx];
-        var pattern = mov.ArpeggioPattern[_phraseCount % mov.ArpeggioPattern.Length];
-
-        // 6/8 waltz-nocturne eighth-note feel with expressive human rubato (±6%)
-        var eighthSamples = (60.0 / mov.Bpm) * 0.5 * SampleRate;
-        var rubato = 0.94 + NextUnit() * 0.12 + (_stepInBar == 5 ? 0.08 : 0.0);
-        _samplesUntilNextStep = eighthSamples * rubato;
-
-        // Beat 0 of bar: deep piano bass + bowed cello + gently shifting string pad
-        if (_stepInBar == 0)
+        for (var i = 0; i < _voices.Length; i++)
         {
-            TriggerPiano(chord[0], velocity: 0.62 + NextUnit() * 0.12, decaySeconds: 5.2);
-            TriggerCello(chord[0], holdBeats: 5.4, gain: 0.68 + _intensity * 0.22);
-            UpdateStringPad(chord);
+            if (_voices[i].Active)
+                _voices[i].DecayRate = Math.Pow(0.001, 1.0 / (0.04 * SampleRate));
         }
+        _cello.TargetEnv = 0.0;
+        _cello.HoldSamples = 0;
+        for (var i = 0; i < _strings.Length; i++)
+            _strings[i].TargetEnv = 0.0;
+    }
 
-        // Flowing Satie/Chopin chamber piano arpeggio
-        var noteSlot = pattern[_stepInBar % pattern.Length];
-        if (noteSlot < chord.Length)
-        {
-            var vel = _stepInBar == 0 ? 0.52 : (0.34 + NextUnit() * 0.16);
-            TriggerPiano(chord[noteSlot], vel, decaySeconds: 3.6);
-        }
+    private int PickNextTrackIndexLocked(bool shuffle)
+    {
+        if (Tracks.Length <= 1) return 0;
+        if (!shuffle) return (_trackIdx + 1) % Tracks.Length;
+        var pick = (int)(NextUnit() * (Tracks.Length - 1));
+        return pick >= _trackIdx ? pick + 1 : pick;
+    }
 
-        // Sparse, haunting upper-register lyrical piano melody on phrasing beats (0, 2, 3, or 4)
-        var melodyChance = _stepInBar switch
+    private void AdvanceScoreStepLocked()
+    {
+        var track = Tracks[_trackIdx];
+        var chord = track.Chords[_chordIdx];
+        var globalStep = _chordIdx * track.StepsPerBar + _stepInBar;
+        var melodyMidi = globalStep < track.ComposedMelody.Length ? track.ComposedMelody[globalStep] : 0;
+
+        var stepSamples = (60.0 / track.Bpm) * track.StepBeats * SampleRate;
+        var rubato = track.Style switch
         {
-            0 => 0.68,
-            3 => 0.54,
-            2 or 4 => 0.28,
-            _ => 0.08,
+            TrackStyle.BaroqueHarpsichord => 0.99 + NextUnit() * 0.02, // Tight baroque clockwork
+            TrackStyle.ScherzoWaltz => 0.98 + NextUnit() * 0.04,       // Crisp dance pulse
+            _ => 0.95 + NextUnit() * 0.10,                             // Expressive human breath
         };
-        if (NextUnit() < melodyChance)
-        {
-            var target = PickStepwiseMelodyNote(mov.MelodyPool, chord);
-            _lastMelodyMidi = target;
-            TriggerPiano(target, velocity: 0.44 + NextUnit() * 0.20, decaySeconds: 4.5);
+        _samplesUntilNextStep = stepSamples * rubato;
 
-            // Occasional Arvo Pärt tintinnabuli octave whisper
-            if (NextUnit() < 0.20 && target + 12 <= 93)
-                TriggerPiano(target + 12, velocity: 0.16 + NextUnit() * 0.08, decaySeconds: 4.8);
-        }
-
-        // Expressive cello counter-note on beat 3 (sighing fifth or minor third)
-        if (_stepInBar == 3 && NextUnit() < 0.45)
+        switch (track.Style)
         {
-            var counterMidi = NextUnit() < 0.55 ? chord[1] : chord[2];
-            TriggerCello(counterMidi, holdBeats: 2.8, gain: 0.56 + _intensity * 0.18);
+            case TrackStyle.NocturnePiano:
+            {
+                if (_stepInBar == 0)
+                {
+                    TriggerVoice(chord[0], VoiceTimbre.FeltPiano, 0.62, 5.2);
+                    TriggerCello(chord[0], holdBeats: 5.2, gain: 0.64, cutoff: 0.11);
+                    UpdateStringPadLocked(chord, 0.50);
+                }
+                var pat = track.Pattern[_phraseCount % track.Pattern.Length];
+                var slot = pat[_stepInBar % pat.Length];
+                if (slot < chord.Length)
+                    TriggerVoice(chord[slot], VoiceTimbre.FeltPiano, _stepInBar == 0 ? 0.50 : 0.36, 3.6);
+                if (melodyMidi > 0)
+                    TriggerVoice(melodyMidi, VoiceTimbre.FeltPiano, 0.58, 4.4);
+                break;
+            }
+
+            case TrackStyle.BaroqueHarpsichord:
+            {
+                // Crisp Bach-style two-voice harpsichord + short staccato cello bass
+                if (_stepInBar % 4 == 0)
+                    TriggerVoice(chord[0], VoiceTimbre.Harpsichord, 0.56, 1.35);
+                if (_stepInBar == 0)
+                    TriggerCello(chord[0], holdBeats: 1.6, gain: 0.45, cutoff: 0.15);
+
+                var pat = track.Pattern[_phraseCount % track.Pattern.Length];
+                var slot = pat[_stepInBar % pat.Length];
+                if (slot < chord.Length)
+                    TriggerVoice(chord[slot], VoiceTimbre.Harpsichord, _stepInBar % 2 == 0 ? 0.48 : 0.36, 0.85);
+                if (melodyMidi > 0)
+                {
+                    var octaveShift = (_phraseCount % 2 == 1 && _stepInBar % 2 == 0) ? 0 : 0;
+                    TriggerVoice(melodyMidi + octaveShift, VoiceTimbre.Harpsichord, 0.56, 0.95);
+                }
+                break;
+            }
+
+            case TrackStyle.AdagioStrings:
+            {
+                // Pure slow string quartet + singing solo cello in tenor/alto register (no busy piano!)
+                if (_stepInBar == 0)
+                {
+                    UpdateStringPadLocked(chord, 0.90);
+                    TriggerVoice(chord[0] - 12 >= 28 ? chord[0] - 12 : chord[0], VoiceTimbre.FeltPiano, 0.32, 6.5);
+                }
+                if (melodyMidi > 0)
+                {
+                    // Singing expressive cello carries the slow melody
+                    TriggerCello(melodyMidi - 12, holdBeats: 2.2, gain: 0.88, cutoff: 0.17);
+                }
+                break;
+            }
+
+            case TrackStyle.GymnopedieCelesta:
+            {
+                // Iconic 3/4 Satie waltz: Beat 0 low bass, Beat 1 warm mid-chord, Beat 2 open breath + celesta melody
+                if (_stepInBar == 0)
+                {
+                    TriggerVoice(chord[0], VoiceTimbre.FeltPiano, 0.60, 4.0);
+                    UpdateStringPadLocked(chord, 0.30);
+                }
+                else if (_stepInBar == 1)
+                {
+                    TriggerVoice(chord[1], VoiceTimbre.FeltPiano, 0.38, 3.0);
+                    TriggerVoice(chord[2], VoiceTimbre.FeltPiano, 0.36, 3.0);
+                    TriggerVoice(chord[3], VoiceTimbre.FeltPiano, 0.34, 3.0);
+                }
+                if (melodyMidi > 0)
+                {
+                    TriggerVoice(melodyMidi, VoiceTimbre.CelestaBell, 0.62, 3.4);
+                    if (_phraseCount % 2 == 1 && melodyMidi + 12 <= 96)
+                        TriggerVoice(melodyMidi + 12, VoiceTimbre.CelestaBell, 0.22, 3.0);
+                }
+                break;
+            }
+
+            case TrackStyle.ScherzoWaltz:
+            {
+                // Energetic 3/4 pizzicato waltz (OOM-pah-pah) with bouncy melody
+                if (_stepInBar == 0)
+                {
+                    TriggerVoice(chord[0], VoiceTimbre.Pizzicato, 0.72, 0.85);
+                    TriggerCello(chord[0], holdBeats: 0.75, gain: 0.50, cutoff: 0.16);
+                }
+                else if (_stepInBar is 2 or 4)
+                {
+                    TriggerVoice(chord[1], VoiceTimbre.Pizzicato, 0.44, 0.45);
+                    TriggerVoice(chord[2], VoiceTimbre.Pizzicato, 0.42, 0.45);
+                    TriggerVoice(chord[3], VoiceTimbre.Pizzicato, 0.38, 0.45);
+                }
+                if (melodyMidi > 0)
+                    TriggerVoice(melodyMidi, _phraseCount % 2 == 0 ? VoiceTimbre.FeltPiano : VoiceTimbre.Pizzicato, 0.60, 1.1);
+                break;
+            }
         }
 
         _stepInBar++;
-        if (_stepInBar >= 6)
+        if (_stepInBar >= track.StepsPerBar)
         {
             _stepInBar = 0;
             _chordIdx++;
-            if (_chordIdx >= mov.Chords.Length)
+            if (_chordIdx >= track.Chords.Length)
             {
                 _chordIdx = 0;
                 _phraseCount++;
-                // After 2 full 8-bar phrases (~55-65s), transition gracefully into the next moody movement
-                if (_phraseCount % 2 == 0)
+                if (_phraseCount >= track.PhrasesBeforeAdvance)
                 {
-                    _movementIdx = (_movementIdx + 1) % Movements.Length;
+                    _phraseCount = 0;
+                    if (_playbackMode != MusicPlaybackMode.RepeatTrack)
+                    {
+                        _trackIdx = PickNextTrackIndexLocked(_playbackMode == MusicPlaybackMode.Shuffle);
+                        DampAllVoicesLocked();
+                    }
                 }
             }
         }
     }
 
-    private int PickStepwiseMelodyNote(int[] pool, int[] chord)
+    private void TriggerVoice(int midi, VoiceTimbre timbre, double velocity, double decaySeconds)
     {
-        // Favor smooth classical stepwise motion (1-4 semitones from last melody note) or chord tones
-        var best = pool[(int)(NextUnit() * pool.Length) % pool.Length];
-        var bestScore = double.MaxValue;
-        for (var tries = 0; tries < 5; tries++)
-        {
-            var cand = pool[(int)(NextUnit() * pool.Length) % pool.Length];
-            var dist = Math.Abs(cand - _lastMelodyMidi);
-            var isChordTone = chord.Any(c => (c % 12) == (cand % 12));
-            var score = (dist == 0 ? 5.5 : dist) - (isChordTone ? 2.2 : 0.0) + NextUnit() * 2.5;
-            if (score < bestScore)
-            {
-                bestScore = score;
-                best = cand;
-            }
-        }
-        return best;
-    }
-
-    private void TriggerPiano(int midi, double velocity, double decaySeconds)
-    {
-        PianoVoice? slot = null;
+        PluckedVoice? slot = null;
         var quietest = double.MaxValue;
-        for (var i = 0; i < _piano.Length; i++)
+        for (var i = 0; i < _voices.Length; i++)
         {
-            if (!_piano[i].Active) { slot = _piano[i]; break; }
-            if (_piano[i].Env < quietest) { quietest = _piano[i].Env; slot = _piano[i]; }
+            if (!_voices[i].Active) { slot = _voices[i]; break; }
+            if (_voices[i].Env < quietest) { quietest = _voices[i].Env; slot = _voices[i]; }
         }
         if (slot is null) return;
 
         var freq = MidiToFreq(midi);
         slot.Active = true;
+        slot.Timbre = timbre;
         slot.Phase1 = 0;
-        slot.Phase2 = 0.3;
-        slot.Phase3 = 0.7;
-        slot.Phase4 = 1.1;
+        slot.Phase2 = 0.25;
+        slot.Phase3 = 0.6;
+        slot.Phase4 = 1.0;
         slot.Inc1 = Math.Tau * freq / SampleRate;
-        slot.Inc2 = Math.Tau * (freq * 2.0012) / SampleRate; // Subtle acoustic inharmonicity
+        slot.Inc2 = Math.Tau * (freq * (timbre == VoiceTimbre.CelestaBell ? 2.000 : 2.0012)) / SampleRate;
         slot.Inc3 = Math.Tau * (freq * 3.0028) / SampleRate;
-        slot.Inc4 = Math.Tau * (freq * 4.0060) / SampleRate;
+        slot.Inc4 = Math.Tau * (freq * (timbre == VoiceTimbre.CelestaBell ? 4.02 : 4.006)) / SampleRate;
         slot.Env = 1.0;
         slot.Attack = 0.0;
+        slot.AttackStep = timbre switch
+        {
+            VoiceTimbre.Harpsichord => 0.06,  // Instant quill pluck
+            VoiceTimbre.Pizzicato => 0.045,   // Crisp finger snap
+            VoiceTimbre.CelestaBell => 0.025, // Glassy chime strike
+            _ => 0.0065,                      // Soft felt hammer
+        };
         slot.AgeSamples = 0;
-        // Higher notes decay slightly quicker like real piano strings
-        var pitchDecay = decaySeconds * Math.Clamp(64.0 / Math.Max(36, midi), 0.55, 1.35);
-        slot.DecayRate = Math.Pow(0.001, 1.0 / (pitchDecay * SampleRate));
-        slot.Velocity = Math.Clamp(velocity, 0.08, 0.95);
-        slot.Brightness = Math.Clamp(0.08 + velocity * 0.16, 0.08, 0.24);
 
-        // Realistic pianist stereo image: bass slightly left, treble slightly right
+        var pitchDecay = decaySeconds * Math.Clamp(64.0 / Math.Max(36, midi), 0.55, 1.35);
+        slot.DecayRate = Math.Pow(0.001, 1.0 / (Math.Max(0.12, pitchDecay) * SampleRate));
+        slot.Velocity = Math.Clamp(velocity, 0.08, 0.95);
+        slot.Brightness = timbre switch
+        {
+            VoiceTimbre.Harpsichord => 0.42,
+            VoiceTimbre.CelestaBell => 0.32,
+            VoiceTimbre.Pizzicato => 0.28,
+            _ => Math.Clamp(0.09 + velocity * 0.14, 0.09, 0.24),
+        };
+
         var pan = Math.Clamp((midi - 60) / 34.0, -0.55, 0.55);
         slot.PanL = Math.Sqrt(0.5 * (1.0 - pan));
         slot.PanR = Math.Sqrt(0.5 * (1.0 + pan));
         slot.LpState = 0;
     }
 
-    private void TriggerCello(int midi, double holdBeats, double gain)
+    private void TriggerCello(int midi, double holdBeats, double gain, double cutoff)
     {
         var freq = MidiToFreq(midi);
         if (!_cello.Active)
         {
             _cello.CurrentFreq = freq;
             _cello.Phase = 0;
-            _cello.SubPhase = 0;
             _cello.Env = 0;
             _cello.Lp1 = 0;
             _cello.Lp2 = 0;
@@ -518,20 +807,21 @@ public sealed class MoodyClassicalComposer
         _cello.Active = true;
         _cello.TargetFreq = freq;
         _cello.TargetEnv = Math.Clamp(gain, 0.2, 0.95);
+        _cello.Cutoff = cutoff;
         _cello.AgeSamples = 0;
-        var beatSec = 60.0 / Movements[_movementIdx].Bpm;
+        var beatSec = 60.0 / Tracks[_trackIdx].Bpm;
         _cello.HoldSamples = (int)(holdBeats * beatSec * SampleRate);
-        _cello.PanL = 0.78; // Slightly center-left like an orchestra cello desk
+        _cello.PanL = 0.78;
         _cello.PanR = 0.62;
     }
 
-    private void UpdateStringPad(int[] chord)
+    private void UpdateStringPadLocked(int[] chord, double level)
     {
         var count = Math.Min(_strings.Length, chord.Length - 1);
         for (var i = 0; i < _strings.Length; i++)
         {
             var s = _strings[i];
-            if (i >= count)
+            if (i >= count || level <= 0.01)
             {
                 s.TargetEnv = 0.0;
                 continue;
@@ -541,7 +831,7 @@ public sealed class MoodyClassicalComposer
             s.Active = true;
             s.IncA = Math.Tau * (freq * 0.9985) / SampleRate;
             s.IncB = Math.Tau * (freq * 1.0015) / SampleRate;
-            s.TargetEnv = 0.55 / Math.Sqrt(count);
+            s.TargetEnv = level / Math.Sqrt(count);
             var pan = -0.35 + i * 0.24;
             s.PanL = Math.Sqrt(0.5 * (1.0 - pan));
             s.PanR = Math.Sqrt(0.5 * (1.0 + pan));

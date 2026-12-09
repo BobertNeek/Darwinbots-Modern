@@ -41,7 +41,7 @@ public sealed class GlobalSettingsProfileTests
                     Assert.NotNull(created);
                     Assert.True(created.GlobalSettings.Main.FixedRatio);
                     Assert.Equal(4321, created.GlobalSettings.Main.StartChloroplasts);
-                    Assert.Equal(0, created.Vegetation.StartChloroplasts);
+                    Assert.Equal(160, created.Vegetation.StartChloroplasts);
                     Assert.False(created.GlobalSettings.Main.NewSeedOnLoad);
                     Assert.False(created.ToEnvironmentUpdate().Recording!.SafeModeBackup);
                 }
@@ -66,16 +66,16 @@ public sealed class GlobalSettingsProfileTests
                     Click(globals, "ApplyButton");
                     await WaitFor(() => model.Status == "GLOBAL SETTINGS SAVED");
                     Assert.True(Named<WorldViewport>(runtime, "Viewport").IsVisible);
-                    Assert.Equal(0, Assert.Single(engineFactory.CreatedSetups).Vegetation.StartChloroplasts);
+                    Assert.Equal(160, Assert.Single(engineFactory.CreatedSetups).Vegetation.StartChloroplasts);
                     var engine = Assert.Single(engineFactory.Clients);
-                    Assert.Equal(0, engine.EnvironmentUpdates.Last().Vegetation.StartChloroplasts);
+                    Assert.Equal(160, engine.EnvironmentUpdates.Last().Vegetation.StartChloroplasts);
 
                     Named<LegacyMenuBar>(runtime, "HistoricMenuBar")
                         .FindCommandItem(LegacyCommandId.EditGeneralSettings)!
                         .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                     await WaitFor(() => runtime.OwnedWindows.OfType<AdvancedSettingsWindow>().Any());
                     var advanced = Assert.Single(runtime.OwnedWindows.OfType<AdvancedSettingsWindow>());
-                    Assert.Equal(0m, Named<NumericUpDown>(advanced, "StartChloroplasts").Value);
+                    Assert.Equal(160m, Named<NumericUpDown>(advanced, "StartChloroplasts").Value);
                     Named<NumericUpDown>(advanced, "StartChloroplasts").Value = 5678m;
                     Click(advanced, "ApplyButton");
                     await WaitFor(() => model.Status == "LIVE SETTINGS APPLIED");

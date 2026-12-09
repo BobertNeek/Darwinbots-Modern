@@ -242,7 +242,7 @@ public sealed partial class WorldViewport
 
         var energyNorm = Math.Clamp(organism.Energy / 6_000.0, 0.0, 1.0);
         var bin = Math.Clamp((int)(energyNorm * 15.0), 0, 15);
-        var pulse = 1.0 + 0.05 * Math.Sin((_snapshot.Tick + organism.Slot * 7) * 0.16);
+        var pulse = _disableCellPulse ? 1.0 : 1.0 + 0.05 * Math.Sin((_snapshot.Tick + organism.Slot * 7) * 0.16);
         var aimRad = -aim / 200.0;
 
         if (energyNorm > 0.08)
@@ -836,8 +836,8 @@ public sealed partial class WorldViewport
             else if (zone.Kind == "thermal_vent")
             {
                 // Breathing geothermal convection ripples
-                var pulseA = 0.24 + 0.05 * Math.Sin(_snapshot.Tick * 0.11);
-                var pulseB = 0.52 + 0.04 * Math.Cos(_snapshot.Tick * 0.09);
+                var pulseA = _disableCellPulse ? 0.24 : 0.24 + 0.05 * Math.Sin(_snapshot.Tick * 0.11);
+                var pulseB = _disableCellPulse ? 0.52 : 0.52 + 0.04 * Math.Cos(_snapshot.Tick * 0.09);
                 context.DrawEllipse(ThermalBiomeGrad, ThermalBiomeRing, center, rx * pulseA, ry * pulseA);
                 context.DrawEllipse(null, ThermalBiomeRing, center, rx * pulseB, ry * pulseB);
             }
@@ -1002,6 +1002,36 @@ public sealed partial class WorldViewport
         c.QuadraticBezierTo(new Point(0.4, 2.0), new Point(4.2, 0.75));
         c.EndFigure(false);
         return g;
+    }
+
+    private Color TransformAccessibilityColor(Color c)
+    {
+        if (_colorblindMode == Services.ColorblindModeOption.Off)
+            return c;
+
+        // Daltonization-inspired hue separation for colorblind visibility
+        var r = c.R / 255.0;
+        var g = c.G / 255.0;
+        var b = c.B / 255.0;
+
+        (double nr, double ng, double nb) = _colorblindMode switch
+        {
+            Services.ColorblindModeOption.Deuteranopia => (
+                Math.Clamp(r * 0.92 + g * 0.20, 0, 1),
+                Math.Clamp(r * 0.18 + g * 0.62 + b * 0.24, 0, 1),
+                Math.Clamp(g * 0.45 + b * 0.90, 0, 1)),
+            Services.ColorblindModeOption.Protanopia => (
+                Math.Clamp(r * 0.45 + g * 0.55, 0, 1),
+                Math.Clamp(r * 0.22 + g * 0.78, 0, 1),
+                Math.Clamp(r * 0.40 + b * 0.92, 0, 1)),
+            Services.ColorblindModeOption.Tritanopia => (
+                Math.Clamp(r * 0.95 + b * 0.18, 0, 1),
+                Math.Clamp(g * 0.85 + b * 0.28, 0, 1),
+                Math.Clamp(g * 0.42 + b * 0.58, 0, 1)),
+            _ => (r, g, b),
+        };
+
+        return Color.FromArgb(c.A, (byte)(nr * 255), (byte)(ng * 255), (byte)(nb * 255));
     }
 
     private static StreamGeometry CreatePoisonDiamond()

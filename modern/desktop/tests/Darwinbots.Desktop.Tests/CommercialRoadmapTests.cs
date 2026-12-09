@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
@@ -740,6 +741,170 @@ public sealed class CommercialRoadmapTests
                 CaptureWin(quit, "08-quit-dialog.png");
             }
             finally { quit.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoverInspectDistinctSoundtrackLiveAccessibilityAndBioLabMenuWork()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var prevDoc = GamePreferences.Snapshot;
+            try
+            {
+                // 1. Default pond (Evolution Pond) is selected by default on fresh SetupWindow
+                var setup = new SetupWindow(new AuditStorageService(), allowLastExitResume: false, loadLastExitSettings: false);
+                try
+                {
+                    setup.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    var evoRadio = setup.FindControl<RadioButton>("EvolutionMode");
+                    var starterRadio = setup.FindControl<RadioButton>("StarterMode");
+                    Assert.NotNull(evoRadio);
+                    Assert.True(evoRadio!.IsChecked);
+                    Assert.False(starterRadio!.IsChecked == true);
+                }
+                finally { setup.Close(); }
+
+                // 2. Distinct 5-track soundtrack + CyclePlaylist (default) / RepeatTrack / Shuffle / NextTrack
+                Assert.Equal(5, MoodyClassicalComposer.TrackTitles.Count);
+                Assert.Equal(MusicPlaybackMode.CyclePlaylist, new AudioPreferences().PlaybackMode);
+                var trackRms = new double[MoodyClassicalComposer.TrackTitles.Count];
+                for (var t = 0; t < MoodyClassicalComposer.TrackTitles.Count; t++)
+                {
+                    var composer = new MoodyClassicalComposer { PlaybackMode = MusicPlaybackMode.RepeatTrack };
+                    composer.SelectTrack(t);
+                    var block = new float[44_100 * 2]; // 1 full second per track
+                    composer.RenderStereo(block, 0.8f);
+                    double sumSq = 0;
+                    for (var i = 0; i < block.Length; i++) sumSq += block[i] * block[i];
+                    trackRms[t] = Math.Sqrt(sumSq / block.Length);
+                    Assert.True(trackRms[t] > 0.002, $"Track {t} ({MoodyClassicalComposer.TrackTitles[t]}) should produce audible music");
+                }
+                // Tracks must not be identical waveforms
+                Assert.True(Math.Abs(trackRms[1] - trackRms[2]) > 0.0005 || Math.Abs(trackRms[0] - trackRms[1]) > 0.0005);
+
+                var skipper = new MoodyClassicalComposer { PlaybackMode = MusicPlaybackMode.CyclePlaylist };
+                Assert.Equal(0, skipper.CurrentTrackIndex);
+                Assert.Equal(1, skipper.NextTrack());
+                Assert.Equal(2, skipper.NextTrack());
+
+                // 3. Hover/focus inspect works on Evolution, Audio, and Accessibility tabs + live Accessibility preview & revert
+                var settings = new GlobalSettingsWindow(new GlobalSettings());
+                try
+                {
+                    settings.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    var tabs = settings.FindControl<TabControl>("Tabs")!;
+                    var descTitle = settings.FindControl<TextBlock>("DescTitle")!;
+                    var descBody = settings.FindControl<TextBlock>("DescBody")!;
+
+                    // Switch to Evolution tab -> overview updates, then focus StageLength -> inspects Reduction Unit (LFOR)
+                    tabs.SelectedIndex = 3;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Contains("Evolution", descTitle.Text ?? "", StringComparison.OrdinalIgnoreCase);
+
+                    var stageSlider = settings.FindControl<SettingSlider>("StageLength")!;
+                    stageSlider.Focus();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("Reduction Unit (LFOR)", descTitle.Text);
+                    Assert.Contains("resource", descBody.Text ?? "", StringComparison.OrdinalIgnoreCase);
+
+                    // Audio tab uses clean Soundtrack / Track / Playback terminology
+                    tabs.SelectedIndex = 4;
+                    Dispatcher.UIThread.RunJobs();
+                    var playbackBox = settings.FindControl<ComboBox>("MusicPlaybackModeBox")!;
+                    Assert.Equal(0, playbackBox.SelectedIndex); // Cycle Playlist default
+                    playbackBox.Focus();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("Playback Mode", descTitle.Text);
+
+                    // Accessibility tab live preview (High Contrast + Colorblind + ExtraLarge font) updates IMMEDIATELY
+                    tabs.SelectedIndex = 7;
+                    Dispatcher.UIThread.RunJobs();
+                    var hcToggle = settings.FindControl<CheckBox>("HighContrastToggle")!;
+                    var cbBox = settings.FindControl<ComboBox>("ColorblindModeBox")!;
+                    var fontBox = settings.FindControl<ComboBox>("FontSizeBox")!;
+                    hcToggle.IsChecked = true;
+                    cbBox.SelectedIndex = (int)ColorblindModeOption.Deuteranopia;
+                    fontBox.SelectedIndex = (int)UiFontSizeOption.ExtraLarge;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(GamePreferences.Accessibility.HighContrastMode);
+                    Assert.Equal(ColorblindModeOption.Deuteranopia, GamePreferences.Accessibility.ColorblindMode);
+                    Assert.Equal(UiFontSizeOption.ExtraLarge, GamePreferences.Accessibility.FontSize);
+
+                    // Clicking Cancel reverts live accessibility preview back to initial state
+                    var cancelBtn = settings.FindControl<Button>("CancelButton")!;
+                    cancelBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(prevDoc.Accessibility.HighContrastMode, GamePreferences.Accessibility.HighContrastMode);
+                    Assert.Equal(prevDoc.Accessibility.FontSize, GamePreferences.Accessibility.FontSize);
+                }
+                finally
+                {
+                    if (settings.IsVisible) settings.Close();
+                }
+
+                // 4. Bio-Lab HUD has Fast Mode, Speed, Auto-Cam, Esc Game Menu, and caption-safe top-right zoom controls
+                var main = new MainWindow(
+                    [],
+                    new WorldSetupOptions(),
+                    NativeEngineClientFactory.Instance,
+                    new AuditStorageService(),
+                    null);
+                try
+                {
+                    main.Width = 1280;
+                    main.Height = 800;
+                    main.Show();
+                    main.SetBioLabHudMode(true);
+                    Dispatcher.UIThread.RunJobs();
+
+                    var fastToggle = main.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                        .FirstOrDefault(b => b.Name == "BioLabFastModeToggle");
+                    var speedBtn = main.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.Name == "BioLabSpeedButton");
+                    var autoCam = main.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                        .FirstOrDefault(b => b.Name == "BioLabAutoDirectorToggle");
+                    var camTools = main.FindControl<StackPanel>("CameraToolsPanel");
+
+                    Assert.NotNull(fastToggle);
+                    Assert.NotNull(speedBtn);
+                    Assert.NotNull(autoCam);
+                    Assert.Equal("Auto-Cam", autoCam!.Content?.ToString());
+                    Assert.NotNull(camTools);
+                    Assert.True(camTools!.Margin.Top >= 36, "CameraToolsPanel must sit below Windows caption buttons in Bio-Lab HUD");
+
+                    // Toggle Pause Game Menu with Esc / TogglePauseMenu
+                    Assert.False(main.IsPauseMenuOpen);
+                    main.TogglePauseMenu();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(main.IsPauseMenuOpen);
+                    main.TogglePauseMenu();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(main.IsPauseMenuOpen);
+
+                    // Accessibility & brightness settings propagate straight to WorldViewport
+                    GamePreferences.ApplyDocument(prevDoc with
+                    {
+                        Display = prevDoc.Display with { BrightnessPercent = 115 },
+                        Graphics = prevDoc.Graphics with { ShowVignette = false },
+                        Accessibility = prevDoc.Accessibility with { HighContrastMode = true, DisableCellPulse = true, ColorblindMode = ColorblindModeOption.Tritanopia },
+                    }, persist: false);
+                    Dispatcher.UIThread.RunJobs();
+                    var viewport = main.FindControl<WorldViewport>("Viewport")!;
+                    Assert.Equal(1.15, viewport.DishBrightness, 2);
+                    Assert.False(viewport.ShowVignette);
+                    Assert.True(viewport.HighContrastMode);
+                    Assert.True(viewport.DisableCellPulse);
+                    Assert.Equal(ColorblindModeOption.Tritanopia, viewport.ColorblindMode);
+                }
+                finally { main.Close(); }
+            }
+            finally
+            {
+                GamePreferences.ApplyDocument(prevDoc, persist: false);
+            }
         }, CancellationToken.None);
     }
 }

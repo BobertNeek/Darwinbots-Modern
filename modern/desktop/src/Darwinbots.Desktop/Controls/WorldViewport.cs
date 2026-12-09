@@ -121,6 +121,26 @@ public sealed partial class WorldViewport : Control
     private static readonly Pen DarkFieldObjectiveRing = new(new SolidColorBrush(Color.Parse("#1CD8E8EE")), 1.0);
     private static readonly Pen DarkFieldCrosshair = new(new SolidColorBrush(Color.Parse("#18D8E8EE")), 0.85);
     private bool _showDeathPoffs = true;
+    private bool _showVignette = true;
+    private bool _disableCellPulse;
+    private bool _highContrastMode;
+    private double _dishBrightness = 1.0;
+    private Services.ColorblindModeOption _colorblindMode = Services.ColorblindModeOption.Off;
+    private static readonly SolidColorBrush DarkFieldFlatFill = new(Color.Parse("#25333B"));
+    private static readonly SolidColorBrush HighContrastFlatFill = new(Color.Parse("#11171C"));
+    private static readonly RadialGradientBrush HighContrastLensGlow = new()
+    {
+        Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+        RadiusX = new RelativeScalar(0.75, RelativeUnit.Relative),
+        RadiusY = new RelativeScalar(0.75, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#182128"), 0.0),
+            new GradientStop(Color.Parse("#11181E"), 0.65),
+            new GradientStop(Color.Parse("#0A0F13"), 1.0),
+        ],
+    };
     private bool _flickerFrame;
     private RgbMemoryMonitorSettings? _rgbMemoryMonitor;
 
@@ -221,6 +241,11 @@ public sealed partial class WorldViewport : Control
     public bool RenderSkins { get => _renderSkins; set { _renderSkins = value; InvalidateVisual(); } }
     public bool AmbientWaterMotion { get => _ambientWaterMotion; set { _ambientWaterMotion = value; InvalidateVisual(); } }
     public bool ShowDeathPoffs { get => _showDeathPoffs; set { _showDeathPoffs = value; InvalidateVisual(); } }
+    public bool ShowVignette { get => _showVignette; set { _showVignette = value; InvalidateVisual(); } }
+    public bool DisableCellPulse { get => _disableCellPulse; set { _disableCellPulse = value; InvalidateVisual(); } }
+    public bool HighContrastMode { get => _highContrastMode; set { _highContrastMode = value; InvalidateVisual(); } }
+    public double DishBrightness { get => _dishBrightness; set { _dishBrightness = Math.Clamp(value, 0.70, 1.35); InvalidateVisual(); } }
+    public Services.ColorblindModeOption ColorblindMode { get => _colorblindMode; set { _colorblindMode = value; InvalidateVisual(); } }
     public double RenderScale => Math.Max(0.1, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
     public double InputHitRadius => 14.0 / RenderScale;
     public double Zoom => _zoom;
@@ -540,7 +565,7 @@ public sealed partial class WorldViewport : Control
         var center = ScreenPoint(position, scaleX, scaleY);
         var projectedRadius = instance.Radius * Math.Min(scaleX, scaleY) * _zoom;
         var selected = IsSelected(KeyOf(instance));
-        var color = Color.FromUInt32(instance.Color);
+        var color = TransformAccessibilityColor(Color.FromUInt32(instance.Color));
         var slide = details && UseMicroscope(instance, projectedRadius, selected);
         var radius = RenderedRadius(projectedRadius, slide);
         var ring = selected ? OrganismVisualGeometry.SelectionRingRadius((float)radius) : radius;
@@ -574,7 +599,7 @@ public sealed partial class WorldViewport : Control
                 color,
                 isVeg,
                 spent,
-                _snapshot.Tick,
+                _disableCellPulse ? 0UL : _snapshot.Tick,
                 seed ^ (instance.Slot * 31u),
                 energyNorm,
                 shellNorm,
@@ -584,6 +609,8 @@ public sealed partial class WorldViewport : Control
                 drawOrganelles: details,
                 flagella: organism?.Flagella,
                 powers: organism?.Powers);
+            if (_highContrastMode && !spent)
+                context.DrawEllipse(null, new Pen(Brushes.White, Math.Clamp(radius * 0.10, 1.4, 2.4)), center, radius + 1.0, radius + 1.0);
             if (organism?.Powers?.HarpoonTarget is { Length: 2 } harpoonPt)
                 OrganicCellRenderer.DrawHarpoonFlash(context, center, ScreenPoint(harpoonPt, scaleX, scaleY));
             if (organism?.Powers?.GeneShareTarget is { Length: 2 } sharePt)
@@ -1366,7 +1393,11 @@ public sealed partial class WorldViewport : Control
         {
             if (_darkFieldBackdrop && !underwater)
             {
-                context.FillRectangle(DarkFieldLensGlow, destination);
+                IBrush dishFill = _highContrastMode
+                    ? (_showVignette ? HighContrastLensGlow : HighContrastFlatFill)
+                    : (_showVignette ? DarkFieldLensGlow : DarkFieldFlatFill);
+                context.FillRectangle(dishFill, destination);
+                ApplyDishBrightnessWash(context, destination);
                 var cx = destination.X + destination.Width * 0.5;
                 var cy = destination.Y + destination.Height * 0.5;
                 var minDim = Math.Min(destination.Width, destination.Height);
@@ -1381,8 +1412,20 @@ public sealed partial class WorldViewport : Control
             }
             var baseInk = underwater ? _aquarium.Slate! : new SolidColorBrush(color);
             context.FillRectangle(baseInk, destination);
+            ApplyDishBrightnessWash(context, destination);
             if (underwater && AmbientWaterMotion && !FlickerMode)
                 _aquarium.DrawGlimmers(context, destination, _snapshot.Tick);
+        }
+
+        void ApplyDishBrightnessWash(DrawingContext ctx, Rect rect)
+        {
+            var delta = _dishBrightness - 1.0;
+            if (Math.Abs(delta) < 0.01) return;
+            var alpha = (byte)Math.Clamp(Math.Abs(delta) * 185.0, 0, 120);
+            var wash = delta > 0
+                ? new SolidColorBrush(Color.FromArgb(alpha, 238, 246, 250))
+                : new SolidColorBrush(Color.FromArgb(alpha, 5, 9, 12));
+            ctx.FillRectangle(wash, rect);
         }
     }
 
