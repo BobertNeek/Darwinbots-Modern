@@ -17,11 +17,11 @@ public sealed class SimulationSettingsWorkflow
 {
     public static IReadOnlyList<SimulationSettingsTabDefinition> Tabs { get; } =
     [
-        new(SimulationSettingsTab.Species, "SPECIES"),
-        new(SimulationSettingsTab.General, "GENERAL"),
-        new(SimulationSettingsTab.PhysicsAndCosts, "PHYSICS AND COSTS"),
-        new(SimulationSettingsTab.Mutations, "MUTATIONS"),
-        new(SimulationSettingsTab.RestartAndLeague, "RESTART AND LEAGUE"),
+        new(SimulationSettingsTab.Species, "Species"),
+        new(SimulationSettingsTab.General, "General"),
+        new(SimulationSettingsTab.PhysicsAndCosts, "Physics & Costs"),
+        new(SimulationSettingsTab.Mutations, "Mutations"),
+        new(SimulationSettingsTab.RestartAndLeague, "Restart & League"),
     ];
 
     public WorldSetupOptions Live { get; private set; }

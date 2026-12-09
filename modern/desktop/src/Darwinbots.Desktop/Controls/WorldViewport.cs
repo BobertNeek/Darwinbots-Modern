@@ -133,6 +133,7 @@ public sealed partial class WorldViewport : Control
     public event Action<WorldFeatureSelection>? WorldFeatureSelected;
     public event Action? NativeTeleporterDoubleClicked;
     public event Action<WorldFeatureSelection, float[]>? NativeTeleporterDragMoved;
+    public event Action<bool>? FollowingChanged;
     public Func<bool>? CanDragNativeTeleporter { get; set; }
     public event Action<uint, float[]>? OrganismDragCompleted;
     public event Action<OrganismKey, float[]>? OrganismKeyDragCompleted;
@@ -243,9 +244,22 @@ public sealed partial class WorldViewport : Control
 
     public void FitWorld()
     {
+        var wasFollowing = IsFollowing;
         _zoom = 1;
         _pan = default;
         _followKey = null;
+        _trackRetinalSelection = false;
+        _userZoomOverride = null;
+        if (wasFollowing) FollowingChanged?.Invoke(false);
+        InvalidateVisual();
+    }
+
+    public void StopFollowing()
+    {
+        var wasFollowing = IsFollowing;
+        _followKey = null;
+        _trackRetinalSelection = false;
+        if (wasFollowing) FollowingChanged?.Invoke(false);
         InvalidateVisual();
     }
 
@@ -324,7 +338,10 @@ public sealed partial class WorldViewport : Control
             _selectedKey = null;
         _selectedKeys.RemoveWhere(key => !Contains(snapshot, key));
         if (_followKey is { } remembered && !_organismsByKey.ContainsKey(remembered))
+        {
             _followKey = null;
+            FollowingChanged?.Invoke(false);
+        }
         if (_trackRetinalSelection)
         {
             if (ReadRetinalInspection() is { } inspection) CenterOn(inspection.Actor);
@@ -337,19 +354,25 @@ public sealed partial class WorldViewport : Control
 
     public void FollowSlot(uint? slot)
     {
+        var prev = IsFollowing;
         _followKey = slot is { } value
             ? _snapshot.Organisms.FirstOrDefault(organism => organism.Slot == value) is { } organism
                 ? KeyOf(organism)
                 : null
             : null;
+        if (_followKey is null) _trackRetinalSelection = false;
+        if (prev != IsFollowing) FollowingChanged?.Invoke(IsFollowing);
         InvalidateVisual();
     }
 
     public void FollowKey(OrganismKey? key)
     {
+        var prev = IsFollowing;
         _followKey = key;
+        if (key is null) _trackRetinalSelection = false;
         if (key is { } followed && _snapshot.Organisms.FirstOrDefault(value => KeyOf(value) == followed) is { } organism)
             CenterOn(organism);
+        if (prev != IsFollowing) FollowingChanged?.Invoke(IsFollowing);
         InvalidateVisual();
     }
 
@@ -1017,9 +1040,11 @@ public sealed partial class WorldViewport : Control
             return;
         }
         if (_panAnchor is not { } anchor) return;
-        _followKey = null;
+        if (IsFollowing) StopFollowing();
         var point = e.GetPosition(this);
-        _pan = ClampPan(_panAtPress + (point - anchor));
+        var mouse = Services.GamePreferences.Mouse;
+        var panDelta = (point - anchor) * mouse.PanSensitivity * (mouse.InvertPanDrag ? -1.0 : 1.0);
+        _pan = ClampPan(_panAtPress + panDelta);
         InvalidateVisual();
     }
     protected override void OnPointerExited(PointerEventArgs e)
@@ -1118,7 +1143,11 @@ public sealed partial class WorldViewport : Control
     {
         base.OnPointerWheelChanged(e);
         var cursor = e.GetPosition(this);
-        SetZoomAt(_zoom * (e.Delta.Y > 0 ? 1.2 : 1 / 1.2), cursor);
+        var mouse = Services.GamePreferences.Mouse;
+        var step = 1.0 + 0.20 * mouse.ZoomSensitivity;
+        var zoomIn = mouse.InvertZoomScroll ? e.Delta.Y < 0 : e.Delta.Y > 0;
+        SetZoomAt(_zoom * (zoomIn ? step : 1.0 / step), cursor);
+        _userZoomOverride = _zoom;
         e.Handled = true;
     }
 
@@ -1126,10 +1155,21 @@ public sealed partial class WorldViewport : Control
     {
         var oldZoom = _zoom;
         _zoom = Math.Clamp(zoom, 0.35, 12.0);
-        var ratio = _zoom / oldZoom;
-        _pan = ClampPan(new Vector(
-            anchor.X - (anchor.X - _pan.X) * ratio,
-            anchor.Y - (anchor.Y - _pan.Y) * ratio));
+        if (_trackRetinalSelection && ReadRetinalInspection() is { } retinal)
+        {
+            CenterOn(retinal.Actor);
+        }
+        else if (_followKey is { } followed && _organismsByKey.TryGetValue(followed, out var followedBot))
+        {
+            CenterOn(followedBot);
+        }
+        else
+        {
+            var ratio = _zoom / oldZoom;
+            _pan = ClampPan(new Vector(
+                anchor.X - (anchor.X - _pan.X) * ratio,
+                anchor.Y - (anchor.Y - _pan.Y) * ratio));
+        }
         InvalidateVisual();
     }
 

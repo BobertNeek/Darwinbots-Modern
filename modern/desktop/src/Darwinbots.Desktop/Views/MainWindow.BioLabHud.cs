@@ -28,12 +28,16 @@ public sealed partial class MainWindow
     private bool _hyperWarpSuspendsViewport;
 
     private Grid? _bioLabOverlay;
+    private Border? _bioTopPill;
     private Border? _bioLeftDrawer;
     private Border? _bioRightDrawer;
+    private Border? _bioPerfOverlayBadge;
+    private TextBlock? _bioPerfOverlayText;
     private Button? _bioLeftToggle;
     private Button? _bioRightToggle;
     private ToggleButton? _bioAutoDirectorToggle;
     private ToggleButton? _bioAudioMuteToggle;
+    private Button? _bioFollowButton;
     private TextBlock? _bioTelemetryText;
     private TextBlock? _bioDirectorBadge;
     private TextBlock? _bioToolStatusText;
@@ -51,6 +55,14 @@ public sealed partial class MainWindow
     {
         Viewport.DishToolApplied += async (tool, worldPos) => await ApplyDishToolAsync(tool, worldPos);
         Viewport.OrganismKeySelected += _ => BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
+        Viewport.FollowingChanged += isFollowing =>
+        {
+            _following = isFollowing;
+            UpdateBioLabFollowButton(isFollowing);
+        };
+        GamePreferences.Changed += ApplyLiveGraphicsPreferences;
+        Closed += (_, _) => GamePreferences.Changed -= ApplyLiveGraphicsPreferences;
+        ApplyLiveGraphicsPreferences();
         if (PlayfieldPanel.Child is not Grid playfieldGrid) return;
 
         // Mid-tone frosted wet-lab slate glass (calm, legible, non-neon)
@@ -146,6 +158,8 @@ public sealed partial class MainWindow
             _bioAudioMuteToggle.Background = new SolidColorBrush(Color.Parse(soundOn ? "#375654" : "#3D4952"));
             if (soundOn) BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
         };
+        var hudSettingsBtn = HudActionButton("Settings", "#36414A", "#576874", (_, _) => OpenGameSettingsFromHud());
+        hudSettingsBtn.Name = "BioLabSettingsButton";
         var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
         exitHudBtn.Name = "ExitBioLabHudButton";
 
@@ -202,7 +216,7 @@ public sealed partial class MainWindow
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 6,
-                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, exitHudBtn },
+                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, hudSettingsBtn, exitHudBtn },
                     },
                     _bioDirectorBadge,
                 },
@@ -414,11 +428,12 @@ public sealed partial class MainWindow
         AddGridButton(inspectorActions, 0, 1, "Edit DNA", "#3D4952", "#5D6E7B", (_, _) => EditDna_Click(null, new RoutedEventArgs()));
         AddGridButton(inspectorActions, 1, 0, "Splice", "#3D4952", "#5D6E7B", (_, _) => OpenGeneSplicer());
         AddGridButton(inspectorActions, 1, 1, "Gene Card", "#3D4952", "#5D6E7B", async (_, _) => await ExportSelectedGeneCardAsync());
-        var followBtn = HudActionButton("Follow Cell", "#375650", "#64AA9B", (_, _) => Follow_Click(null, new RoutedEventArgs()));
-        followBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-        Grid.SetRow(followBtn, 2);
-        Grid.SetColumnSpan(followBtn, 2);
-        inspectorActions.Children.Add(followBtn);
+        _bioFollowButton = HudActionButton("Follow Cell", "#375650", "#64AA9B", (_, _) => Follow_Click(null, new RoutedEventArgs()));
+        _bioFollowButton.Name = "BioLabFollowButton";
+        _bioFollowButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetRow(_bioFollowButton, 2);
+        Grid.SetColumnSpan(_bioFollowButton, 2);
+        inspectorActions.Children.Add(_bioFollowButton);
 
         var rightContent = new StackPanel
         {
@@ -497,14 +512,40 @@ public sealed partial class MainWindow
             Children = { _bioRightToggle, _bioRightDrawer },
         };
 
+        _bioTopPill = topPill;
+        _bioPerfOverlayText = new TextBlock
+        {
+            Name = "BioLabPerfOverlayText",
+            Text = "0.0 TPS",
+            FontFamily = DesktopFonts.Inspector,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#D7E8E5")),
+        };
+        _bioPerfOverlayBadge = new Border
+        {
+            Name = "BioLabPerfOverlayBadge",
+            IsVisible = false,
+            Background = new SolidColorBrush(Color.Parse("#D2253139")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#5A6B77")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 5),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(14, 86, 14, 14),
+            Child = _bioPerfOverlayText,
+        };
+
         _bioLabOverlay = new Grid
         {
             Name = "BioLabHudOverlay",
             IsVisible = false,
             ZIndex = 12,
-            Children = { topPill, leftDock, rightDock },
+            Children = { topPill, leftDock, rightDock, _bioPerfOverlayBadge },
         };
         playfieldGrid.Children.Add(_bioLabOverlay);
+        ApplyLiveGraphicsPreferences();
     }
 
     private void RegisterDishToolButton(Grid grid, int row, int col, DishToolMode mode, string label, string accentHex)
@@ -829,6 +870,79 @@ public sealed partial class MainWindow
         };
     }
 
+    private void UpdateBioLabFollowButton(bool following)
+    {
+        if (_bioFollowButton is null) return;
+        _bioFollowButton.Content = following ? "Stop Following" : "Follow Cell";
+        _bioFollowButton.Background = new SolidColorBrush(Color.Parse(following ? "#5E4A30" : "#375650"));
+        _bioFollowButton.BorderBrush = new SolidColorBrush(Color.Parse(following ? "#DFA255" : "#64AA9B"));
+    }
+
+    private void ApplyLiveGraphicsPreferences()
+    {
+        var gfx = GamePreferences.Graphics;
+        var acc = GamePreferences.Accessibility;
+        var hud = GamePreferences.Interface;
+
+        Viewport.RenderSkins = gfx.OrganicMicroscopy;
+        Viewport.AmbientWaterMotion = gfx.AmbientWaterMotion && !acc.DisableFluidShimmer;
+        Viewport.ShowShotImpacts = gfx.ShowShotImpacts && !acc.DisableImpactFlashes;
+        Viewport.ShowSelectedVision = gfx.ShowVisionCones;
+        Viewport.ShowDeathPoffs = gfx.ShowDeathPoffs;
+        Viewport.ShowResourceGauges = gfx.ShowResourceGauges;
+
+        var opacity = Math.Clamp(hud.HudOpacityPercent / 100.0, 0.4, 1.0);
+        if (_bioTopPill is not null)
+        {
+            _bioTopPill.Opacity = opacity;
+            _bioTopPill.IsVisible = hud.ShowTelemetryPill;
+        }
+        if (_bioLeftDrawer is not null)
+        {
+            _bioLeftDrawer.Opacity = opacity;
+            _bioLeftDrawer.IsVisible = _leftDrawerOpen && hud.ShowToolsDrawer && hud.HudPreset != HudPresetOption.Minimal;
+        }
+        if (_bioRightDrawer is not null)
+        {
+            _bioRightDrawer.Opacity = opacity;
+            _bioRightDrawer.IsVisible = _rightDrawerOpen && hud.ShowInspectorDrawer && hud.HudPreset != HudPresetOption.Minimal;
+        }
+        if (_bioPerfOverlayBadge is not null)
+        {
+            _bioPerfOverlayBadge.IsVisible = hud.PerfOverlay != PerfOverlayModeOption.Off;
+            _bioPerfOverlayBadge.HorizontalAlignment = hud.PerfOverlayCorner is OverlayCornerOption.TopLeft or OverlayCornerOption.BottomLeft
+                ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            _bioPerfOverlayBadge.VerticalAlignment = hud.PerfOverlayCorner is OverlayCornerOption.TopLeft or OverlayCornerOption.TopRight
+                ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        }
+        if (_bioAudioMuteToggle is not null)
+        {
+            var soundOn = !BioLabAudioEngine.Shared.Muted;
+            _bioAudioMuteToggle.IsChecked = soundOn;
+            _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
+        }
+    }
+
+    private async void OpenGameSettingsFromHud()
+    {
+        try
+        {
+            var dialog = new GlobalSettingsWindow(_globalSettings);
+            await dialog.ShowDialog(this);
+            if (!dialog.Accepted) return;
+            _globalSettings = dialog.Settings;
+            await _storage.SaveGlobalSettingsAsync(_globalSettings);
+            Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
+            if (_globalSettings.Main.OldColors is { } oldColors) Viewport.OldColors = oldColors;
+            ApplyLiveGraphicsPreferences();
+            _viewModel.Status = "GAME SETTINGS SAVED";
+        }
+        catch (Exception ex)
+        {
+            _viewModel.Status = $"Settings error: {ex.Message}";
+        }
+    }
+
     private void SetDishTool(DishToolMode mode)
     {
         Viewport.ActiveDishTool = mode;
@@ -942,6 +1056,14 @@ public sealed partial class MainWindow
 
         if (_bioTelemetryText is not null)
             _bioTelemetryText.Text = $"CYCLE {snapshot.Tick:N0}  ·  POP {snapshot.Population:N0}  ·  {snapshot.TicksPerSecond:0.0} TPS";
+
+        if (_bioPerfOverlayBadge is { IsVisible: true } && _bioPerfOverlayText is not null)
+        {
+            var mode = GamePreferences.Interface.PerfOverlay;
+            _bioPerfOverlayText.Text = mode == PerfOverlayModeOption.Detailed
+                ? $"TPS {snapshot.TicksPerSecond:0.0} · POP {snapshot.Population:N0} · SHOTS {snapshot.Shots.Count} · TIES {snapshot.Ties.Count}"
+                : $"{snapshot.TicksPerSecond:0.0} TPS · {snapshot.Population:N0} cells";
+        }
 
         var selected = _viewModel.SelectedOrganism;
         if (selected is null)

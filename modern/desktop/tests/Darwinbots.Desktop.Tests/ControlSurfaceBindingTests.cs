@@ -21,10 +21,10 @@ public sealed class ControlSurfaceBindingTests
         {
             // Includes finding the Workshop founder, comparing its offspring DNA, Divided Fen, and Bio-Lab HUD toggle.
             new Surface("MainWindow.axaml", typeof(MainWindow), 78),
-            // Compact setup adds one shared culture/settings tab handler; the original 23 still apply.
-            new Surface("SetupWindow.axaml", typeof(SetupWindow), 25),
+            // Compact setup + General tab audio/graphics/controls routes.
+            new Surface("SetupWindow.axaml", typeof(SetupWindow), 29),
             new Surface("AdvancedSettingsWindow.axaml", typeof(AdvancedSettingsWindow), 4),
-            new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 3),
+            new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 11),
             new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 3),
             // Includes selecting the starting recipe, saving/loading a draft, and syncing raw RPN from Snap-In Genes.
             new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 8),

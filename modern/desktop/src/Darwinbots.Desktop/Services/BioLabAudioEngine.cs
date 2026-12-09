@@ -21,12 +21,25 @@ public sealed class BioLabAudioEngine : IDisposable
 
     private readonly MoodyClassicalComposer _composer = new();
     private readonly BioLabSoundEffects _sfx = new();
+    private readonly BioLabSoundEffects _uiSfx = new();
 
     private volatile bool _musicEnabled = true;
     private volatile bool _sfxEnabled = true;
+    private volatile bool _ambientEnabled = true;
+    private volatile bool _uiSoundsEnabled = true;
     private volatile bool _muted;
-    private float _musicVolume = 0.52f;
+    private volatile bool _monoAudio;
+    private volatile bool _muteWhenUnfocused = true;
+    private volatile bool _appFocused = true;
+    private volatile AudioDynamicRangeOption _dynamicRange = AudioDynamicRangeOption.Standard;
+    private float _masterVolume = 0.85f;
+    private float _musicVolume = 0.55f;
     private float _sfxVolume = 0.65f;
+    private float _ambientVolume = 0.50f;
+    private float _uiSoundsVolume = 0.65f;
+    private uint _ambientRng = 0xA0B1_E471u;
+    private float _ambLp1L, _ambLp2L, _ambLp1R, _ambLp2R;
+    private double _ambLfoPhase;
 
     // Simulation snapshot delta tracking for automatic world sound effects
     private bool _hasBaseline;
@@ -59,6 +72,12 @@ public sealed class BioLabAudioEngine : IDisposable
         set => _muted = value;
     }
 
+    public float MasterVolume
+    {
+        get => _masterVolume;
+        set => _masterVolume = Math.Clamp(value, 0f, 1f);
+    }
+
     public float MusicVolume
     {
         get => _musicVolume;
@@ -71,7 +90,76 @@ public sealed class BioLabAudioEngine : IDisposable
         set => _sfxVolume = Math.Clamp(value, 0f, 1f);
     }
 
+    public bool AmbientEnabled
+    {
+        get => _ambientEnabled;
+        set => _ambientEnabled = value;
+    }
+
+    public float AmbientVolume
+    {
+        get => _ambientVolume;
+        set => _ambientVolume = Math.Clamp(value, 0f, 1f);
+    }
+
+    public bool UiSoundsEnabled
+    {
+        get => _uiSoundsEnabled;
+        set => _uiSoundsEnabled = value;
+    }
+
+    public float UiSoundsVolume
+    {
+        get => _uiSoundsVolume;
+        set => _uiSoundsVolume = Math.Clamp(value, 0f, 1f);
+    }
+
+    public bool MonoAudio
+    {
+        get => _monoAudio;
+        set => _monoAudio = value;
+    }
+
+    public bool MuteWhenUnfocused
+    {
+        get => _muteWhenUnfocused;
+        set => _muteWhenUnfocused = value;
+    }
+
+    public AudioDynamicRangeOption DynamicRange
+    {
+        get => _dynamicRange;
+        set => _dynamicRange = value;
+    }
+
+    public void SetApplicationFocused(bool focused) => _appFocused = focused;
+
+    public void ApplyPreferences(AudioPreferences prefs)
+    {
+        _muted = prefs.MasterMuted;
+        _masterVolume = Math.Clamp(prefs.MasterVolume, 0f, 1f);
+        _musicEnabled = prefs.MusicEnabled;
+        _musicVolume = Math.Clamp(prefs.MusicVolume, 0f, 1f);
+        if (prefs.MovementIndex != _composer.CurrentMovementIndex)
+            _composer.SelectMovement(prefs.MovementIndex);
+        _sfxEnabled = prefs.SfxEnabled;
+        _sfxVolume = Math.Clamp(prefs.SfxVolume, 0f, 1f);
+        _ambientEnabled = prefs.AmbientEnabled;
+        _ambientVolume = Math.Clamp(prefs.AmbientVolume, 0f, 1f);
+        _uiSoundsEnabled = prefs.UiSoundsEnabled;
+        _uiSoundsVolume = Math.Clamp(prefs.UiSoundsVolume, 0f, 1f);
+        _dynamicRange = prefs.DynamicRange;
+        _monoAudio = prefs.MonoAudio;
+        _muteWhenUnfocused = prefs.MuteWhenUnfocused;
+    }
+
     public string CurrentMovementTitle => _composer.CurrentMovementTitle;
+
+    public int CurrentMovementIndex => _composer.CurrentMovementIndex;
+
+    public static IReadOnlyList<string> MovementTitles => MoodyClassicalComposer.MovementTitles;
+
+    public void SelectMovement(int index) => _composer.SelectMovement(index);
 
     public bool IsStreaming => _running;
 
@@ -93,8 +181,16 @@ public sealed class BioLabAudioEngine : IDisposable
 
     public void PlaySfx(BioLabSfxKind kind, float pan = 0f, float volume = 1f)
     {
-        if (_disposed || _muted || !_sfxEnabled) return;
-        _sfx.Trigger(kind, pan, volume);
+        if (_disposed || _muted || (_muteWhenUnfocused && !_appFocused)) return;
+        var isUi = kind is BioLabSfxKind.CellSelect or BioLabSfxKind.TransportPlay or BioLabSfxKind.TransportPause;
+        if (isUi)
+        {
+            if (_uiSoundsEnabled) _uiSfx.Trigger(kind, pan, volume);
+        }
+        else if (_sfxEnabled)
+        {
+            _sfx.Trigger(kind, pan, volume);
+        }
     }
 
     /// <summary>
@@ -188,10 +284,78 @@ public sealed class BioLabAudioEngine : IDisposable
     /// </summary>
     public void RenderMixedBlock(Span<float> interleavedStereo)
     {
-        var musicGain = _muted || !_musicEnabled ? 0f : _musicVolume * 0.85f;
-        var sfxGain = _muted || !_sfxEnabled ? 0f : _sfxVolume * 0.85f;
+        if (_muted || (_muteWhenUnfocused && !_appFocused) || _masterVolume <= 0.0005f)
+        {
+            interleavedStereo.Clear();
+            return;
+        }
+
+        var master = _masterVolume;
+        var musicGain = !_musicEnabled ? 0f : _musicVolume * 0.85f * master;
+        var sfxGain = !_sfxEnabled ? 0f : _sfxVolume * 0.85f * master;
+        var uiGain = !_uiSoundsEnabled ? 0f : _uiSoundsVolume * 0.85f * master;
+        var ambGain = !_ambientEnabled ? 0f : _ambientVolume * 0.045f * master;
+
         _composer.RenderStereo(interleavedStereo, musicGain);
+        if (ambGain > 0.0001f) MixPondAtmosphere(interleavedStereo, ambGain);
         _sfx.MixIntoStereo(interleavedStereo, sfxGain);
+        _uiSfx.MixIntoStereo(interleavedStereo, uiGain);
+
+        var mono = _monoAudio;
+        var range = _dynamicRange;
+        if (mono || range != AudioDynamicRangeOption.Standard)
+        {
+            for (var i = 0; i < interleavedStereo.Length; i += 2)
+            {
+                var l = interleavedStereo[i];
+                var r = interleavedStereo[i + 1];
+                if (range == AudioDynamicRangeOption.NightMode)
+                {
+                    // Soft-knee night-mode compression (raises whispers, tames peaks)
+                    l = MathF.Tanh(l * 1.45f) * 0.68f;
+                    r = MathF.Tanh(r * 1.45f) * 0.68f;
+                }
+                else if (range == AudioDynamicRangeOption.WideConcertHall)
+                {
+                    l = Math.Clamp(l * 1.12f, -0.995f, 0.995f);
+                    r = Math.Clamp(r * 1.12f, -0.995f, 0.995f);
+                }
+                if (mono)
+                {
+                    var m = (l + r) * 0.5f;
+                    l = m;
+                    r = m;
+                }
+                interleavedStereo[i] = l;
+                interleavedStereo[i + 1] = r;
+            }
+        }
+    }
+
+    private void MixPondAtmosphere(Span<float> stereo, float gain)
+    {
+        // Ultra-gentle low-passed aquatic lab hush with slow breathing swell
+        for (var i = 0; i < stereo.Length; i += 2)
+        {
+            _ambLfoPhase += Math.Tau * 0.09 / SampleRate;
+            var swell = (float)(0.75 + 0.25 * Math.Sin(_ambLfoPhase));
+            var nL = NextAmbientSigned();
+            var nR = NextAmbientSigned();
+            _ambLp1L += (nL - _ambLp1L) * 0.018f;
+            _ambLp2L += (_ambLp1L - _ambLp2L) * 0.018f;
+            _ambLp1R += (nR - _ambLp1R) * 0.018f;
+            _ambLp2R += (_ambLp1R - _ambLp2R) * 0.018f;
+            stereo[i] = Math.Clamp(stereo[i] + _ambLp2L * gain * swell, -0.995f, 0.995f);
+            stereo[i + 1] = Math.Clamp(stereo[i + 1] + _ambLp2R * gain * swell, -0.995f, 0.995f);
+        }
+    }
+
+    private float NextAmbientSigned()
+    {
+        _ambientRng ^= _ambientRng << 13;
+        _ambientRng ^= _ambientRng >> 17;
+        _ambientRng ^= _ambientRng << 5;
+        return ((_ambientRng & 0x00FF_FFFFu) / (float)0x0080_0000u) - 1f;
     }
 
     private void RunWindowsWaveOutLoop()

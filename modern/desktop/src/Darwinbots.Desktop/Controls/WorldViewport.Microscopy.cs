@@ -19,6 +19,7 @@ public sealed partial class WorldViewport
     private DishToolMode _activeDishTool = DishToolMode.None;
     private float _dishToolWorldRadius = 420f;
     private Point? _hoverPointer;
+    private double? _userZoomOverride;
 
     private bool UseWetLabVisuals => _darkFieldBackdrop && RenderSkins;
     private bool UseModernFeatures => RenderSkins && (_darkFieldBackdrop || (!OldColors && !_snapshot.NativeCycle.HasValue));
@@ -204,8 +205,8 @@ public sealed partial class WorldViewport
     public void ApplyDirectorTarget(DirectorTarget target)
     {
         if (Bounds.Width <= 1 || Bounds.Height <= 1) return;
-        _followKey = null;
-        _zoom = Math.Clamp(target.TargetZoom, 0.5, 6.0);
+        if (IsFollowing) StopFollowing();
+        _zoom = Math.Clamp(_userZoomOverride ?? target.TargetZoom, 0.35, 6.0);
         _pan = ClampPan(new Vector(
             Bounds.Width / 2.0 - target.WorldX * ScaleX * _zoom,
             Bounds.Height / 2.0 - target.WorldY * ScaleY * _zoom));

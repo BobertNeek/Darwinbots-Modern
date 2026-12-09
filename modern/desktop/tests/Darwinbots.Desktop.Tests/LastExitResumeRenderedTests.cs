@@ -94,13 +94,13 @@ public sealed class LastExitResumeRenderedTests
                     PressQuitChoice(await RestartQuitPromptAsync(resumed), "Yes");
                     var ordinary = await QuitPromptAsync(resumed);
                     Assert.Null(storage.FindRestartContinuation());
-                    await ChooseQuitAsync(ordinary, "Keep playing");
+                    await ChooseQuitAsync(ordinary, "Cancel");
                     Assert.True(resumed.IsVisible);
                     Assert.Equal(oldSimulation, await File.ReadAllBytesAsync(ordinaryPath));
 
                     resumed.Close();
                     PressQuitChoice(await RestartQuitPromptAsync(resumed), "Yes");
-                    await ChooseQuitAsync(await QuitPromptAsync(resumed), "Keep old settings and quit");
+                    await ChooseQuitAsync(await QuitPromptAsync(resumed), "Quit (Keep Defaults)");
                     Assert.False(resumed.IsVisible);
                     earlier.Load(await File.ReadAllBytesAsync(ordinaryPath));
                     Assert.Equal(LocalModeStatus.Idle, earlier.Snapshot().LocalMode.Status);
@@ -152,7 +152,7 @@ public sealed class LastExitResumeRenderedTests
                     runtime.Close();
                     var ordinary = await QuitPromptAsync(runtime);
                     Assert.Null(FindRestartQuitPrompt(runtime));
-                    await ChooseQuitAsync(ordinary, "Keep playing");
+                    await ChooseQuitAsync(ordinary, "Cancel");
                     Assert.True(runtime.IsVisible);
                     Assert.Null(storage.FindRestartContinuation());
                     Assert.Null(storage.FindLastExitSimulation());
@@ -184,13 +184,13 @@ public sealed class LastExitResumeRenderedTests
                         StagedEvolution = new(EvolutionMode.SimpleSurvival, "start stop", 2, 150, false, 255, false),
                     });
                     runtime.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Keep playing");
+                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Cancel");
                     await session.StartLocalModeAsync();
                     Assert.Equal("evolving", session.LatestSnapshot.LocalMode.Evolution?.Phase);
                     runtime.Close();
                     var restart = await RestartQuitPromptAsync(runtime);
                     Assert.Contains(restart.GetVisualDescendants().OfType<TextBlock>(),
-                        text => text.Text == "Do you want to stop the current restart mode? Press Cancel to return to the program.");
+                        text => text.Text == "Stop the current restart mode before quitting? Press Cancel to return to the pond.");
                     await ChooseQuitAsync(restart, "Cancel");
                     Assert.True(runtime.IsVisible);
                     Assert.Null(storage.FindRestartContinuation());
@@ -267,11 +267,11 @@ public sealed class LastExitResumeRenderedTests
 
                     ClickRuntimeMenu(runtime, LegacyCommandId.FileQuit);
                     var firstUse = await QuitPromptAsync(runtime);
-                    Assert.Equal(["Quit", "Keep playing"], firstUse.GetVisualDescendants().OfType<Button>().Select(button => (string)button.Content!));
+                    Assert.Equal(["Cancel", "Quit"], firstUse.GetVisualDescendants().OfType<Button>().Select(button => (string)button.Content!));
                     Assert.Contains(firstUse.GetVisualDescendants().OfType<TextBlock>(),
-                        text => text.Text is { } copy && copy.Contains("will try to save this world separately", StringComparison.Ordinal)
-                            && copy.Contains("Resume last simulation", StringComparison.Ordinal));
-                    await ChooseQuitAsync(firstUse, "Keep playing");
+                        text => text.Text is { } copy && copy.Contains("auto-save", StringComparison.OrdinalIgnoreCase)
+                            && copy.Contains("Resume Last Simulation", StringComparison.Ordinal));
+                    await ChooseQuitAsync(firstUse, "Cancel");
                     Assert.True(runtime.IsVisible);
                     Assert.False(storage.HasLastExitSettings);
                     Assert.Null(storage.FindLastExitSimulation());
@@ -380,11 +380,11 @@ public sealed class LastExitResumeRenderedTests
                     finally { gate.Release(); }
                     var dialog = await QuitPromptAsync(runtime);
                     Assert.False(timer.IsEnabled);
-                    Assert.Equal(["Save settings and quit", "Keep old settings and quit", "Keep playing"],
+                    Assert.Equal(["Cancel", "Quit (Keep Defaults)", "Save & Quit"],
                         dialog.GetVisualDescendants().OfType<Button>().Select(button => (string)button.Content!));
                     runtime.Close();
                     Assert.Same(dialog, await QuitPromptAsync(runtime));
-                    await ChooseQuitAsync(dialog, "Keep playing");
+                    await ChooseQuitAsync(dialog, "Cancel");
                     Assert.True(runtime.IsVisible);
                     Assert.True(timer.IsEnabled);
                     Assert.Null(storage.FindLastExitSimulation());
@@ -399,7 +399,7 @@ public sealed class LastExitResumeRenderedTests
                     Assert.False(timer.IsEnabled);
 
                     runtime.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Keep old settings and quit");
+                    await ChooseQuitAsync(await QuitPromptAsync(runtime), "Quit (Keep Defaults)");
                     await WaitFor(() => !runtime.IsVisible);
                     Assert.Equal(original, await File.ReadAllBytesAsync(settingsPath));
                     Assert.NotNull(storage.FindLastExitSimulation());
@@ -408,7 +408,7 @@ public sealed class LastExitResumeRenderedTests
                     next.Show();
                     await WaitFor(() => Status(next).StartsWith("WORLD READY", StringComparison.Ordinal));
                     next.Close();
-                    await ChooseQuitAsync(await QuitPromptAsync(next), "Save settings and quit");
+                    await ChooseQuitAsync(await QuitPromptAsync(next), "Save & Quit");
                     await WaitFor(() => !next.IsVisible);
                     Assert.Equal(222UL, storage.LoadLastExitSettings()!.Seed);
                 }
@@ -607,8 +607,8 @@ public sealed class LastExitResumeRenderedTests
         }
         if (FindQuitPrompt(window) is { } prompt)
         {
-            var canKeepOld = prompt.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Keep old settings and quit"));
-            await ChooseQuitAsync(prompt, canKeepOld ? "Keep old settings and quit" : "Quit");
+            var canKeepOld = prompt.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Quit (Keep Defaults)"));
+            await ChooseQuitAsync(prompt, canKeepOld ? "Quit (Keep Defaults)" : "Quit");
         }
         await WaitFor(() => !window.IsVisible);
     }

@@ -603,4 +603,143 @@ public sealed class CommercialRoadmapTests
         audio.RenderMixedBlock(buffer);
         Assert.All(buffer, sample => Assert.Equal(0f, sample));
     }
+
+    [Fact]
+    public async Task AaaSettingsMenuFollowZoomAndQuitDialogWorkCleanly()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            // 1. Follow, Zoom Out while following, and Stop Following cleanly
+            var cell = new OrganismSnapshot(1, 1, [2000f, 1500f], [5f, 2f], 4000, 20);
+            var snapshot = new EngineSnapshot(10, 1, "CPU", [cell])
+            {
+                WorldSize = [4000f, 3000f],
+                RenderInstances = [new RenderInstanceSnapshot(1, cell.Position, 20f, 0xff6dc2b3u) { Generation = 1 }],
+            };
+            var viewport = new WorldViewport { DarkFieldBackdrop = true };
+            var host = new Window { Width = 960, Height = 640, Content = viewport };
+            var followingStates = new List<bool>();
+            viewport.FollowingChanged += state => followingStates.Add(state);
+            try
+            {
+                host.Show();
+                viewport.SetSnapshot(snapshot);
+                viewport.FollowKey(new OrganismKey(1, 1));
+                Assert.True(viewport.IsFollowing);
+                var zoomBefore = viewport.Zoom;
+                viewport.ZoomOut();
+                viewport.ZoomOut();
+                Assert.True(viewport.Zoom < zoomBefore, "Zooming out while following must reduce zoom.");
+                // Next tick keeps the user's zoomed-out level while tracking the cell
+                var zoomedOut = viewport.Zoom;
+                viewport.SetSnapshot(snapshot with { Tick = 11, Organisms = [cell with { Position = [2040f, 1520f] }] });
+                Assert.Equal(zoomedOut, viewport.Zoom, 4);
+                Assert.True(viewport.IsFollowing);
+
+                viewport.StopFollowing();
+                Assert.False(viewport.IsFollowing);
+                Assert.Contains(true, followingStates);
+                Assert.Contains(false, followingStates);
+            }
+            finally { host.Close(); }
+
+            // 2. Capture all upgraded AAA menus if DARWINBOTS_MENU_SHOWCASE_DIR is set
+            var showcaseDir = Environment.GetEnvironmentVariable("DARWINBOTS_MENU_SHOWCASE_DIR");
+            void CaptureWin(Window w, string file)
+            {
+                if (string.IsNullOrEmpty(showcaseDir)) return;
+                Directory.CreateDirectory(showcaseDir);
+                w.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var bmp = w.CaptureRenderedFrame();
+                bmp?.Save(Path.Combine(showcaseDir, file), new PngBitmapEncoderOptions());
+            }
+
+            var setup = new SetupWindow(new AuditStorageService()) { WindowState = WindowState.Normal, Width = 1280, Height = 820 };
+            try
+            {
+                setup.Show();
+                if (setup.FindControl<Border>("OnboardingPanel") is { IsVisible: true } tip) tip.IsVisible = false;
+                CaptureWin(setup, "01-setup-species.png");
+                var tabs = setup.FindControl<TabControl>("SimulationSettingsTabs")!;
+                tabs.SelectedIndex = 1; // General
+                Assert.True(setup.FindControl<ScrollViewer>("GeneralSettingsScroll")!.IsVisible);
+                Assert.False(setup.FindControl<ScrollViewer>("SpeciesRosterScroll")!.IsVisible);
+                CaptureWin(setup, "02-setup-general.png");
+            }
+            finally { setup.Close(); }
+
+            var settings = new GlobalSettingsWindow(new GlobalSettings());
+            try
+            {
+                settings.Show();
+                var tabControl = settings.FindControl<TabControl>("Tabs")!;
+                Assert.Equal(8, tabControl.ItemCount);
+                tabControl.SelectedIndex = 0;
+                CaptureWin(settings, "03-game-settings-display.png");
+                tabControl.SelectedIndex = 4;
+                CaptureWin(settings, "04-game-settings-audio.png");
+                tabControl.SelectedIndex = 5;
+                CaptureWin(settings, "05-game-settings-controls.png");
+                tabControl.SelectedIndex = 6;
+                CaptureWin(settings, "09-game-settings-hud.png");
+                tabControl.SelectedIndex = 7;
+                CaptureWin(settings, "10-game-settings-accessibility.png");
+            }
+            finally { settings.Close(); }
+
+            // 3. Verify versioned JSON persistence, corrupt-file safe fallback, conflict swap & mono/unfocused audio DSP
+            var customDoc = new GameSettingsDocument
+            {
+                Display = new DisplayPreferences { DisplayMode = DisplayModeOption.Windowed, Resolution = "1920x1080", GameplayFpsLimit = 120, BrightnessPercent = 110 },
+                Audio = new AudioPreferences { MasterVolume = 0.7f, MonoAudio = true, DynamicRange = AudioDynamicRangeOption.NightMode },
+                Interface = new InterfacePreferences { PerfOverlay = PerfOverlayModeOption.Detailed, HudOpacityPercent = 85 },
+            };
+            var json = GamePreferences.SerializeToJson(customDoc);
+            Assert.Contains("\"schemaVersion\": 1", json);
+            var parsed = GamePreferences.ParseJsonOrDefault(json);
+            Assert.Equal("1920x1080", parsed.Display.Resolution);
+            Assert.True(parsed.Audio.MonoAudio);
+            Assert.Equal(PerfOverlayModeOption.Detailed, parsed.Interface.PerfOverlay);
+            var fallback = GamePreferences.ParseJsonOrDefault("{ corrupt json !!!");
+            Assert.Equal(1, fallback.SchemaVersion);
+            Assert.Equal("Native", fallback.Display.Resolution);
+
+            using (var monoAudio = new BioLabAudioEngine { MusicEnabled = true, MonoAudio = true, DynamicRange = AudioDynamicRangeOption.NightMode })
+            {
+                var buf = new float[2048 * 2];
+                monoAudio.RenderMixedBlock(buf);
+                for (var i = 0; i < buf.Length; i += 2)
+                    Assert.Equal(buf[i], buf[i + 1]);
+                monoAudio.MuteWhenUnfocused = true;
+                monoAudio.SetApplicationFocused(false);
+                monoAudio.RenderMixedBlock(buf);
+                Assert.All(buf, s => Assert.Equal(0f, s));
+            }
+
+            var simSettings = new AdvancedSettingsWindow(EnvironmentUpdate.Default, EngineSnapshot.Empty, selectedTab: 2);
+            try
+            {
+                simSettings.Show();
+                CaptureWin(simSettings, "06-simulation-settings-physics.png");
+            }
+            finally { simSettings.Close(); }
+
+            var about = new AboutWindow();
+            try
+            {
+                about.Show();
+                CaptureWin(about, "07-about-window.png");
+            }
+            finally { about.Close(); }
+
+            var quit = new LiveQuitSettingsWindow(hasLastExitSettings: true);
+            try
+            {
+                quit.Show();
+                CaptureWin(quit, "08-quit-dialog.png");
+            }
+            finally { quit.Close(); }
+        }, CancellationToken.None);
+    }
 }

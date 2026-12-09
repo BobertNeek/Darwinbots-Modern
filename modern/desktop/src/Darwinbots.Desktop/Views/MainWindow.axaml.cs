@@ -69,8 +69,72 @@ public sealed partial class MainWindow : Window
                 default: return;
             }
         }
+        else if (TryHandleGameKeyBinding(e, routed))
+        {
+            e.Handled = true;
+            return;
+        }
         else return;
         e.Handled = true;
+    }
+
+    private bool TryHandleGameKeyBinding(KeyEventArgs e, RoutedEventArgs routed)
+    {
+        if (FocusManager?.GetFocusedElement() is TextBox) return false;
+        if (GamePreferences.Matches("stop_follow", e))
+        {
+            if (Viewport.IsFollowing || _following)
+            {
+                Viewport.StopFollowing();
+                _following = false;
+                _viewModel.Status = "FOLLOW OFF";
+                UpdateBioLabFollowButton(false);
+                return true;
+            }
+            if (Viewport.ActiveDishTool != DishToolMode.None)
+            {
+                SetDishTool(DishToolMode.None);
+                return true;
+            }
+            return false;
+        }
+        if (GamePreferences.Matches("play_pause", e))
+        {
+            if (_runTimer.IsEnabled)
+            {
+                BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPause);
+                Pause_Click(this, routed);
+            }
+            else if (_session is not null)
+            {
+                BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPlay);
+                Run_Click(this, routed);
+            }
+            return true;
+        }
+        if (GamePreferences.Matches("step_tick", e)) { Step_Click(this, routed); return true; }
+        if (GamePreferences.Matches("follow_toggle", e)) { Follow_Click(this, routed); return true; }
+        if (GamePreferences.Matches("fit_world", e)) { Viewport.FitWorld(); _viewModel.Status = "FIT WORLD"; return true; }
+        if (GamePreferences.Matches("zoom_in", e)) { ZoomIn_Click(this, routed); return true; }
+        if (GamePreferences.Matches("zoom_out", e)) { ZoomOut_Click(this, routed); return true; }
+        if (GamePreferences.Matches("toggle_hud", e)) { SetBioLabHudMode(!_bioLabHudActive); return true; }
+        if (GamePreferences.Matches("auto_director", e) && _bioAutoDirectorToggle is not null)
+        {
+            _bioAutoDirectorToggle.IsChecked = !(_bioAutoDirectorToggle.IsChecked == true);
+            return true;
+        }
+        if (GamePreferences.Matches("mute_audio", e) && _bioAudioMuteToggle is not null)
+        {
+            _bioAudioMuteToggle.IsChecked = !(_bioAudioMuteToggle.IsChecked == true);
+            return true;
+        }
+        if (GamePreferences.Matches("tool_select", e)) { SetDishTool(DishToolMode.None); return true; }
+        if (GamePreferences.Matches("tool_nutrients", e)) { SetDishTool(DishToolMode.NutrientDropper); return true; }
+        if (GamePreferences.Matches("tool_mutagen", e)) { SetDishTool(DishToolMode.MutagenBrush); return true; }
+        if (GamePreferences.Matches("tool_barrier", e)) { SetDishTool(DishToolMode.QuarantineBarrier); return true; }
+        if (GamePreferences.Matches("open_workshop", e)) { BuildFounder_Click(this, routed); return true; }
+        if (GamePreferences.Matches("open_settings", e)) { OpenGameSettingsFromHud(); return true; }
+        return false;
     }
 
     private void MainWindow_KeyUp(object? sender, KeyEventArgs e)
@@ -3613,10 +3677,19 @@ public sealed partial class MainWindow : Window
 
     private void Follow_Click(object? sender, RoutedEventArgs e)
     {
+        if (_following || Viewport.IsFollowing)
+        {
+            _following = false;
+            Viewport.StopFollowing();
+            UpdateBioLabFollowButton(false);
+            _viewModel.Status = "FOLLOW OFF";
+            return;
+        }
         if (_viewModel.SelectedOrganism is not { } organism) return;
-        _following = !_following;
-        Viewport.FollowKey(_following ? new OrganismKey(organism.Slot, organism.Generation) : null);
-        _viewModel.Status = _following ? $"FOLLOWING {organism.Slot}:{organism.Generation}" : "FOLLOW OFF";
+        _following = true;
+        Viewport.FollowKey(new OrganismKey(organism.Slot, organism.Generation));
+        UpdateBioLabFollowButton(true);
+        _viewModel.Status = $"FOLLOWING {organism.Slot}:{organism.Generation}";
     }
 
     private void ZoomIn_Click(object? sender, RoutedEventArgs e)

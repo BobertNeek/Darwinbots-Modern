@@ -73,6 +73,7 @@ public sealed partial class SetupWindow : Window
         _nativeProcessCaches = nativeProcessCaches;
         _workflow = new(new WorldSetupOptions());
         InitializeComponent();
+        WireGeneralQuickControls();
         ButtonLabelSettings.Bind(this, _storage);
         ViewMenu.Items.Add(ButtonLabelSettings.CreateMenuItem(() => ButtonLabelSettings.OpenAsync(this, _storage)));
         Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
@@ -569,17 +570,96 @@ public sealed partial class SetupWindow : Window
             ? _environment.Vegetation with { StartChloroplasts = 16_000 }
             : _environment.Vegetation;
 
+    private bool _syncingGeneralControls;
+
+    private void WireGeneralQuickControls()
+    {
+        SyncGeneralQuickControls();
+        GeneralMusicToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (!_syncingGeneralControls) BioLabAudioEngine.Shared.MusicEnabled = GeneralMusicToggle.IsChecked == true;
+        };
+        GeneralMusicSlider.ValueChanged += (_, _) =>
+        {
+            if (_syncingGeneralControls) return;
+            BioLabAudioEngine.Shared.MusicVolume = (float)(GeneralMusicSlider.Value / 100.0);
+            GeneralMusicValue.Text = $"{GeneralMusicSlider.Value:0}%";
+        };
+        GeneralSfxToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (!_syncingGeneralControls) BioLabAudioEngine.Shared.SfxEnabled = GeneralSfxToggle.IsChecked == true;
+        };
+        GeneralSfxSlider.ValueChanged += (_, _) =>
+        {
+            if (_syncingGeneralControls) return;
+            BioLabAudioEngine.Shared.SfxVolume = (float)(GeneralSfxSlider.Value / 100.0);
+            GeneralSfxValue.Text = $"{GeneralSfxSlider.Value:0}%";
+        };
+        void PushGfx()
+        {
+            if (_syncingGeneralControls) return;
+            GamePreferences.UpdateGraphics(GamePreferences.Graphics with
+            {
+                OrganicMicroscopy = GeneralOrganicCellsToggle.IsChecked == true,
+                ShowShotImpacts = GeneralShotImpactsToggle.IsChecked == true,
+                ShowVisionCones = GeneralVisionConesToggle.IsChecked == true,
+                AmbientWaterMotion = GeneralAmbientMotionToggle.IsChecked == true,
+            });
+        }
+        GeneralOrganicCellsToggle.IsCheckedChanged += (_, _) => PushGfx();
+        GeneralShotImpactsToggle.IsCheckedChanged += (_, _) => PushGfx();
+        GeneralVisionConesToggle.IsCheckedChanged += (_, _) => PushGfx();
+        GeneralAmbientMotionToggle.IsCheckedChanged += (_, _) => PushGfx();
+    }
+
+    private void SyncGeneralQuickControls()
+    {
+        _syncingGeneralControls = true;
+        var audio = BioLabAudioEngine.Shared;
+        GeneralMusicToggle.IsChecked = audio.MusicEnabled;
+        GeneralMusicSlider.Value = Math.Round(audio.MusicVolume * 100);
+        GeneralMusicValue.Text = $"{Math.Round(audio.MusicVolume * 100):0}%";
+        GeneralSfxToggle.IsChecked = audio.SfxEnabled;
+        GeneralSfxSlider.Value = Math.Round(audio.SfxVolume * 100);
+        GeneralSfxValue.Text = $"{Math.Round(audio.SfxVolume * 100):0}%";
+        var gfx = GamePreferences.Graphics;
+        GeneralOrganicCellsToggle.IsChecked = gfx.OrganicMicroscopy;
+        GeneralShotImpactsToggle.IsChecked = gfx.ShowShotImpacts;
+        GeneralVisionConesToggle.IsChecked = gfx.ShowVisionCones;
+        GeneralAmbientMotionToggle.IsChecked = gfx.AmbientWaterMotion;
+        _syncingGeneralControls = false;
+    }
+
+    private async void OpenAudioSettings_Click(object? sender, RoutedEventArgs e) => await EditGlobalSettingsAsync(4);
+    private async void OpenKeyBindings_Click(object? sender, RoutedEventArgs e) => await EditGlobalSettingsAsync(5);
+    private async void OpenEcosystemSettings_Click(object? sender, RoutedEventArgs e) => await EditAdvancedSettingsAsync(1);
+    private void BackToSpecies_Click(object? sender, RoutedEventArgs e) => SimulationSettingsTabs.SelectedIndex = 0;
+
     private async void SimulationSettingsTab_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_controlsReady || _compactLayout || !ReferenceEquals(e.Source, SimulationSettingsTabs)) return;
         var section = SimulationSettingsTabs.SelectedIndex;
-        if (section == 1) { WorldWidth.BringIntoView(); WorldWidth.Focus(); return; }
+        if (section == 0)
+        {
+            SpeciesRosterScroll.IsVisible = true;
+            GeneralSettingsScroll.IsVisible = false;
+            return;
+        }
+        if (section == 1)
+        {
+            SyncGeneralQuickControls();
+            SpeciesRosterScroll.IsVisible = false;
+            GeneralSettingsScroll.IsVisible = true;
+            return;
+        }
         if (section == 2) await EditAdvancedSettingsAsync(2);
         else if (section == 3) await EditAdvancedSettingsAsync(0);
         else if (section == 4) await EditGlobalSettingsAsync(2);
         else return;
         _controlsReady = false;
         SimulationSettingsTabs.SelectedIndex = 0;
+        SpeciesRosterScroll.IsVisible = true;
+        GeneralSettingsScroll.IsVisible = false;
         _controlsReady = true;
     }
 
@@ -870,31 +950,7 @@ public sealed partial class SetupWindow : Window
 
     private async void About_Click(object? sender, RoutedEventArgs e)
     {
-        var close = new Button { Content = "CLOSE", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
-        var dialog = new Window
-        {
-            Title = "About Darwinbots Modern",
-            Width = 440,
-            Height = 270,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = new StackPanel
-            {
-                Margin = new Avalonia.Thickness(28),
-                Spacing = 14,
-                Children =
-                {
-                    new TextBlock { Text = "DARWINBOTS MODERN", FontSize = 25, FontWeight = Avalonia.Media.FontWeight.Bold },
-                    new TextBlock
-                    {
-                        Text = "A modern, legacy-DNA-compatible artificial life simulator with CPU and portable GPU backends.",
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                    },
-                    close,
-                },
-            },
-        };
-        close.Click += (_, _) => dialog.Close();
+        var dialog = new AboutWindow();
         await dialog.ShowDialog(this);
     }
 

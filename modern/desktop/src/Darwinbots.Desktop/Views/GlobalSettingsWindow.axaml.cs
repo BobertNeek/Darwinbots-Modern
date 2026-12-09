@@ -20,6 +20,7 @@ public sealed partial class GlobalSettingsWindow : Window
         _defaultOldColors = nativeWorld;
         InitializeComponent();
         Populate(settings);
+        InitializeSpecSettingsUi();
         CycleLength.LostFocus += (_, _) =>
         {
             var interval = ReadHideInterval();
@@ -254,13 +255,6 @@ public sealed partial class GlobalSettingsWindow : Window
             ? Settings.Evolution.CycleLength
             : (int)Math.Clamp(Math.Abs(CycleLength.Value ?? 0m), MinimumHideInterval, CycleLength.Maximum);
 
-    private void Apply_Click(object? sender, RoutedEventArgs e)
-    {
-        Settings = ReadSettings();
-        Accepted = true;
-        Close();
-    }
-
     private async void CustomSimulationCosts_Click(object? sender, RoutedEventArgs e)
     {
         var dialog = new CustomSimulationCostsWindow(Settings);
@@ -270,6 +264,4 @@ public sealed partial class GlobalSettingsWindow : Window
         Settings = Settings with { Costs = dialog.Costs };
         Populate(Settings);
     }
-
-    private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 }

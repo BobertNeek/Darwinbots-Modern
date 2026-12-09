@@ -208,7 +208,20 @@ public sealed class MoodyClassicalComposer
     private float _intensity = 0.35f; // Gently tracks pond activity (0.15 quiet .. 0.85 bustling)
     private int _lastMelodyMidi = 74;
 
+    public static IReadOnlyList<string> MovementTitles { get; } = Movements.Select(m => m.Title).ToArray();
+
     public string CurrentMovementTitle => Movements[_movementIdx].Title;
+
+    public int CurrentMovementIndex => _movementIdx;
+
+    public void SelectMovement(int index)
+    {
+        if (index < 0 || index >= Movements.Length) return;
+        _movementIdx = index;
+        _chordIdx = 0;
+        _stepInBar = 0;
+        _samplesUntilNextStep = 600;
+    }
 
     public void SetPondIntensity(float intensity) =>
         _intensity = Math.Clamp(intensity, 0.12f, 0.90f);

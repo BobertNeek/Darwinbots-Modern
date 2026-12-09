@@ -1,36 +1,38 @@
 <Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:typography="using:Darwinbots.Desktop"
         x:Class="Darwinbots.Desktop.Views.AdvancedSettingsWindow"
-        Title="Darwinbots Live Settings" Width="900" Height="760" MinWidth="760" MinHeight="620"
-        WindowStartupLocation="CenterOwner" Background="#F4F0E6">
+        Title="Darwinbots Simulation Settings" Width="940" Height="760" MinWidth="760" MinHeight="620"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBrush}">
   <Window.Styles>
-    <Style Selector="TextBlock.section"><Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="#1D2824"/><Setter Property="LetterSpacing" Value="1.5"/></Style>
-    <Style Selector="Border.card"><Setter Property="Background" Value="#FFFCF5"/><Setter Property="BorderBrush" Value="#D4CFC1"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="3"/><Setter Property="Padding" Value="18"/></Style>
-    <Style Selector="TabItem"><Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}"/><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="18,14"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
-    <Style Selector="Button.primary"><Setter Property="Background" Value="#416E35"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}"/><Setter Property="LetterSpacing" Value="1.3"/></Style>
+    <Style Selector="Border.card"><Setter Property="Background" Value="{DynamicResource PanelBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/></Style>
+    <Style Selector="TabItem"><Setter Property="FontFamily" Value="{x:Static typography:DesktopFonts.Heading}"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="16,12"/><Setter Property="Margin" Value="0,2"/><Setter Property="CornerRadius" Value="6"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
+    <Style Selector="TabItem:pointerover"><Setter Property="Background" Value="{DynamicResource ToolbarBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Style>
+    <Style Selector="TabItem:selected"><Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="#46966F"/><Setter Property="BorderBrush" Value="#69BA92"/><Setter Property="Foreground" Value="#F5FAF7"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   </Window.Styles>
-  <Grid RowDefinitions="68,*,62">
-    <Border Background="#FBF9F2" BorderBrush="#C8C3B6" BorderThickness="0,0,0,1" Padding="22,13">
+  <Grid RowDefinitions="72,*,62">
+    <Border Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="24,13">
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="2"><TextBlock x:Name="SettingsHeading" Text="LIVE SETTINGS" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="23" FontWeight="Bold" LetterSpacing="1.5"/><TextBlock x:Name="SettingsSubheading" Text="Tune the running ecosystem without interrupting evolution" Foreground="#66706B" FontSize="12"/></StackPanel>
-        <Border x:Name="DirtyBadge" Grid.Column="1" Background="#E7EEDC" BorderBrush="#AEBE9D" BorderThickness="1" CornerRadius="12" Padding="10,4" VerticalAlignment="Center" IsVisible="False"><TextBlock x:Name="DirtyIndicator" Text="●  STAGED CHANGES" Foreground="#416E35" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="11" FontWeight="Bold"/></Border>
+        <StackPanel Spacing="2"><TextBlock x:Name="SettingsHeading" Text="Simulation Settings" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/><TextBlock x:Name="SettingsSubheading" Text="Tune the running ecosystem without interrupting evolution" Foreground="{DynamicResource MutedBrush}" FontSize="12"/></StackPanel>
+        <Border x:Name="DirtyBadge" Grid.Column="1" Background="{DynamicResource AccentSubtleBrush}" BorderBrush="{DynamicResource AccentCyanBrush}" BorderThickness="1" CornerRadius="12" Padding="10,4" VerticalAlignment="Center" IsVisible="False"><TextBlock x:Name="DirtyIndicator" Text="●  Staged Changes" Foreground="{DynamicResource AccentCyanBrush}" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="11" FontWeight="SemiBold"/></Border>
       </Grid>
     </Border>
 
     <TabControl x:Name="SettingsTabs" Grid.Row="1" TabStripPlacement="Left" Margin="16" Background="Transparent">
-      <TabItem Header="MUTATION"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
+      <TabItem Header="Mutation"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
         <Border Classes="card"><StackPanel Spacing="12">
           <TextBlock Classes="section" Text="GLOBAL MUTATION PRESSURE"/>
           <CheckBox x:Name="MutationsEnabled" Content="Enable configured random mutations"/>
-          <Grid ColumnDefinitions="180,*,118" ColumnSpacing="12"><StackPanel><TextBlock Text="Global multiplier"/><TextBlock Text="Scales every species rate" Foreground="#758078" FontSize="11"/></StackPanel><Slider Grid.Column="1" x:Name="GlobalMutationSlider" Minimum="0" Maximum="100" TickFrequency="0.05"/><controls:SettingSlider AutomationProperties.Name="Global Mutation Rate" Grid.Column="2" x:Name="GlobalMutationRate" Minimum="0" Maximum="100" Increment="0.05" FormatString="0.00x"/></Grid>
+          <Grid ColumnDefinitions="180,*,118" ColumnSpacing="12"><StackPanel><TextBlock Text="Global Multiplier"/><TextBlock Text="Scales every species rate" Foreground="{DynamicResource MutedBrush}" FontSize="11"/></StackPanel><Slider Grid.Column="1" x:Name="GlobalMutationSlider" Minimum="0" Maximum="100" TickFrequency="0.05"/><controls:SettingSlider AutomationProperties.Name="Global Mutation Rate" Grid.Column="2" x:Name="GlobalMutationRate" Minimum="0" Maximum="100" Increment="0.05" FormatString="0.00x"/></Grid>
         </StackPanel></Border>
         <Border Classes="card"><StackPanel Spacing="12">
-          <TextBlock Classes="section" Text="LEGACY BIRTH PERCENTAGES"/>
-          <TextBlock Text="These percentages apply to older modern worlds. DB2 worlds use the detailed rates below and the selected robot's Mutation Rates dialog. DNA-requested mutation remains under the bot's own control." TextWrapping="Wrap" Foreground="#66706B"/>
+          <TextBlock Classes="section" Text="SPECIES BIRTH MUTATION RATES"/>
+          <TextBlock Text="Adjust per-species mutation percentages or open a species' Detailed Mutation Rates editor for Gaussian per-class controls." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
           <StackPanel x:Name="SpeciesMutationRows" Spacing="10"/>
         </StackPanel></Border>
         <Border Classes="card"><StackPanel Spacing="8">
           <TextBlock Classes="section" Text="DETAILED MUTATION CLASSES"/>
-          <TextBlock Text="One-in rates feed the native Gaussian mutation profile. Point, delta, copy error, indel, reversal, amplification, and translocation remain distinct." TextWrapping="Wrap" Foreground="#66706B"/>
+          <TextBlock Text="One-in rates feed the native Gaussian mutation profile. Point, delta, copy error, indel, reversal, amplification, and translocation remain distinct." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
           <Grid ColumnDefinitions="*,155,*,155" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
             <TextBlock Text="Point" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Point one in" Grid.Column="1" x:Name="PointOneIn" Minimum="0" Maximum="100000000" Value="5000"/>
             <TextBlock Grid.Column="2" Text="Point2" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Point2 one in" Grid.Column="3" x:Name="Point2OneIn" Minimum="0" Maximum="100000000" Value="5000"/>
@@ -47,7 +49,7 @@
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
 
-      <TabItem Header="GENERAL"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
+      <TabItem Header="General"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
         <Border x:Name="FieldSizePanel" Classes="card" IsVisible="False">
           <StackPanel Spacing="10">
             <TextBlock Classes="section" Text="FIELD SIZE"/>
@@ -56,7 +58,7 @@
               <ComboBox x:Name="FieldSizePreset" Grid.Column="1" AutomationProperties.Name="Field size preset"/>
             </Grid>
             <TextBlock x:Name="FieldSizeDimensions" AutomationProperties.Name="Field dimensions"/>
-            <TextBlock x:Name="FieldSizeUnavailable" Foreground="#66706B" TextWrapping="Wrap" IsVisible="False"/>
+            <TextBlock x:Name="FieldSizeUnavailable" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" IsVisible="False"/>
           </StackPanel>
         </Border>
         <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="ENERGY ECONOMY"/>
@@ -105,19 +107,19 @@
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
 
-      <TabItem Header="PHYSICS"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
+      <TabItem Header="Physics"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
         <Border x:Name="SimulationCostsPanel" Classes="card" IsVisible="False">
           <StackPanel Spacing="10">
             <TextBlock Classes="section" Text="SIMULATION COSTS"/>
             <Grid ColumnDefinitions="*,150">
-              <TextBlock Text="Cost preset" VerticalAlignment="Center"/>
+              <TextBlock Text="Cost Preset" VerticalAlignment="Center"/>
               <ComboBox x:Name="CostPreset" Grid.Column="1" AutomationProperties.Name="Cost preset">
                 <ComboBoxItem Content="No Costs"/>
                 <ComboBoxItem Content="F1 Default"/>
                 <ComboBoxItem Content="Custom"/>
               </ComboBox>
             </Grid>
-            <Button x:Name="LiveCustomSimulationCostsButton" Content="EDIT CUSTOM SIMULATION COSTS" HorizontalAlignment="Left" Click="LiveCustomSimulationCosts_Click"/>
+            <Button x:Name="LiveCustomSimulationCostsButton" Content="Edit Custom Simulation Costs" HorizontalAlignment="Left" Click="LiveCustomSimulationCosts_Click"/>
           </StackPanel>
         </Border>
         <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="MOTION + MEDIUM"/>
@@ -131,11 +133,11 @@
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Kinetic friction"/><controls:SettingSlider AutomationProperties.Name="Kinetic Friction" Grid.Column="1" x:Name="KineticFriction" Minimum="0" Maximum="100" Increment="0.01"/></Grid>
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Fluid density"/><controls:SettingSlider AutomationProperties.Name="Density" Grid.Column="1" x:Name="Density" Minimum="0" Maximum="100" Increment="0.000001" FormatString="0.######"/></Grid>
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Viscosity"/><controls:SettingSlider AutomationProperties.Name="Viscosity" Grid.Column="1" x:Name="Viscosity" Minimum="0" Maximum="100" Increment="0.000001" FormatString="0.######"/></Grid>
-          <Border Background="#E7EEDC" Padding="8"><StackPanel Spacing="3"><TextBlock Text="REYNOLDS DISPLAY" Classes="section"/><TextBlock x:Name="ReynoldsDisplay" Text="0 · LAMINAR" FontWeight="Bold"/><TextBlock x:Name="PhysicsHelpText" Text="Reynolds number is unitless. Values below 3E+5 are characteristic of laminar flow." TextWrapping="Wrap" Foreground="#66706B"/></StackPanel></Border>
-          <Button x:Name="PhysicsHelpButton" Content="HELP ON UNITS + GENERAL PHYSICS" HorizontalAlignment="Left" Click="PhysicsHelp_Click"/>
+          <Border Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10"><StackPanel Spacing="3"><TextBlock Text="REYNOLDS DISPLAY" Classes="section"/><TextBlock x:Name="ReynoldsDisplay" Text="0 · LAMINAR" FontWeight="Bold"/><TextBlock x:Name="PhysicsHelpText" Text="Reynolds number is unitless. Values below 3E+5 are characteristic of laminar flow." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
+          <Button x:Name="PhysicsHelpButton" Content="Help on Units &amp; General Physics" HorizontalAlignment="Left" Click="PhysicsHelp_Click"/>
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Collision elasticity"/><controls:SettingSlider AutomationProperties.Name="Elasticity" Grid.Column="1" x:Name="Elasticity" Minimum="0" Maximum="2" Increment="0.01"/></Grid>
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Drag"/><controls:SettingSlider AutomationProperties.Name="Drag" Grid.Column="1" x:Name="Drag" Minimum="0" Maximum="1" Increment="0.01"/></Grid>
-          <Grid ColumnDefinitions="*,150"><StackPanel><TextBlock Text="Brownian motion"/><TextBlock Text="0% off · 75% DB2 medium · 100% high" Foreground="#758078" FontSize="11"/></StackPanel><controls:SettingSlider AutomationProperties.Name="Brownian" Grid.Column="1" x:Name="Brownian" Minimum="0" Maximum="100"/></Grid>
+          <Grid ColumnDefinitions="*,150"><StackPanel><TextBlock Text="Brownian motion"/><TextBlock Text="0% off · 75% DB2 medium · 100% high" Foreground="{DynamicResource MutedBrush}" FontSize="11"/></StackPanel><controls:SettingSlider AutomationProperties.Name="Brownian" Grid.Column="1" x:Name="Brownian" Minimum="0" Maximum="100"/></Grid>
           <CheckBox x:Name="PlanetEaters" Content="Enable Planet Eaters mutual gravity"/>
            <Grid ColumnDefinitions="*,150"><TextBlock Text="Planet Eaters G"/><controls:SettingSlider AutomationProperties.Name="Planet Eaters G" Grid.Column="1" x:Name="PlanetEatersG" Minimum="0" Maximum="1000000" Increment="0.01"/></Grid>
            <CheckBox x:Name="ZeroMomentum" Content="Zero momentum (no carried motion)"/>
@@ -150,12 +152,12 @@
           <Grid ColumnDefinitions="*,150"><TextBlock Text="Proportional feeding strength"/><controls:SettingSlider AutomationProperties.Name="Feeding Proportion" Grid.Column="1" x:Name="FeedingProportion" Minimum="0" Maximum="320" Increment="0.1" Value="1"/></Grid>
         </StackPanel></Border>
        </StackPanel></ScrollViewer></TabItem>
-      <TabItem Header="WORLD"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
-        <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="WORLD TOPOLOGY"/><CheckBox x:Name="ToroidalWorld" Content="Wrap both axes (toroidal world)"/><CheckBox x:Name="WrapX" Content="Wrap left and right edges"/><CheckBox x:Name="WrapY" Content="Wrap top and bottom edges"/><TextBlock Text="Each axis is independent. Bounded edges keep the robot radius inside the world and report edge contact." TextWrapping="Wrap" Foreground="#66706B"/></StackPanel></Border>
-        <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="LINEAGES"/><CheckBox x:Name="AutoSpeciation" Content="Automatic speciation after accumulated DNA mutations"/><Grid ColumnDefinitions="*,150"><TextBlock Text="Genetic distance threshold (%)"/><controls:SettingSlider AutomationProperties.Name="Speciation Distance" Grid.Column="1" x:Name="SpeciationDistance" Minimum="0" Maximum="10000" Increment="0.5" FormatString="0.0"/></Grid><TextBlock Text="A lineage receives a modest inherited skin-color change after this percentage of its DNA has mutated." TextWrapping="Wrap" Foreground="#66706B"/></StackPanel></Border>
+      <TabItem Header="World"><ScrollViewer><StackPanel Margin="18,0,4,20" Spacing="14">
+        <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="WORLD TOPOLOGY"/><CheckBox x:Name="ToroidalWorld" Content="Wrap both axes (toroidal world)"/><CheckBox x:Name="WrapX" Content="Wrap left and right edges"/><CheckBox x:Name="WrapY" Content="Wrap top and bottom edges"/><TextBlock Text="Each axis is independent. Bounded edges keep the robot radius inside the world and report edge contact." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
+        <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="LINEAGES"/><CheckBox x:Name="AutoSpeciation" Content="Automatic speciation after accumulated DNA mutations"/><Grid ColumnDefinitions="*,150"><TextBlock Text="Genetic distance threshold (%)"/><controls:SettingSlider AutomationProperties.Name="Speciation Distance" Grid.Column="1" x:Name="SpeciationDistance" Minimum="0" Maximum="10000" Increment="0.5" FormatString="0.0"/></Grid><TextBlock Text="A lineage receives a modest inherited skin-color change after this percentage of its DNA has mutated." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
        </StackPanel></ScrollViewer></TabItem>
     </TabControl>
 
-    <Border Grid.Row="2" Background="#E5E0D4" BorderBrush="#C8C3B6" BorderThickness="0,1,0,0" Padding="16,10"><Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SettingsApplyScope" Text="Changes apply to the running simulation on the engine thread." VerticalAlignment="Center" Foreground="#66706B"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button x:Name="CancelButton" Content="CANCEL" Click="Cancel_Click"/><Button x:Name="ApplyButton" Classes="primary" Content="APPLY CHANGES" Click="Apply_Click"/></StackPanel></Grid></Border>
+    <Border Grid.Row="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,10"><Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SettingsApplyScope" Text="Changes apply to the running simulation on the engine thread." VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"/><Button x:Name="ApplyButton" Classes="primary" Content="Apply Changes" Click="Apply_Click"/></StackPanel></Grid></Border>
   </Grid>
 </Window>

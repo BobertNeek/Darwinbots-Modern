@@ -18,6 +18,7 @@ public sealed partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
         Resources["ContentControlThemeFontFamily"] = DesktopFonts.Body;
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => WindowChromeHelper.ApplyDarkTitleBar(window));
         ApplyUiPreferences();
     }
 
@@ -28,11 +29,21 @@ public sealed partial class App : Application
             var args = desktop.Args ?? [];
             if (!args.Any(a => a.Equals("--smoke-test", StringComparison.OrdinalIgnoreCase)))
             {
+                BioLabAudioEngine.Shared.ApplyPreferences(GamePreferences.Audio);
                 BioLabAudioEngine.Shared.Start();
                 desktop.Exit += (_, _) => BioLabAudioEngine.Shared.Dispose();
+                Window.WindowOpenedEvent.AddClassHandler<Window>((win, _) =>
+                {
+                    win.Activated += (_, _) => BioLabAudioEngine.Shared.SetApplicationFocused(true);
+                    win.Deactivated += (_, _) =>
+                    {
+                        if (desktop.Windows.All(w => !w.IsActive))
+                            BioLabAudioEngine.Shared.SetApplicationFocused(false);
+                    };
+                });
             }
             desktop.MainWindow = CreateStartupWindowCore(args, AvaloniaDesktopStorageService.Instance,
-                window => desktop.MainWindow = window, openInBioLabHud: true);
+                window => desktop.MainWindow = window, openInBioLabHud: GamePreferences.Graphics.BioLabHudByDefault);
         }
         base.OnFrameworkInitializationCompleted();
     }

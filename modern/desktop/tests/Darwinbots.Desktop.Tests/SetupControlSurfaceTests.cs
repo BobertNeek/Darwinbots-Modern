@@ -340,10 +340,10 @@ public sealed class SetupControlSurfaceTests
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
 
                 Assert.Equal(WindowState.Maximized, window.WindowState);
-                Assert.Equal("START NEW", window.FindControl<Button>("StartNewButton")!.Content);
-                Assert.Equal("CHANGE", window.FindControl<Button>("ChangeButton")!.Content);
-                Assert.Equal("LOAD SETTINGS", window.FindControl<Button>("LoadSettingsButton")!.Content);
-                Assert.Equal("SAVE SETTINGS", window.FindControl<Button>("SaveSettingsButton")!.Content);
+                Assert.Equal("Start New", window.FindControl<Button>("StartNewButton")!.Content);
+                Assert.Equal("Apply", window.FindControl<Button>("ChangeButton")!.Content);
+                Assert.Equal("Load Settings", window.FindControl<Button>("LoadSettingsButton")!.Content);
+                Assert.Equal("Save Settings", window.FindControl<Button>("SaveSettingsButton")!.Content);
                 Assert.True(window.FindControl<Button>("StartNewButton")!.IsVisible);
                 Assert.True(window.FindControl<Button>("ChangeButton")!.IsVisible);
                 Assert.True(window.FindControl<Button>("LoadSettingsButton")!.IsVisible);

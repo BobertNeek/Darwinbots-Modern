@@ -1,7 +1,7 @@
 <Window xmlns:controls="using:Darwinbots.Desktop.Controls" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Darwinbots.Desktop.Views.NewTeleporterWindow"
         Title="New Teleporter" Width="450" SizeToContent="Height" CanResize="False"
-        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="#F4F0E6">
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBrush}">
   <StackPanel Margin="18" Spacing="10">
     <Grid ColumnDefinitions="*,200">
       <TextBlock Text="Teleporter type" VerticalAlignment="Center" />
@@ -31,10 +31,10 @@
       <TextBlock Grid.Row="1" Text="Robots per poll" VerticalAlignment="Center" />
       <controls:SettingSlider AutomationProperties.Name="Capacity" x:Name="Capacity" Grid.Row="1" Grid.Column="1" Minimum="1" Maximum="31999" Value="10" FormatString="0" />
     </Grid>
-    <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#9D3829" TextWrapping="Wrap" />
+    <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#E58B84" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button x:Name="CancelButton" Content="CANCEL" IsCancel="True" Click="Cancel_Click" />
-      <Button x:Name="ApplyButton" Content="OK" IsDefault="True" Background="#416E35" Foreground="White" Click="Apply_Click" />
+      <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
+      <Button x:Name="ApplyButton" Content="OK" IsDefault="True" Background="#46966F" Foreground="White" Click="Apply_Click" />
     </StackPanel>
   </StackPanel>
 </Window>
