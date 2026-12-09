@@ -33,9 +33,11 @@ public sealed partial class MainWindow
     private Button? _bioLeftToggle;
     private Button? _bioRightToggle;
     private ToggleButton? _bioAutoDirectorToggle;
+    private ToggleButton? _bioAudioMuteToggle;
     private TextBlock? _bioTelemetryText;
     private TextBlock? _bioDirectorBadge;
     private TextBlock? _bioToolStatusText;
+    private TextBlock? _bioScoreNowPlayingText;
     private Border? _bioLivePulseDot;
     private readonly Dictionary<DishToolMode, (Button Button, string AccentHex)> _dishToolButtons = [];
 
@@ -48,6 +50,7 @@ public sealed partial class MainWindow
     private void InitializeBioLabHud()
     {
         Viewport.DishToolApplied += async (tool, worldPos) => await ApplyDishToolAsync(tool, worldPos);
+        Viewport.OrganismKeySelected += _ => BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
         if (PlayfieldPanel.Child is not Grid playfieldGrid) return;
 
         // Mid-tone frosted wet-lab slate glass (calm, legible, non-neon)
@@ -77,9 +80,21 @@ public sealed partial class MainWindow
             Margin = new Thickness(2, 0, 2, 0),
         };
 
-        var playBtn = HudActionButton("Play", "#3F8E67", "#6CC093", (_, _) => Run_Click(null, new RoutedEventArgs()));
-        var pauseBtn = HudActionButton("Pause", "#3D4952", "#5D6E7B", (_, _) => Pause_Click(null, new RoutedEventArgs()));
-        var stepBtn = HudActionButton("Step", "#3D4952", "#5D6E7B", (_, _) => Step_Click(null, new RoutedEventArgs()));
+        var playBtn = HudActionButton("Play", "#3F8E67", "#6CC093", (_, _) =>
+        {
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPlay);
+            Run_Click(null, new RoutedEventArgs());
+        });
+        var pauseBtn = HudActionButton("Pause", "#3D4952", "#5D6E7B", (_, _) =>
+        {
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPause);
+            Pause_Click(null, new RoutedEventArgs());
+        });
+        var stepBtn = HudActionButton("Step", "#3D4952", "#5D6E7B", (_, _) =>
+        {
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.65f);
+            Step_Click(null, new RoutedEventArgs());
+        });
         _bioAutoDirectorToggle = new ToggleButton
         {
             Name = "BioLabAutoDirectorToggle",
@@ -107,6 +122,29 @@ public sealed partial class MainWindow
             {
                 ApplyAutoDirector(_session.LatestSnapshot);
             }
+        };
+        _bioAudioMuteToggle = new ToggleButton
+        {
+            Name = "BioLabAudioMuteToggle",
+            Content = BioLabAudioEngine.Shared.Muted ? "Muted" : "♪ Audio",
+            IsChecked = !BioLabAudioEngine.Shared.Muted,
+            FontSize = 11.5,
+            FontWeight = FontWeight.SemiBold,
+            Padding = new Thickness(9, 5),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse(BioLabAudioEngine.Shared.Muted ? "#3D4952" : "#375654")),
+            BorderBrush = new SolidColorBrush(Color.Parse(BioLabAudioEngine.Shared.Muted ? "#5D6E7B" : "#7ED0C1")),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(Color.Parse("#F0F5F7")),
+        };
+        _bioAudioMuteToggle.IsCheckedChanged += (_, _) =>
+        {
+            var soundOn = _bioAudioMuteToggle.IsChecked == true;
+            BioLabAudioEngine.Shared.Muted = !soundOn;
+            _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
+            _bioAudioMuteToggle.BorderBrush = new SolidColorBrush(Color.Parse(soundOn ? "#7ED0C1" : "#5D6E7B"));
+            _bioAudioMuteToggle.Background = new SolidColorBrush(Color.Parse(soundOn ? "#375654" : "#3D4952"));
+            if (soundOn) BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
         };
         var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
         exitHudBtn.Name = "ExitBioLabHudButton";
@@ -164,7 +202,7 @@ public sealed partial class MainWindow
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 6,
-                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioAutoDirectorToggle, telemetryChip, exitHudBtn },
+                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, exitHudBtn },
                     },
                     _bioDirectorBadge,
                 },
@@ -266,6 +304,10 @@ public sealed partial class MainWindow
                         SetCol(HudActionButton("Import PNG", "#3B4750", "#5A6B78", async (_, _) => await ImportGeneCardToPondAsync()), 1),
                     },
                 },
+
+                DrawerDivider(),
+                DrawerHeading("SOUND & SCORE"),
+                BuildBioLabAudioCard(muted),
             },
         };
 
@@ -711,6 +753,82 @@ public sealed partial class MainWindow
         }
     }
 
+    private Border BuildBioLabAudioCard(IBrush muted)
+    {
+        var audio = BioLabAudioEngine.Shared;
+        _bioScoreNowPlayingText = new TextBlock
+        {
+            Name = "BioLabScoreNowPlayingText",
+            Text = $"♪ {audio.CurrentMovementTitle}",
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#D7E7E4")),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+
+        var musicToggle = new CheckBox
+        {
+            Name = "BioLabMusicToggle",
+            Content = "Classical Score",
+            IsChecked = audio.MusicEnabled,
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
+        };
+        musicToggle.IsCheckedChanged += (_, _) => audio.MusicEnabled = musicToggle.IsChecked == true;
+
+        var musicSlider = new Slider
+        {
+            Name = "BioLabMusicVolumeSlider",
+            Minimum = 0,
+            Maximum = 100,
+            Value = Math.Round(audio.MusicVolume * 100),
+            Height = 26,
+        };
+        musicSlider.ValueChanged += (_, _) => audio.MusicVolume = (float)(musicSlider.Value / 100.0);
+
+        var sfxToggle = new CheckBox
+        {
+            Name = "BioLabSfxToggle",
+            Content = "Pond Sound Effects",
+            IsChecked = audio.SfxEnabled,
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
+        };
+        sfxToggle.IsCheckedChanged += (_, _) => audio.SfxEnabled = sfxToggle.IsChecked == true;
+
+        var sfxSlider = new Slider
+        {
+            Name = "BioLabSfxVolumeSlider",
+            Minimum = 0,
+            Maximum = 100,
+            Value = Math.Round(audio.SfxVolume * 100),
+            Height = 26,
+        };
+        sfxSlider.ValueChanged += (_, _) => audio.SfxVolume = (float)(sfxSlider.Value / 100.0);
+
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#99262F36")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#4D5D69")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(9, 7),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    _bioScoreNowPlayingText,
+                    new TextBlock { Text = "Chamber piano, cello & muted strings", FontSize = 10, Foreground = muted },
+                    musicToggle,
+                    musicSlider,
+                    sfxToggle,
+                    sfxSlider,
+                },
+            },
+        };
+    }
+
     private void SetDishTool(DishToolMode mode)
     {
         Viewport.ActiveDishTool = mode;
@@ -737,10 +855,12 @@ public sealed partial class MainWindow
             {
                 case DishToolMode.NutrientDropper:
                     var spawned = await _session.DropNutrientPelletAsync(worldPos, 4_000, 3);
+                    BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.NutrientDrop);
                     _viewModel.Status = $"Dropped {spawned} nutrient pellets at ({worldPos[0]:0}, {worldPos[1]:0}).";
                     break;
                 case DishToolMode.MutagenBrush:
                     var mutated = await _session.ApplyMutagenBrushAsync(worldPos, Viewport.DishToolWorldRadius, 2);
+                    BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.Mutation);
                     _viewModel.Status = mutated > 0
                         ? $"Mutagen brush irradiated {mutated} living cell(s)!"
                         : "Mutagen brush pulse hit empty water (move closer to bots).";
@@ -757,6 +877,7 @@ public sealed partial class MainWindow
                         Opacity = 0.85f,
                     };
                     await _session.AddObstacleAsync(obstacle);
+                    BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.BarrierPlaced);
                     _viewModel.Status = $"Placed quarantine barrier #{nextId}.";
                     break;
             }
@@ -786,6 +907,7 @@ public sealed partial class MainWindow
                 _ => new BiomeZoneSnapshot(0, "Light Oasis", "light_zone", [cx, cy], radius * 1.1f, 0x44facc15u, Intensity: 1.5f),
             };
             var id = await _session.AddBiomeZoneAsync(zone);
+            BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.BiomePlaced);
             _viewModel.Status = $"Added biome zone #{id}: {zone.Label}.";
         }
         catch (Exception ex)
@@ -803,6 +925,12 @@ public sealed partial class MainWindow
 
     private void UpdateBioLabHudSnapshot(EngineSnapshot snapshot)
     {
+        BioLabAudioEngine.Shared.ObserveSnapshot(snapshot);
+        if (_bioScoreNowPlayingText is not null)
+        {
+            var title = $"♪ {BioLabAudioEngine.Shared.CurrentMovementTitle}";
+            if (_bioScoreNowPlayingText.Text != title) _bioScoreNowPlayingText.Text = title;
+        }
         if (_autoDirectorEnabled) ApplyAutoDirector(snapshot);
         if (!_bioLabHudActive) return;
 

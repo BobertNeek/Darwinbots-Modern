@@ -536,4 +536,71 @@ public sealed class CommercialRoadmapTests
             }
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public void BioLabAudioEngineSynthesizesMoodyClassicalScoreAndAllWetLabSfxCleanly()
+    {
+        using var audio = new BioLabAudioEngine
+        {
+            MusicEnabled = true,
+            SfxEnabled = true,
+            MusicVolume = 0.6f,
+            SfxVolume = 0.7f,
+        };
+        Assert.Contains("Nocturne", audio.CurrentMovementTitle);
+
+        // 1. Render ~1.5 seconds of moody classical chamber score and verify stereo richness & headroom
+        var buffer = new float[2048 * 2];
+        double energyL = 0, energyR = 0, diffSum = 0;
+        for (var block = 0; block < 32; block++)
+        {
+            audio.RenderMixedBlock(buffer);
+            for (var i = 0; i < buffer.Length; i += 2)
+            {
+                var l = buffer[i];
+                var r = buffer[i + 1];
+                Assert.True(float.IsFinite(l) && float.IsFinite(r));
+                Assert.InRange(l, -1.0f, 1.0f);
+                Assert.InRange(r, -1.0f, 1.0f);
+                energyL += l * l;
+                energyR += r * r;
+                diffSum += Math.Abs(l - r);
+            }
+        }
+        Assert.True(energyL > 0.5 && energyR > 0.5, "Moody classical score should produce audible stereo energy.");
+        Assert.True(diffSum > 0.1, "Concert-hall stereo reverb & pianist panning should produce genuine stereo width.");
+
+        // 2. Verify every wet-lab SFX kind renders clean audible audio when music is off
+        audio.MusicEnabled = false;
+        foreach (var kind in Enum.GetValues<BioLabSfxKind>())
+        {
+            var sfxEngine = new BioLabSoundEffects();
+            sfxEngine.Trigger(kind, pan: 0.2f, volume: 1.0f);
+            var sfxBuf = new float[4096 * 2];
+            sfxEngine.MixIntoStereo(sfxBuf, 0.85f);
+            var peak = sfxBuf.Max(s => MathF.Abs(s));
+            Assert.True(peak > 0.005f && peak <= 1.0f, $"SFX '{kind}' peak was {peak}.");
+        }
+
+        // 3. Verify snapshot observation triggers SFX without throwing, and Muted produces exact silence
+        var baseline = new EngineSnapshot(1, 2, "CPU", [])
+        {
+            WorldSize = [4000f, 3000f],
+            Stats = new SimulationStatsSnapshot(1, 0, 2, 0, 0, 0, 5000),
+        };
+        var active = baseline with
+        {
+            Tick = 2,
+            Stats = new SimulationStatsSnapshot(2, 1, 5, 10, 1, 1, 5200, ProjectileImpacts: 1),
+            Shots = [new ShotSnapshot(new(0, 0), [1000f, 1000f], [1050f, 1000f], [10f, 0f], -7, 1, 1, 20, 10f, true)],
+        };
+        audio.ObserveSnapshot(baseline);
+        audio.ObserveSnapshot(active);
+
+        audio.Muted = true;
+        audio.MusicEnabled = true;
+        Array.Fill(buffer, 1f);
+        audio.RenderMixedBlock(buffer);
+        Assert.All(buffer, sample => Assert.Equal(0f, sample));
+    }
 }

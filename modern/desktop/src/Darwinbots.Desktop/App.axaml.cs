@@ -24,8 +24,16 @@ public sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = CreateStartupWindowCore(desktop.Args ?? [], AvaloniaDesktopStorageService.Instance,
+        {
+            var args = desktop.Args ?? [];
+            if (!args.Any(a => a.Equals("--smoke-test", StringComparison.OrdinalIgnoreCase)))
+            {
+                BioLabAudioEngine.Shared.Start();
+                desktop.Exit += (_, _) => BioLabAudioEngine.Shared.Dispose();
+            }
+            desktop.MainWindow = CreateStartupWindowCore(args, AvaloniaDesktopStorageService.Instance,
                 window => desktop.MainWindow = window, openInBioLabHud: true);
+        }
         base.OnFrameworkInitializationCompleted();
     }
 
