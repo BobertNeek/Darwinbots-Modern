@@ -58,8 +58,8 @@ public sealed class CustomSimulationCostsTests
 
                     var cancelButton = cancelDialog.FindControl<Button>("CancelButton")!;
                     var applyButton = cancelDialog.FindControl<Button>("ApplyButton")!;
-                    Assert.Equal("CANCEL", cancelButton.Content?.ToString());
-                    Assert.Equal("SAVE COSTS", applyButton.Content?.ToString());
+                    Assert.Equal("Cancel", cancelButton.Content?.ToString());
+                    Assert.Equal("Save Costs", applyButton.Content?.ToString());
 
                     Assert.Equal(originalDnaCopy, Convert.ToDecimal(cancelDialog.FindControl<NumericUpDown>("DnaCopy")!.Value));
                     Assert.Equal(originalDynamicMultiplier, Convert.ToDecimal(cancelDialog.FindControl<NumericUpDown>("DynamicMultiplier")!.Value));
@@ -67,7 +67,7 @@ public sealed class CustomSimulationCostsTests
                     var surfaceText = string.Join(
                         "\n",
                         cancelDialog.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text));
-                    Assert.Contains("CUSTOM SIMULATION COSTS", surfaceText);
+                    Assert.Contains("Custom Simulation Costs", surfaceText);
                     Assert.Contains("BASE COSTS", surfaceText);
                     Assert.Contains("DYNAMIC COSTS", surfaceText);
                     Assert.Contains("Changes apply to the next world setup.", surfaceText);

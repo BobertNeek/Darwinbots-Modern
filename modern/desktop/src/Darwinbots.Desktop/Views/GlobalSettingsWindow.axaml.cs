@@ -8,6 +8,8 @@ public sealed partial class GlobalSettingsWindow : Window
 {
     private const int MinimumHideInterval = 150;
     private readonly bool _defaultOldColors;
+    private readonly GlobalSettings _originalSettings;
+    private GlobalSettings _workingLegacyBase;
 
     public bool Accepted { get; private set; }
     public GlobalSettings Settings { get; private set; }
@@ -17,6 +19,7 @@ public sealed partial class GlobalSettingsWindow : Window
     public GlobalSettingsWindow(GlobalSettings settings, bool nativeWorld = true)
     {
         Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _originalSettings = _workingLegacyBase = settings;
         _defaultOldColors = nativeWorld;
         InitializeComponent();
         Populate(settings);
@@ -31,7 +34,16 @@ public sealed partial class GlobalSettingsWindow : Window
 
     private void Populate(GlobalSettings settings)
     {
-        var main = settings.Main;
+        PopulateMain(settings.Main);
+        PopulateAdvancedMutation(settings.AdvancedMutation);
+        PopulateCosts(settings.Costs);
+        PopulateLeague(settings.League);
+        PopulateEvolution(settings.Evolution);
+    }
+
+    private void PopulateMain(GlobalMainSettings main)
+    {
+        _workingLegacyBase = _workingLegacyBase with { Main = main };
         FixedRatio.IsChecked = main.FixedRatio;
         OldColors.IsChecked = main.OldColors ?? _defaultOldColors;
         SuppressBuoyancy.IsChecked = main.SuppressBuoyancy;
@@ -47,8 +59,11 @@ public sealed partial class GlobalSettingsWindow : Window
         StartChloroplasts.Value = main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts;
         FindBestWeight.Value = main.EffectiveFindBestWeight;
         MainDirectory.Text = main.MainDirectory;
+    }
 
-        var mutation = settings.AdvancedMutation;
+    private void PopulateAdvancedMutation(GlobalAdvancedMutationSettings mutation)
+    {
+        _workingLegacyBase = _workingLegacyBase with { AdvancedMutation = mutation };
         Point2Enabled.IsChecked = mutation.Point2Enabled;
         CopyError2Enabled.IsChecked = mutation.CopyError2Enabled;
         AmplificationEnabled.IsChecked = mutation.AmplificationEnabled;
@@ -74,7 +89,11 @@ public sealed partial class GlobalSettingsWindow : Window
         EpigeneticAmplification.Value = (decimal)mutation.EpigeneticExponent;
         EpigeneticOverloadThreshold.Value = mutation.EpigeneticOverloadThreshold;
         SaveAsTemporaryGene.IsChecked = mutation.SaveAsTemporaryGene;
-        var costs = settings.Costs;
+    }
+
+    private void PopulateCosts(GlobalSimulationCostSettings costs)
+    {
+        _workingLegacyBase = _workingLegacyBase with { Costs = costs };
         GlobalCostMultiplier.Value = (decimal)costs.GlobalMultiplier;
         DnaNumber.Value = (decimal)costs.DnaNumber;
         DnaDereference.Value = (decimal)costs.DnaDereference;
@@ -112,11 +131,19 @@ public sealed partial class GlobalSettingsWindow : Window
         DynamicAllowNegative.IsChecked = costs.DynamicAllowNegative;
         DynamicLowerZeroThreshold.Value = (decimal)costs.DynamicLowerZeroThreshold;
         DynamicLowerReinstateThreshold.Value = (decimal)costs.DynamicLowerReinstateThreshold;
-        LeagueOfflineOwned.IsChecked = settings.League.OwnedByOfflineModes;
-        DisqualificationRule.SelectedIndex = settings.League.DisqualificationRule;
-        RecognitionFudging.SelectedIndex = settings.League.RecognitionFudging;
+    }
 
-        var evolution = settings.Evolution;
+    private void PopulateLeague(GlobalLeagueSettings league)
+    {
+        _workingLegacyBase = _workingLegacyBase with { League = league };
+        LeagueOfflineOwned.IsChecked = league.OwnedByOfflineModes;
+        DisqualificationRule.SelectedIndex = league.DisqualificationRule;
+        RecognitionFudging.SelectedIndex = league.RecognitionFudging;
+    }
+
+    private void PopulateEvolution(GlobalEvolutionSettings evolution)
+    {
+        _workingLegacyBase = _workingLegacyBase with { Evolution = evolution };
         EnableStagedEvolution.IsChecked = evolution.Enabled;
         EvolutionMode.ItemsSource = Enum.GetNames<EvolutionMode>();
         EvolutionMode.SelectedIndex = (int)evolution.Mode;
@@ -133,26 +160,26 @@ public sealed partial class GlobalSettingsWindow : Window
 
     private GlobalSettings ReadSettings() => new()
     {
-        Main = Settings.Main with
+        Main = _workingLegacyBase.Main with
         {
             FixedRatio = FixedRatio.IsChecked == true,
-            OldColors = Settings.Main.OldColors is null && (OldColors.IsChecked == true) == _defaultOldColors
+            OldColors = _workingLegacyBase.Main.OldColors is null && (OldColors.IsChecked == true) == _defaultOldColors
                 ? null : OldColors.IsChecked == true,
             SuppressBuoyancy = SuppressBuoyancy.IsChecked == true,
             VideoOff = VideoOff.IsChecked == true,
             GraphUpdatesPerTick = (int)(GraphUpdates.Value ?? 1),
             KeepGraphsUpdatingOnClose = KeepGraphsUpdatingOnClose.IsChecked == true
-                ? true : Settings.Main.KeepGraphsUpdatingOnClose is not null ? false : null,
+                ? true : _workingLegacyBase.Main.KeepGraphsUpdatingOnClose is not null ? false : null,
             HideTray = HideTray.IsChecked == true,
             BodyCutoff = (int)(BodyCutoff.Value ?? 0),
             GreedyEnforcement = GreedyEnforcement.IsChecked == true,
             NewSeed = NewSeed.IsChecked == true,
-            NewSeedOnLoad = NewSeedOnLoad.IsChecked == true && Settings.Main.NewSeedOnLoad is null
+            NewSeedOnLoad = NewSeedOnLoad.IsChecked == true && _workingLegacyBase.Main.NewSeedOnLoad is null
                 ? null : NewSeedOnLoad.IsChecked == true,
             MainDirectory = MainDirectory.Text ?? string.Empty,
             SafeMode = SafeMode.IsChecked == true,
             StartChloroplasts = StartChloroplasts.Value is { } amount
-                && (Settings.Main.StartChloroplasts is not null || amount != Db2VegetationOptions.Default.StartChloroplasts)
+                && (_workingLegacyBase.Main.StartChloroplasts is not null || amount != Db2VegetationOptions.Default.StartChloroplasts)
                     ? (int)amount : null,
             FindBestEnergyWeighting = (FindBestWeight.Value ?? 0) > 0,
             FindBestWeight = (int)(FindBestWeight.Value ?? 0),
@@ -165,9 +192,9 @@ public sealed partial class GlobalSettingsWindow : Window
             TranslocationEnabled = TranslocationEnabled.IsChecked == true,
             Delta2Enabled = Delta2Enabled.IsChecked == true,
             Delta2Interval = (ulong)(Delta2Interval.Value ?? 3000),
-            Delta2RateStep = Settings.AdvancedMutation.Delta2RateStep,
-            Delta2DistributionStep = Settings.AdvancedMutation.Delta2DistributionStep,
-            Delta2PreferenceStepPercent = Settings.AdvancedMutation.Delta2PreferenceStepPercent,
+            Delta2RateStep = _workingLegacyBase.AdvancedMutation.Delta2RateStep,
+            Delta2DistributionStep = _workingLegacyBase.AdvancedMutation.Delta2DistributionStep,
+            Delta2PreferenceStepPercent = _workingLegacyBase.AdvancedMutation.Delta2PreferenceStepPercent,
             NativeDelta2 = new NativeDelta2Settings {
                 RateExponential = (double)(NativeRateExponential.Value ?? 1), RateLinear = (double)(NativeRateLinear.Value ?? 0),
                 DistributionExponential = (double)(NativeDistributionExponential.Value ?? 7),
@@ -180,17 +207,17 @@ public sealed partial class GlobalSettingsWindow : Window
             NormalizationEnabled = NormalizationEnabled.IsChecked == true,
             NormalizationDnaLength = (int)(NormalizationDnaLength.Value ?? 1071),
             OscillationMode = (GlobalMutationOscillationMode)(OscillationMode.SelectedIndex < 0 ? 0 : OscillationMode.SelectedIndex),
-            OscillationPeriod = Settings.AdvancedMutation.OscillationPeriod,
-            OscillationAmplitude = Settings.AdvancedMutation.OscillationAmplitude,
+            OscillationPeriod = _workingLegacyBase.AdvancedMutation.OscillationPeriod,
+            OscillationAmplitude = _workingLegacyBase.AdvancedMutation.OscillationAmplitude,
             OscillationHighCycles = (ulong)(OscillationPeriod.Value ?? 10000),
             OscillationLowCycles = (ulong)(OscillationAmplitude.Value ?? 10000),
             EpigeneticReset = EpigeneticReset.IsChecked == true,
-            EpigeneticAmplification = Settings.AdvancedMutation.EpigeneticAmplification,
+            EpigeneticAmplification = _workingLegacyBase.AdvancedMutation.EpigeneticAmplification,
             EpigeneticExponent = (double)(EpigeneticAmplification.Value ?? 1.3m),
             EpigeneticOverloadThreshold = (ulong)(EpigeneticOverloadThreshold.Value ?? 17),
             SaveAsTemporaryGene = SaveAsTemporaryGene.IsChecked == true,
         },
-        Costs = Settings.Costs with
+        Costs = _workingLegacyBase.Costs with
         {
             GlobalMultiplier = (double)(GlobalCostMultiplier.Value ?? 1),
             DnaNumber = (double)(DnaNumber.Value ?? 0),
@@ -219,49 +246,53 @@ public sealed partial class GlobalSettingsWindow : Window
             AgeStart = (double)(AgeStart.Value ?? 0),
             AgeLinear = (double)(AgeLinear.Value ?? 0),
             AgeLinearEnabled = CustomSimulationCostsWindow.ReadAgeLinearEnabled(AgeLinearEnabled,
-                Settings.Costs.AgeLinearEnabled, (double)(AgeLinear.Value ?? 0)),
+                _workingLegacyBase.Costs.AgeLinearEnabled, (double)(AgeLinear.Value ?? 0)),
             AgeLogarithmic = (double)(AgeLogarithmic.Value ?? 0),
             DynamicMultiplier = (double)(DynamicMultiplier.Value ?? 0),
             DynamicAllRobots = DynamicAllRobots.IsChecked == true,
             DynamicTargetPopulation = (int)(DynamicTargetPopulation.Value ?? 0),
             DynamicUpperRangePercent = CustomSimulationCostsWindow.ReadRangePercent(DynamicUpperRangePercent,
-                Settings.Costs.DynamicUpperRangePercent, Settings.Costs.EffectiveDynamicUpperRangePercent),
+                _workingLegacyBase.Costs.DynamicUpperRangePercent, _workingLegacyBase.Costs.EffectiveDynamicUpperRangePercent),
             DynamicLowerRangePercent = CustomSimulationCostsWindow.ReadRangePercent(DynamicLowerRangePercent,
-                Settings.Costs.DynamicLowerRangePercent, Settings.Costs.EffectiveDynamicLowerRangePercent),
+                _workingLegacyBase.Costs.DynamicLowerRangePercent, _workingLegacyBase.Costs.EffectiveDynamicLowerRangePercent),
             DynamicSensitivity = (double)(DynamicSensitivity.Value ?? 1),
             DynamicAllowNegative = DynamicAllowNegative.IsChecked == true,
             DynamicLowerZeroThreshold = (double)(DynamicLowerZeroThreshold.Value ?? 0),
             DynamicLowerReinstateThreshold = (double)(DynamicLowerReinstateThreshold.Value ?? 0),
         },
         League = new GlobalLeagueSettings { OwnedByOfflineModes = true, DisqualificationRule = Math.Max(0, DisqualificationRule.SelectedIndex), RecognitionFudging = Math.Max(0, RecognitionFudging.SelectedIndex) },
-        Evolution = Settings.Evolution with
+        Evolution = _workingLegacyBase.Evolution with
         {
             Enabled = EnableStagedEvolution.IsChecked == true,
             Mode = (EvolutionMode)(EvolutionMode.SelectedIndex < 0 ? 0 : EvolutionMode.SelectedIndex),
             SourceBot = SourceBot.Text ?? string.Empty,
             StageLength = (double)(StageLength.Value ?? 10),
             CycleLength = ReadHideInterval(),
-            ReducePopulationOscillation = Settings.Evolution.ReducePopulationOscillation,
+            ReducePopulationOscillation = _workingLegacyBase.Evolution.ReducePopulationOscillation,
             AutoGraphs = AutoGraphs.IsChecked == true,
             NormalizeDnaSize = NormalizeDnaSize.IsChecked == true,
             ZerobotInitialDnaLength = (int)(ZerobotInitialDnaLength.Value ?? 32_000),
-            RestrictMutation = Settings.Evolution.RestrictMutation,
-            RestrictSpeciesMixing = Settings.Evolution.RestrictSpeciesMixing,
+            RestrictMutation = _workingLegacyBase.Evolution.RestrictMutation,
+            RestrictSpeciesMixing = _workingLegacyBase.Evolution.RestrictSpeciesMixing,
         },
     };
 
     private int ReadHideInterval() =>
-        CycleLength.Value == Settings.Evolution.CycleLength
-            ? Settings.Evolution.CycleLength
+        CycleLength.Value == _workingLegacyBase.Evolution.CycleLength
+            ? _workingLegacyBase.Evolution.CycleLength
             : (int)Math.Clamp(Math.Abs(CycleLength.Value ?? 0m), MinimumHideInterval, CycleLength.Maximum);
 
     private async void CustomSimulationCosts_Click(object? sender, RoutedEventArgs e)
     {
-        var dialog = new CustomSimulationCostsWindow(Settings);
+        var dialog = new CustomSimulationCostsWindow(ReadSettings());
         await dialog.ShowDialog(this);
         if (!dialog.Accepted) return;
 
         Settings = Settings with { Costs = dialog.Costs };
-        Populate(Settings);
+        var wasReady = _specUiReady;
+        _specUiReady = false;
+        PopulateCosts(dialog.Costs);
+        _specUiReady = wasReady;
+        RefreshDirtyState();
     }
 }

@@ -28,6 +28,8 @@ public sealed class LeagueArenaWindow : Window
     private readonly StackPanel _matchLogPanel = new() { Name = "LeagueMatchLogPanel", Spacing = 5 };
     private readonly TextBlock _statusText = new() { Name = "LeagueArenaStatus", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#8B949E")) };
 
+    private readonly Dictionary<LeagueDivision, List<LeagueEntrant>> _rostersByDivision = [];
+    private int _divisionGeneration;
     private List<LeagueEntrant> _roster = [];
     private CancellationTokenSource? _runCts;
 
@@ -188,17 +190,24 @@ public sealed class LeagueArenaWindow : Window
 
     private void RebuildDivisionRoster()
     {
+        _runCts?.Cancel();
+        _divisionGeneration++;
         var division = CurrentDivision;
-        _roster = [];
-        foreach (var specimen in HallOfFameCatalog.Specimens.Where(s => !s.IsVegetable))
+        if (!_rostersByDivision.TryGetValue(division, out var cached))
         {
-            var dna = HallOfFameCatalog.ResolveDna(specimen);
-            var entrant = new LeagueEntrant(specimen.Id, specimen.Name, dna, specimen.AccentArgb, 1200.0);
-            if (AsyncLeagueRunner.ValidateEntrant(division, entrant) is null)
+            cached = [];
+            foreach (var specimen in HallOfFameCatalog.Specimens.Where(s => !s.IsVegetable))
             {
-                _roster.Add(entrant);
+                var dna = HallOfFameCatalog.ResolveDna(specimen);
+                var entrant = new LeagueEntrant(specimen.Id, specimen.Name, dna, specimen.AccentArgb, 1200.0);
+                if (AsyncLeagueRunner.ValidateEntrant(division, entrant) is null)
+                {
+                    cached.Add(entrant);
+                }
             }
+            _rostersByDivision[division] = cached;
         }
+        _roster = cached;
         RefreshRosterUi();
         _statusText.Text = $"Loaded {_roster.Count} eligible Hall of Fame entrants for {division} division.";
     }
@@ -335,26 +344,41 @@ public sealed class LeagueArenaWindow : Window
     private async Task RunLadderRoundAsync()
     {
         if (_roster.Count < 2) { _statusText.Text = "Need at least 2 eligible entrants."; return; }
+        var gen = _divisionGeneration;
         for (var i = _roster.Count - 1; i > 0; i--)
         {
+            if (gen != _divisionGeneration) break;
             await ExecuteMatchAsync(_roster[i], _roster[i - 1]);
+            if (gen != _divisionGeneration || _runCts?.IsCancellationRequested == true) break;
         }
     }
 
     private async Task ExecuteMatchAsync(LeagueEntrant left, LeagueEntrant right)
     {
         _runCts?.Cancel();
-        _runCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _runCts = cts;
+        var matchDivision = CurrentDivision;
+        var gen = _divisionGeneration;
         _runMatchButton.IsEnabled = _runLadderButton.IsEnabled = false;
         try
         {
-            var progress = new Progress<string>(msg => _statusText.Text = msg);
+            var progress = new Progress<string>(msg =>
+            {
+                if (!cts.IsCancellationRequested && gen == _divisionGeneration)
+                    _statusText.Text = msg;
+            });
             var summary = await AsyncLeagueRunner.RunBestOfFiveAsync(
-                CurrentDivision, left, right,
+                matchDivision, left, right,
                 bestOf: 5, maxCyclesPerGame: 600, stepBatch: 100,
-                progress: progress, cancellationToken: _runCts.Token);
+                progress: progress, cancellationToken: cts.Token);
 
-            _roster = AsyncLeagueRunner.RunKingOfTheHillUpdate(_roster, summary).ToList();
+            if (cts.IsCancellationRequested || gen != _divisionGeneration)
+                return;
+
+            var updated = AsyncLeagueRunner.RunKingOfTheHillUpdate(_rostersByDivision[matchDivision], summary).ToList();
+            _rostersByDivision[matchDivision] = updated;
+            _roster = updated;
             RefreshRosterUi();
 
             var winnerLabel = summary.WinnerId == summary.LeftId ? summary.LeftName

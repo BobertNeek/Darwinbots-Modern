@@ -47,6 +47,8 @@ public sealed partial class App : Application
                 desktop.Exit += (_, _) => BioLabAudioEngine.Shared.Dispose();
                 Window.WindowOpenedEvent.AddClassHandler<Window>((win, _) =>
                 {
+                    if (win is MainWindow mainWin)
+                        GlobalSettingsWindow.ApplyDisplayToWindow(mainWin, GamePreferences.Display);
                     win.Activated += (_, _) => BioLabAudioEngine.Shared.SetApplicationFocused(true);
                     win.Deactivated += (_, _) =>
                     {
@@ -56,7 +58,7 @@ public sealed partial class App : Application
                 });
             }
             desktop.MainWindow = CreateStartupWindowCore(args, AvaloniaDesktopStorageService.Instance,
-                window => desktop.MainWindow = window, openInBioLabHud: GamePreferences.Graphics.BioLabHudByDefault);
+                window => desktop.MainWindow = window, openInBioLabHud: false, honorSavedBioLabDefault: true);
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -68,10 +70,11 @@ public sealed partial class App : Application
 
     // Preserved 3-parameter signature used by automated startup tests.
     private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow) =>
-        CreateStartupWindowCore(arguments, storage, setMainWindow, openInBioLabHud: false);
+        CreateStartupWindowCore(arguments, storage, setMainWindow, openInBioLabHud: false, honorSavedBioLabDefault: false);
 
-    private static Window CreateStartupWindowCore(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow, bool openInBioLabHud)
+    private static Window CreateStartupWindowCore(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow, bool openInBioLabHud, bool honorSavedBioLabDefault = false)
     {
+        bool ShouldOpenBioLabHud() => honorSavedBioLabDefault ? GamePreferences.Graphics.BioLabHudByDefault : openInBioLabHud;
         if (CreateSafeModeBackupWindow(arguments, storage) is { } viewer) return viewer;
 
         MainWindow OpenWorld(WorldSetupOptions options, bool? keepGraphsUpdatingOnClose = null, bool? newSeedOnLoad = null, bool? nativeOldColors = null) =>
@@ -85,7 +88,7 @@ public sealed partial class App : Application
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
             }), "Restart mode could not be resumed.");
-            if (openInBioLabHud) resumed.SetBioLabHudMode(true);
+            if (ShouldOpenBioLabHud()) resumed.SetBioLabHudMode(true);
             return resumed;
         }
 
@@ -103,7 +106,7 @@ public sealed partial class App : Application
                         StartChloroplasts = globals.Main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts,
                     },
                 }), OpenFailure(path));
-                if (openInBioLabHud) opened.SetBioLabHudMode(true);
+                if (ShouldOpenBioLabHud()) opened.SetBioLabHudMode(true);
                 return opened;
             }
             error = $"Simulation file not found: {requestedSave}";
@@ -143,7 +146,7 @@ public sealed partial class App : Application
                     RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
                         ? "Last saved world could not be resumed."
                         : OpenFailure(path));
-                if (openInBioLabHud)
+                if (ShouldOpenBioLabHud())
                     simulation.SetBioLabHudMode(true);
                 setMainWindow(simulation);
                 simulation.Show();

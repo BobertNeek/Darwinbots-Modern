@@ -200,7 +200,12 @@ public static class GamePreferences
 
     public static event Action? Changed;
 
-    public static void ApplyDocument(GameSettingsDocument doc, bool persist = true)
+    internal static Func<GameSettingsDocument, string?>? SaveWriterOverride { get; set; }
+
+    public static void ApplyDocument(GameSettingsDocument doc, bool persist = true) =>
+        TryApplyDocument(doc, persist, out _);
+
+    public static bool TryApplyDocument(GameSettingsDocument doc, bool persist, out string? saveError)
     {
         var syncedAudio = doc.Audio with { MonoAudio = doc.Audio.MonoAudio };
         var syncedAcc = doc.Accessibility with { MonoAudio = syncedAudio.MonoAudio };
@@ -212,8 +217,12 @@ public static class GamePreferences
             KeyBindings = doc.KeyBindings.Count > 0 ? [.. doc.KeyBindings] : CreateDefaultBindings(),
         };
         BioLabAudioEngine.Shared.ApplyPreferences(_current.Audio);
-        if (persist) TrySaveToDisk(_current);
+        var saved = true;
+        saveError = null;
+        if (persist)
+            saved = TrySaveToDisk(_current, out saveError);
         Changed?.Invoke();
+        return saved;
     }
 
     public static void UpdateGraphics(GraphicsPreferences next, bool persist = true) =>
@@ -240,10 +249,26 @@ public static class GamePreferences
         var idx = list.FindIndex(b => b.Id == id);
         if (idx < 0) return null;
 
+        var prevKey = secondary ? list[idx].SecondaryKey : list[idx].Key;
+        var prevMods = secondary ? list[idx].SecondaryModifiers : list[idx].Modifiers;
+
+        // Avoid the same action holding identical Primary and Secondary bindings.
+        if (key != Key.None)
+        {
+            if (secondary && list[idx].Key == key && list[idx].Modifiers == modifiers)
+            {
+                list[idx] = list[idx] with { Key = Key.None, Modifiers = KeyModifiers.None };
+            }
+            else if (!secondary && list[idx].SecondaryKey == key && list[idx].SecondaryModifiers == modifiers)
+            {
+                list[idx] = list[idx] with { SecondaryKey = Key.None, SecondaryModifiers = KeyModifiers.None };
+            }
+        }
+
         string? swappedAction = null;
         if (key != Key.None)
         {
-            // Detect & swap duplicate bindings cleanly so no two actions conflict silently
+            // Detect & swap duplicate bindings cleanly across both Primary and Secondary slots
             for (var i = 0; i < list.Count; i++)
             {
                 if (i == idx) continue;
@@ -251,12 +276,26 @@ public static class GamePreferences
                 if (other.Key == key && other.Modifiers == modifiers)
                 {
                     swappedAction = other.Action;
-                    list[i] = other with { Key = secondary ? list[idx].SecondaryKey : list[idx].Key, Modifiers = secondary ? list[idx].SecondaryModifiers : list[idx].Modifiers };
+                    var replaceWithSameAsOtherSecondary = prevKey != Key.None
+                        && prevKey == other.SecondaryKey
+                        && prevMods == other.SecondaryModifiers;
+                    list[i] = other with
+                    {
+                        Key = replaceWithSameAsOtherSecondary ? Key.None : prevKey,
+                        Modifiers = replaceWithSameAsOtherSecondary ? KeyModifiers.None : prevMods,
+                    };
                 }
                 else if (other.SecondaryKey == key && other.SecondaryModifiers == modifiers)
                 {
                     swappedAction = other.Action;
-                    list[i] = other with { SecondaryKey = Key.None, SecondaryModifiers = KeyModifiers.None };
+                    var replaceWithSameAsOtherPrimary = prevKey != Key.None
+                        && prevKey == other.Key
+                        && prevMods == other.Modifiers;
+                    list[i] = other with
+                    {
+                        SecondaryKey = replaceWithSameAsOtherPrimary ? Key.None : prevKey,
+                        SecondaryModifiers = replaceWithSameAsOtherPrimary ? KeyModifiers.None : prevMods,
+                    };
                 }
             }
         }
@@ -361,18 +400,30 @@ public static class GamePreferences
         }
     }
 
-    private static void TrySaveToDisk(GameSettingsDocument doc)
+    private static bool TrySaveToDisk(GameSettingsDocument doc, out string? error)
     {
         try
         {
-            if (IsTestHost()) return;
+            if (SaveWriterOverride is not null)
+            {
+                error = SaveWriterOverride(doc);
+                return error is null;
+            }
+            if (IsTestHost())
+            {
+                error = null;
+                return true;
+            }
             var dir = Path.GetDirectoryName(ConfigFilePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(ConfigFilePath, SerializeToJson(doc));
+            error = null;
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            // Never crash on read-only or locked profile directories
+            error = ex.Message;
+            return false;
         }
     }
 
@@ -395,8 +446,8 @@ public static class GamePreferences
         new("zoom_in", "Camera", "Zoom In", Key.OemPlus, KeyModifiers.None, Key.Add),
         new("zoom_out", "Camera", "Zoom Out", Key.OemMinus, KeyModifiers.None, Key.Subtract),
         new("auto_director", "Camera", "Toggle Auto-Cam", Key.A),
-        new("toggle_hud", "Interface", "Toggle Bio-Lab HUD / Classic Lab", Key.H, KeyModifiers.None, Key.F11),
-        new("open_settings", "Interface", "Open Game Settings", Key.G, KeyModifiers.Control),
+        new("toggle_hud", "Interface", "Toggle Bio-Lab HUD / Classic Lab", Key.H),
+        new("open_settings", "Interface", "Open Game Settings", Key.F4, KeyModifiers.None, Key.G, KeyModifiers.Control | KeyModifiers.Shift),
         new("mute_audio", "Audio", "Mute / Unmute All Audio", Key.M),
         new("tool_select", "Dish Tools", "Select / Pan Cursor", Key.D1),
         new("tool_nutrients", "Dish Tools", "Nutrient Dropper Tool", Key.D2),

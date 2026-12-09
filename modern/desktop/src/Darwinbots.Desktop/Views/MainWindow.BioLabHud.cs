@@ -26,6 +26,14 @@ public sealed partial class MainWindow
     private bool _leftDrawerOpen = true;
     private bool _rightDrawerOpen = true;
     private bool _hyperWarpSuspendsViewport;
+    private HudPresetOption _lastAppliedHudPreset = GamePreferences.Interface.HudPreset;
+    private bool _lastAppliedShowToolsDrawer = GamePreferences.Interface.ShowToolsDrawer;
+    private bool _lastAppliedShowInspectorDrawer = GamePreferences.Interface.ShowInspectorDrawer;
+    private bool _syncingBioAudioControls;
+    private CheckBox? _bioMusicToggle;
+    private CheckBox? _bioSfxToggle;
+    private Slider? _bioMusicSlider;
+    private Slider? _bioSfxSlider;
 
     private Grid? _bioLabOverlay;
     private Grid? _bioPauseMenuOverlay;
@@ -189,8 +197,9 @@ public sealed partial class MainWindow
         };
         _bioAudioMuteToggle.IsCheckedChanged += (_, _) =>
         {
+            if (_syncingBioAudioControls) return;
             var soundOn = _bioAudioMuteToggle.IsChecked == true;
-            BioLabAudioEngine.Shared.Muted = !soundOn;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { MasterMuted = !soundOn }, persist: false);
             _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
             _bioAudioMuteToggle.BorderBrush = new SolidColorBrush(Color.Parse(soundOn ? "#7ED0C1" : "#5D6E7B"));
             _bioAudioMuteToggle.Background = new SolidColorBrush(Color.Parse(soundOn ? "#375654" : "#3D4952"));
@@ -1003,45 +1012,61 @@ public sealed partial class MainWindow
             Children = { nextTrackBtn, _bioPlaybackModeButton },
         };
 
-        var musicToggle = new CheckBox
+        _bioMusicToggle = new CheckBox
         {
             Name = "BioLabMusicToggle",
             Content = "Soundtrack",
-            IsChecked = audio.MusicEnabled,
+            IsChecked = GamePreferences.Audio.MusicEnabled,
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
         };
-        musicToggle.IsCheckedChanged += (_, _) => audio.MusicEnabled = musicToggle.IsChecked == true;
+        _bioMusicToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncingBioAudioControls) return;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicEnabled = _bioMusicToggle.IsChecked == true }, persist: false);
+        };
 
-        var musicSlider = new Slider
+        _bioMusicSlider = new Slider
         {
             Name = "BioLabMusicVolumeSlider",
             Minimum = 0,
             Maximum = 100,
-            Value = Math.Round(audio.MusicVolume * 100),
+            Value = Math.Round(GamePreferences.Audio.MusicVolume * 100),
             Height = 26,
         };
-        musicSlider.ValueChanged += (_, _) => audio.MusicVolume = (float)(musicSlider.Value / 100.0);
+        _bioMusicSlider.ValueChanged += (_, _) =>
+        {
+            if (_syncingBioAudioControls) return;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = (float)(Math.Round(_bioMusicSlider.Value) / 100.0) }, persist: false);
+        };
 
-        var sfxToggle = new CheckBox
+        _bioSfxToggle = new CheckBox
         {
             Name = "BioLabSfxToggle",
             Content = "Pond Sound Effects",
-            IsChecked = audio.SfxEnabled,
+            IsChecked = GamePreferences.Audio.SfxEnabled,
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#E6EFF2")),
         };
-        sfxToggle.IsCheckedChanged += (_, _) => audio.SfxEnabled = sfxToggle.IsChecked == true;
+        _bioSfxToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncingBioAudioControls) return;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { SfxEnabled = _bioSfxToggle.IsChecked == true }, persist: false);
+        };
 
-        var sfxSlider = new Slider
+        _bioSfxSlider = new Slider
         {
             Name = "BioLabSfxVolumeSlider",
             Minimum = 0,
             Maximum = 100,
-            Value = Math.Round(audio.SfxVolume * 100),
+            Value = Math.Round(GamePreferences.Audio.SfxVolume * 100),
             Height = 26,
         };
-        sfxSlider.ValueChanged += (_, _) => audio.SfxVolume = (float)(sfxSlider.Value / 100.0);
+        _bioSfxSlider.ValueChanged += (_, _) =>
+        {
+            if (_syncingBioAudioControls) return;
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { SfxVolume = (float)(Math.Round(_bioSfxSlider.Value) / 100.0) }, persist: false);
+        };
 
         return new Border
         {
@@ -1057,10 +1082,10 @@ public sealed partial class MainWindow
                 {
                     _bioScoreNowPlayingText,
                     trackControls,
-                    musicToggle,
-                    musicSlider,
-                    sfxToggle,
-                    sfxSlider,
+                    _bioMusicToggle,
+                    _bioMusicSlider,
+                    _bioSfxToggle,
+                    _bioSfxSlider,
                 },
             },
         };
@@ -1093,13 +1118,34 @@ public sealed partial class MainWindow
         Viewport.HighContrastMode = acc.HighContrastMode;
         Viewport.ColorblindMode = acc.ColorblindMode;
 
-        // Live HUD Preset switching (Classic Lab vs Bio-Lab Full / Minimal)
+        // Apply HUD Preset changes only when HudPreset itself changed, so manual
+        // Classic Lab toggles or collapsed drawers aren't overwritten by unrelated audio/gfx tweaks.
         if (_bioLabOverlay is not null)
         {
-            var wantBioHud = hud.HudPreset != HudPresetOption.ClassicLab;
-            if (wantBioHud != _bioLabHudActive && IsVisible)
-                SetBioLabHudMode(wantBioHud);
+            if (hud.HudPreset != _lastAppliedHudPreset)
+            {
+                var wantBioHud = hud.HudPreset != HudPresetOption.ClassicLab;
+                if (wantBioHud != _bioLabHudActive && IsVisible)
+                    SetBioLabHudMode(wantBioHud);
+                if (hud.HudPreset == HudPresetOption.Minimal)
+                {
+                    _leftDrawerOpen = false;
+                    _rightDrawerOpen = false;
+                }
+                else if (hud.HudPreset == HudPresetOption.FullBioLab)
+                {
+                    _leftDrawerOpen = hud.ShowToolsDrawer;
+                    _rightDrawerOpen = hud.ShowInspectorDrawer;
+                }
+            }
+            if (hud.ShowToolsDrawer != _lastAppliedShowToolsDrawer)
+                _leftDrawerOpen = hud.ShowToolsDrawer;
+            if (hud.ShowInspectorDrawer != _lastAppliedShowInspectorDrawer)
+                _rightDrawerOpen = hud.ShowInspectorDrawer;
         }
+        _lastAppliedHudPreset = hud.HudPreset;
+        _lastAppliedShowToolsDrawer = hud.ShowToolsDrawer;
+        _lastAppliedShowInspectorDrawer = hud.ShowInspectorDrawer;
 
         var opacity = Math.Clamp(hud.HudOpacityPercent / 100.0, 0.4, 1.0);
         if (_bioTopPill is not null)
@@ -1110,12 +1156,14 @@ public sealed partial class MainWindow
         if (_bioLeftDrawer is not null)
         {
             _bioLeftDrawer.Opacity = opacity;
-            _bioLeftDrawer.IsVisible = _leftDrawerOpen && hud.ShowToolsDrawer && hud.HudPreset != HudPresetOption.Minimal;
+            _bioLeftDrawer.IsVisible = _leftDrawerOpen && hud.ShowToolsDrawer;
+            if (_bioLeftToggle is not null) _bioLeftToggle.Content = _bioLeftDrawer.IsVisible ? "◀" : "▶";
         }
         if (_bioRightDrawer is not null)
         {
             _bioRightDrawer.Opacity = opacity;
-            _bioRightDrawer.IsVisible = _rightDrawerOpen && hud.ShowInspectorDrawer && hud.HudPreset != HudPresetOption.Minimal;
+            _bioRightDrawer.IsVisible = _rightDrawerOpen && hud.ShowInspectorDrawer;
+            if (_bioRightToggle is not null) _bioRightToggle.Content = _bioRightDrawer.IsVisible ? "▶" : "◀";
         }
         if (_bioPerfOverlayBadge is not null)
         {
@@ -1125,12 +1173,24 @@ public sealed partial class MainWindow
             _bioPerfOverlayBadge.VerticalAlignment = hud.PerfOverlayCorner is OverlayCornerOption.TopLeft or OverlayCornerOption.TopRight
                 ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         }
-        if (_bioAudioMuteToggle is not null)
+        _syncingBioAudioControls = true;
+        try
         {
-            var soundOn = !BioLabAudioEngine.Shared.Muted;
-            _bioAudioMuteToggle.IsChecked = soundOn;
-            _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
+            var audioPref = GamePreferences.Audio;
+            if (_bioAudioMuteToggle is not null)
+            {
+                var soundOn = !audioPref.MasterMuted;
+                _bioAudioMuteToggle.IsChecked = soundOn;
+                _bioAudioMuteToggle.Content = soundOn ? "♪ Audio" : "Muted";
+                _bioAudioMuteToggle.BorderBrush = new SolidColorBrush(Color.Parse(soundOn ? "#7ED0C1" : "#5D6E7B"));
+                _bioAudioMuteToggle.Background = new SolidColorBrush(Color.Parse(soundOn ? "#375654" : "#3D4952"));
+            }
+            if (_bioMusicToggle is not null) _bioMusicToggle.IsChecked = audioPref.MusicEnabled;
+            if (_bioMusicSlider is not null) _bioMusicSlider.Value = Math.Round(audioPref.MusicVolume * 100);
+            if (_bioSfxToggle is not null) _bioSfxToggle.IsChecked = audioPref.SfxEnabled;
+            if (_bioSfxSlider is not null) _bioSfxSlider.Value = Math.Round(audioPref.SfxVolume * 100);
         }
+        finally { _syncingBioAudioControls = false; }
         if (_bioScoreNowPlayingText is not null)
             _bioScoreNowPlayingText.Text = $"♪ {BioLabAudioEngine.Shared.CurrentTrackTitle}";
         if (_bioPlaybackModeButton is not null)
@@ -1142,15 +1202,9 @@ public sealed partial class MainWindow
     {
         try
         {
-            var dialog = new GlobalSettingsWindow(_globalSettings);
-            await dialog.ShowDialog(this);
-            if (!dialog.Accepted) return;
-            _globalSettings = dialog.Settings;
-            await _storage.SaveGlobalSettingsAsync(_globalSettings);
-            Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
-            if (_globalSettings.Main.OldColors is { } oldColors) Viewport.OldColors = oldColors;
-            ApplyLiveGraphicsPreferences();
-            _viewModel.Status = "GAME SETTINGS SAVED";
+            var result = await OpenGlobalSettingsCommandAsync();
+            if (!result.Canceled)
+                _viewModel.Status = result.Status;
         }
         catch (Exception ex)
         {

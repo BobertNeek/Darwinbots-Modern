@@ -22,9 +22,12 @@
         <Grid ColumnDefinitions="*,150"><TextBlock Text="Shot policy" VerticalAlignment="Center"/><ComboBox Grid.Column="1" x:Name="ShotPolicy"><ComboBoxItem Content="Absorb"/><ComboBoxItem Content="Pass through"/><ComboBoxItem Content="Reflect"/></ComboBox></Grid>
       </StackPanel>
     </ScrollViewer>
-    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button Content="Cancel" Click="Cancel_Click" />
-      <Button Content="Apply" Background="#46966F" Foreground="White" Click="Apply_Click" />
+    <StackPanel Grid.Row="2" Spacing="8">
+      <TextBlock x:Name="ValidationErrorText" Foreground="#FF6B7B" FontSize="12" TextWrapping="Wrap" IsVisible="False"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="Cancel" Click="Cancel_Click" />
+        <Button Content="Apply" Background="#46966F" Foreground="White" Click="Apply_Click" />
+      </StackPanel>
     </StackPanel>
   </Grid>
 </Window>

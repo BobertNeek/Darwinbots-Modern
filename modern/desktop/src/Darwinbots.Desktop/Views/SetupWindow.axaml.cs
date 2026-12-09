@@ -102,7 +102,7 @@ public sealed partial class SetupWindow : Window
         if (!_speciesEditor && loadLastExitSettings) RestoreLastExitSettings();
         // A successfully opened world already records its setup. The tip is
         // optional; a returning player needn't dismiss it to be recognized.
-        OnboardingPanel.IsVisible = !_speciesEditor && _storage.IsFirstRun && _storage.FindLastStart() is null;
+        UpdateOnboardingVisibility();
         if (OnboardingPanel.IsVisible)
         {
             StartingModeTitle.Text = "Choose a world";
@@ -149,7 +149,7 @@ public sealed partial class SetupWindow : Window
         {
             if (WorldSettingsPanel.IsVisualAncestorOf(focused))
                 CompactWorld.IsChecked = true;
-            else if (SpeciesRosterScroll.IsVisualAncestorOf(focused))
+            else if (SpeciesRosterScroll.IsVisualAncestorOf(focused) || GeneralSettingsScroll.IsVisualAncestorOf(focused))
                 CompactCulture.IsChecked = true;
         }
         _compactLayout = compact;
@@ -185,8 +185,10 @@ public sealed partial class SetupWindow : Window
 
     private void ShowSetupSection(bool showWorld)
     {
+        var showGeneral = !_compactLayout && SimulationSettingsTabs.SelectedIndex == 1;
         WorldSettingsPanel.IsVisible = !_compactLayout || showWorld;
-        SpeciesRosterScroll.IsVisible = !_compactLayout || !showWorld;
+        GeneralSettingsScroll.IsVisible = showGeneral;
+        SpeciesRosterScroll.IsVisible = (!_compactLayout && !showGeneral) || (_compactLayout && !showWorld);
     }
 
     internal static GlobalSettings ReadProfileSettings(IDesktopStorageService storage, out string? error)
@@ -503,10 +505,19 @@ public sealed partial class SetupWindow : Window
         {
             if (sustenance == ZerobotSustenance.PhotosyntheticZerobots)
                 species[0] = species[0] with { Vegetable = true };
-            if (sustenance is ZerobotSustenance.FeederReproducerVegetables or ZerobotSustenance.EnergyOnlyVegetables
-                && species.All(value => !value.Name.Contains("Feeder", StringComparison.OrdinalIgnoreCase)))
+            if (sustenance is ZerobotSustenance.FeederReproducerVegetables or ZerobotSustenance.EnergyOnlyVegetables)
             {
-                species.Add(new SpeciesImport("Zerobot Feeder", sustenance == ZerobotSustenance.FeederReproducerVegetables ? FeederReproducerDna : FeederDna, true, 0xff4c963b, 60, 2_000, 20, true, 0.5f));
+                var expectedDna = sustenance == ZerobotSustenance.FeederReproducerVegetables ? FeederReproducerDna : FeederDna;
+                var updatedExistingFeeder = false;
+                for (var i = 0; i < species.Count; i++)
+                {
+                    if (!species[i].Name.Contains("Feeder", StringComparison.OrdinalIgnoreCase)) continue;
+                    updatedExistingFeeder = true;
+                    if (species[i].Dna == FeederDna || species[i].Dna == FeederReproducerDna)
+                        species[i] = species[i] with { Dna = expectedDna };
+                }
+                if (!updatedExistingFeeder)
+                    species.Add(new SpeciesImport("Zerobot Feeder", expectedDna, true, 0xff4c963b, 60, 2_000, 20, true, 0.5f));
             }
         }
         var speed = Speed.Ticks;
@@ -571,29 +582,35 @@ public sealed partial class SetupWindow : Window
             : _environment.Vegetation;
 
     private bool _syncingGeneralControls;
+    private bool _onboardingDismissed;
 
     private void WireGeneralQuickControls()
     {
         SyncGeneralQuickControls();
+        GamePreferences.Changed += OnGamePreferencesChanged;
         GeneralMusicToggle.IsCheckedChanged += (_, _) =>
         {
-            if (!_syncingGeneralControls) BioLabAudioEngine.Shared.MusicEnabled = GeneralMusicToggle.IsChecked == true;
+            if (!_syncingGeneralControls)
+                GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicEnabled = GeneralMusicToggle.IsChecked == true });
         };
         GeneralMusicSlider.ValueChanged += (_, _) =>
         {
             if (_syncingGeneralControls) return;
-            BioLabAudioEngine.Shared.MusicVolume = (float)(GeneralMusicSlider.Value / 100.0);
-            GeneralMusicValue.Text = $"{GeneralMusicSlider.Value:0}%";
+            var pct = Math.Round(GeneralMusicSlider.Value);
+            GeneralMusicValue.Text = $"{pct:0}%";
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = (float)(pct / 100.0) });
         };
         GeneralSfxToggle.IsCheckedChanged += (_, _) =>
         {
-            if (!_syncingGeneralControls) BioLabAudioEngine.Shared.SfxEnabled = GeneralSfxToggle.IsChecked == true;
+            if (!_syncingGeneralControls)
+                GamePreferences.UpdateAudio(GamePreferences.Audio with { SfxEnabled = GeneralSfxToggle.IsChecked == true });
         };
         GeneralSfxSlider.ValueChanged += (_, _) =>
         {
             if (_syncingGeneralControls) return;
-            BioLabAudioEngine.Shared.SfxVolume = (float)(GeneralSfxSlider.Value / 100.0);
-            GeneralSfxValue.Text = $"{GeneralSfxSlider.Value:0}%";
+            var pct = Math.Round(GeneralSfxSlider.Value);
+            GeneralSfxValue.Text = $"{pct:0}%";
+            GamePreferences.UpdateAudio(GamePreferences.Audio with { SfxVolume = (float)(pct / 100.0) });
         };
         void PushGfx()
         {
@@ -612,10 +629,36 @@ public sealed partial class SetupWindow : Window
         GeneralAmbientMotionToggle.IsCheckedChanged += (_, _) => PushGfx();
     }
 
+    private void OnGamePreferencesChanged()
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            SyncGeneralQuickControls();
+            UpdateOnboardingVisibility();
+        }
+        else
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                SyncGeneralQuickControls();
+                UpdateOnboardingVisibility();
+            });
+        }
+    }
+
+    private void UpdateOnboardingVisibility()
+    {
+        OnboardingPanel.IsVisible = !_speciesEditor
+            && !_onboardingDismissed
+            && GamePreferences.Interface.ShowContextualTips
+            && _storage.IsFirstRun
+            && _storage.FindLastStart() is null;
+    }
+
     private void SyncGeneralQuickControls()
     {
         _syncingGeneralControls = true;
-        var audio = BioLabAudioEngine.Shared;
+        var audio = GamePreferences.Audio;
         GeneralMusicToggle.IsChecked = audio.MusicEnabled;
         GeneralMusicSlider.Value = Math.Round(audio.MusicVolume * 100);
         GeneralMusicValue.Text = $"{Math.Round(audio.MusicVolume * 100):0}%";
@@ -883,6 +926,7 @@ public sealed partial class SetupWindow : Window
         _shapeDrift = null;
         _obstacles = [];
         _legacySettingsFields = null;
+        _mutationSettings = MutationSettingsUpdate.Default;
         ApplyGlobalSettings(_profileSettings);
         _nativeFieldSize = null;
         Backend.SelectedIndex = 0;
@@ -921,6 +965,7 @@ public sealed partial class SetupWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         ++_worldIntentRevision;
+        GamePreferences.Changed -= OnGamePreferencesChanged;
         base.OnClosed(e);
     }
 
@@ -1019,6 +1064,7 @@ public sealed partial class SetupWindow : Window
         try
         {
             await _storage.MarkFirstRunCompleteAsync();
+            _onboardingDismissed = true;
             OnboardingPanel.IsVisible = false;
             // Keep error text (if any) when the player simply hides the hint.
             CreateWorldButton.Focus(NavigationMethod.Tab);

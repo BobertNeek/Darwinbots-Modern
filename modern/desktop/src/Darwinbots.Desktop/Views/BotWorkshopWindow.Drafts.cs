@@ -27,6 +27,11 @@ public sealed partial class BotWorkshopWindow
         if (_draftLibrary is not { } library || !BeginDraftOperation()) return;
         try
         {
+            if (UseCustomRawRpnToggle.IsChecked == true && string.IsNullOrWhiteSpace(RawRpnEditor.Text))
+            {
+                ShowDraftStatus("Custom Raw RPN is enabled, but the editor is empty. Enter DNA or uncheck Custom Raw RPN.");
+                return;
+            }
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
             var added = await library.SaveNewAsync(recipe);
             ShowDraftStatus(added

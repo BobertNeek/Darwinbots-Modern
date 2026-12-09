@@ -1,7 +1,12 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -906,5 +911,495 @@ public sealed class CommercialRoadmapTests
                 GamePreferences.ApplyDocument(prevDoc, persist: false);
             }
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task GameSettingsDirtyTrackingResetConflictSwapAndSaveErrorsWork()
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var prevDoc = GamePreferences.Snapshot;
+            try
+            {
+                GamePreferences.ApplyDocument(new GameSettingsDocument(), persist: false);
+
+                // 1. Clean open, FixedRatio/OldColors dirty tracking, GraphicsPreset -> Custom, Reset Tab 1..3 & Reset All
+                var initial = new GlobalSettings
+                {
+                    AdvancedMutation = new GlobalAdvancedMutationSettings { Point2Enabled = true },
+                    League = new GlobalLeagueSettings { DisqualificationRule = 2 },
+                    Evolution = new GlobalEvolutionSettings { Enabled = true },
+                };
+                var win = new GlobalSettingsWindow(initial);
+                try
+                {
+                    win.Show();
+                    Dispatcher.UIThread.RunJobs();
+
+                    var badge = win.FindControl<Border>("UnsavedBadge")!;
+                    var fixedRatio = win.FindControl<CheckBox>("FixedRatio")!;
+                    var oldColors = win.FindControl<CheckBox>("OldColors")!;
+                    var presetBox = win.FindControl<ComboBox>("GraphicsPresetBox")!;
+                    var tabs = win.FindControl<TabControl>("Tabs")!;
+
+                    Assert.False(badge.IsVisible);
+
+                    fixedRatio.IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(badge.IsVisible);
+
+                    fixedRatio.IsChecked = false;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(badge.IsVisible);
+
+                    oldColors.IsChecked = !(oldColors.IsChecked == true);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(badge.IsVisible);
+
+                    presetBox.SelectedIndex = (int)GraphicsPresetOption.Custom;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(GraphicsPresetOption.Custom, GamePreferences.Graphics.Preset);
+
+                    var resetTab = win.FindControl<Button>("ResetTabButton")!;
+                    var point2 = win.FindControl<CheckBox>("Point2Enabled")!;
+                    var rule = win.FindControl<ComboBox>("DisqualificationRule")!;
+                    var stagedEvo = win.FindControl<CheckBox>("EnableStagedEvolution")!;
+                    Assert.True(point2.IsChecked);
+                    Assert.Equal(2, rule.SelectedIndex);
+                    Assert.True(stagedEvo.IsChecked);
+
+                    tabs.SelectedIndex = 1;
+                    resetTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(point2.IsChecked);
+
+                    tabs.SelectedIndex = 2;
+                    resetTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(0, rule.SelectedIndex);
+
+                    tabs.SelectedIndex = 3;
+                    resetTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(stagedEvo.IsChecked);
+
+                    // Editing Tab 0 + Custom Costs keeps Tab 0 edits, and SaveWriterOverride surfaces disk errors cleanly.
+                    tabs.SelectedIndex = 0;
+                    fixedRatio.IsChecked = true;
+                    point2.IsChecked = true;
+                    var resetAll = win.FindControl<Button>("ResetAllButton")!;
+                    resetAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(fixedRatio.IsChecked);
+                    Assert.False(point2.IsChecked);
+
+                    var saveWriterProp = typeof(GamePreferences).GetProperty("SaveWriterOverride", BindingFlags.Static | BindingFlags.NonPublic)!;
+                    fixedRatio.IsChecked = true;
+                    var applyBtn = win.FindControl<Button>("ApplyButton")!;
+                    saveWriterProp.SetValue(null, (Func<GameSettingsDocument, string?>)(_ => "Access to path is denied."));
+                    applyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(win.Accepted);
+                    Assert.True(win.IsVisible);
+                    Assert.Equal("Save Failed", win.FindControl<TextBlock>("DescTitle")!.Text);
+
+                    saveWriterProp.SetValue(null, null);
+                    applyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(win.Accepted);
+                    Assert.True(win.Settings.Main.FixedRatio);
+                }
+                finally
+                {
+                    typeof(GamePreferences).GetProperty("SaveWriterOverride", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+                    if (win.IsVisible) win.Close();
+                }
+
+                // 2. Secondary keybinding conflict swap preserves displaced binding instead of wiping it.
+                var prevSwap = GamePreferences.Snapshot.KeyBindings.First(b => b.Id == "play_pause");
+                var swapped = GamePreferences.SetBinding("follow_toggle", secondary: false, Key.P, KeyModifiers.None, persist: false);
+                Assert.Equal(prevSwap.Action, swapped);
+                var updatedPlayPause = GamePreferences.KeyBindings.First(b => b.Id == "play_pause");
+                Assert.Equal(Key.F, updatedPlayPause.SecondaryKey);
+                await Task.CompletedTask;
+            }
+            finally
+            {
+                typeof(GamePreferences).GetProperty("SaveWriterOverride", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+                GamePreferences.ApplyDocument(prevDoc, persist: false);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SetupWindowNewWorldAudioCompactFeederAndTipsWork()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var prevDoc = GamePreferences.Snapshot;
+            var profile = Directory.CreateTempSubdirectory("db-setup-fixes-");
+            try
+            {
+                GamePreferences.ApplyDocument(new GameSettingsDocument(), persist: false);
+                var storage = new AvaloniaDesktopStorageService(profile.FullName);
+                var setup = new SetupWindow(storage, allowLastExitResume: false, loadLastExitSettings: false);
+                try
+                {
+                    setup.Width = 1280;
+                    setup.Height = 820;
+                    setup.Show();
+                    Dispatcher.UIThread.RunJobs();
+
+                    // 1. OnboardingPanel obeys ShowContextualTips
+                    var onboarding = setup.FindControl<Control>("OnboardingPanel")!;
+                    Assert.True(onboarding.IsVisible);
+                    GamePreferences.UpdateInterface(GamePreferences.Interface with { ShowContextualTips = false }, persist: false);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(onboarding.IsVisible);
+                    GamePreferences.UpdateInterface(GamePreferences.Interface with { ShowContextualTips = true }, persist: false);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(onboarding.IsVisible);
+
+                    // 2. General tab audio persists through GamePreferences across graphics checkbox toggles
+                    var tabs = setup.FindControl<TabControl>("SimulationSettingsTabs")!;
+                    tabs.SelectedIndex = 1;
+                    Dispatcher.UIThread.RunJobs();
+                    var musicSlider = setup.FindControl<Slider>("GeneralMusicSlider")!;
+                    var gfxToggle = setup.FindControl<CheckBox>("GeneralOrganicCellsToggle")!;
+                    musicSlider.Value = 23;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(0.23f, GamePreferences.Audio.MusicVolume, 2);
+                    gfxToggle.IsChecked = false;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(23, Math.Round(musicSlider.Value));
+                    Assert.Equal(0.23f, GamePreferences.Audio.MusicVolume, 2);
+
+                    // 3. Resizing narrow while on General tab hides GeneralSettingsScroll so it never overlaps compact panes
+                    var generalScroll = setup.FindControl<ScrollViewer>("GeneralSettingsScroll")!;
+                    Assert.True(generalScroll.IsVisible);
+                    setup.Width = 760;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(generalScroll.IsVisible);
+                    setup.Width = 1280;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(generalScroll.IsVisible);
+                    tabs.SelectedIndex = 0;
+
+                    // 4. FeederReproducerVegetables updates existing Energy Feeder DNA instead of keeping FeederDna
+                    setup.FindControl<RadioButton>("ZerobotVegetableMode")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    setup.FindControl<RadioButton>("ZerobotVegetableMode")!.IsChecked = true;
+                    setup.FindControl<ComboBox>("Sustenance")!.SelectedIndex = (int)ZerobotSustenance.FeederReproducerVegetables;
+                    Dispatcher.UIThread.RunJobs();
+                    var readOpts = (WorldSetupOptions)typeof(SetupWindow)
+                        .GetMethod("ReadSetupOptions", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(setup, [1UL, null])!;
+                    var feeder = Assert.Single(readOpts.Species, s => s.Name.Contains("Feeder", StringComparison.OrdinalIgnoreCase));
+                    Assert.Contains("302", feeder.Dna);
+
+                    // 5. NewWorld_Click resets _mutationSettings
+                    var mutField = typeof(SetupWindow).GetField("_mutationSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    mutField.SetValue(setup, new MutationSettingsUpdate(false, 4.5f, []));
+                    setup.FindControl<MenuItem>("NewWorldMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    var resetMut = Assert.IsType<MutationSettingsUpdate>(mutField.GetValue(setup));
+                    Assert.Equal(MutationSettingsUpdate.Default.Enabled, resetMut.Enabled);
+                    Assert.Equal(MutationSettingsUpdate.Default.GlobalMultiplier, resetMut.GlobalMultiplier);
+                }
+                finally { setup.Close(); }
+            }
+            finally
+            {
+                GamePreferences.ApplyDocument(prevDoc, persist: false);
+                profile.Delete(recursive: true);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MainWindowKeybindsHudResizeFpsAutosaveLeagueSyncContestAndDaytimeWork()
+    {
+        await DesktopTestApplication.Session.Dispatch(() =>
+        {
+            var prevDoc = GamePreferences.Snapshot;
+            try
+            {
+                GamePreferences.ApplyDocument(new GameSettingsDocument(), persist: false);
+
+                // 1. AdvancedSettingsWindow.DaytimeEdited tracks explicit edits
+                var adv = new AdvancedSettingsWindow();
+                try
+                {
+                    Assert.False(adv.DaytimeEdited);
+                    adv.FindControl<CheckBox>("Daytime")!.IsChecked = !adv.FindControl<CheckBox>("Daytime")!.IsChecked;
+                    Assert.True(adv.DaytimeEdited);
+                }
+                finally { adv.Close(); }
+
+                // 2. ContestResultsWindow.UpdateResult updates displayed ViewModel
+                var contest = new ContestResultsWindow(ContestResultSnapshot.Empty);
+                try
+                {
+                    var updated = new ContestResultSnapshot(
+                        "F1 Contest",
+                        1,
+                        1,
+                        5,
+                        [new ContestCompetitorResult("c1", "BotA", 3, 200)]);
+                    contest.UpdateResult(updated);
+                    Assert.Single(contest.ViewModel.Competitors);
+                    Assert.Equal("BotA", contest.ViewModel.Competitors[0].Name);
+                }
+                finally { contest.Close(); }
+
+                // 3. MainWindow runtime fixes
+                var setup = new WorldSetupOptions
+                {
+                    PreferPondView = true,
+                    Species =
+                    [
+                        new("SpeciesA", "start stop", false, 0xff57b6dfu, 1, 1_000, 0, false, 1f),
+                        new("SpeciesB", "start stop", true, 0xff81bf7bu, 1, 1_000, 0, false, 1f),
+                    ],
+                };
+                var main = new MainWindow([], setup, NativeEngineClientFactory.Instance, new AuditStorageService(), null)
+                {
+                    Width = 1280,
+                    Height = 820,
+                };
+                try
+                {
+                    main.Show();
+                    Dispatcher.UIThread.RunJobs();
+
+                    // High FPS caps (120 / 144 FPS) are not clamped down to 16ms / 60 FPS
+                    GamePreferences.UpdateDisplay(GamePreferences.Display with { GameplayFpsLimit = 120, BackgroundFpsLimit = 120 }, persist: false);
+                    var runTimer = (DispatcherTimer)typeof(MainWindow)
+                        .GetField("_runTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
+                    Assert.True(runTimer.Interval < TimeSpan.FromMilliseconds(12), $"Expected < 12ms for 120 FPS, got {runTimer.Interval}");
+
+                    // Bidirectional InsertionSpeciesSelector <-> ToolbarSlot17 sync
+                    var insertion = main.FindControl<ComboBox>("InsertionSpeciesSelector")!;
+                    var slot17 = main.FindControl<ComboBox>("ToolbarSlot17")!;
+                    insertion.SelectedIndex = 1;
+                    Assert.Equal(1, slot17.SelectedIndex);
+
+                    // IsTimedAutosaveDue honors AutoSaveMinutes
+                    var setTimed = typeof(MainWindow).GetMethod("SetLastTimedAutosaveUtcForTest", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var isDue = typeof(MainWindow).GetMethod("IsTimedAutosaveDue", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var now = DateTimeOffset.UtcNow;
+                    GamePreferences.UpdateInterface(GamePreferences.Interface with { AutoSaveMinutes = 5 }, persist: false);
+                    setTimed.Invoke(main, [now - TimeSpan.FromMinutes(4)]);
+                    Assert.False((bool)isDue.Invoke(main, [now])!);
+                    setTimed.Invoke(main, [now - TimeSpan.FromMinutes(6)]);
+                    Assert.True((bool)isDue.Invoke(main, [now])!);
+                    GamePreferences.UpdateInterface(GamePreferences.Interface with { AutoSaveMinutes = 0 }, persist: false);
+                    Assert.False((bool)isDue.Invoke(main, [now])!);
+
+                    // HUD mode preserves hidden classic panels on resize & ignores unrelated audio changes
+                    main.SetBioLabHudMode(true);
+                    main.Width = 1400;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
+                    Assert.False(main.FindControl<Border>("OrganismPanel")!.IsVisible);
+
+                    var leftToggle = main.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BioLabLeftDrawerToggle");
+                    leftToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var leftDrawer = main.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BioLabLeftDrawer");
+                    Assert.False(leftDrawer.IsVisible);
+
+                    main.SetBioLabHudMode(false);
+                    GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = 0.35f }, persist: false);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(main.IsBioLabHudActive);
+
+                    main.SetBioLabHudMode(true);
+                    GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = 0.45f }, persist: false);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(leftDrawer.IsVisible);
+
+                    // OpenLeagueTab reveals SpeciesPanel + expands LeagueExpander from Bio-Lab HUD / Pond view
+                    var openLeague = typeof(MainWindow).GetMethod("OpenLeagueTab", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    openLeague.Invoke(main, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(main.IsBioLabHudActive);
+                    Assert.True(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
+                    Assert.True(main.FindControl<Expander>("LeagueExpander")!.IsExpanded);
+
+                    // Pause menu blocks F6/F7/F9/F12 and respects rebound game_menu
+                    var speed = main.FindControl<PlaybackSlider>("RuntimeSpeed")!;
+                    var initialSpeed = speed.SelectedIndex;
+                    main.SetPauseMenuOpen(true);
+                    main.KeyPress(Key.F9, RawInputModifiers.None, PhysicalKey.F9, null);
+                    Assert.Equal(initialSpeed, speed.SelectedIndex);
+                    main.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Assert.False(main.IsPauseMenuOpen);
+
+                    GamePreferences.SetBinding("game_menu", secondary: false, Key.F10, KeyModifiers.None, persist: false);
+                    main.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Assert.False(main.IsPauseMenuOpen);
+                    main.KeyPress(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
+                    Assert.True(main.IsPauseMenuOpen);
+                    main.SetPauseMenuOpen(false);
+
+                    // Non-conflicting F4 / Ctrl+Shift+G and Ctrl+W open Game Settings and Bot Workshop directly via MainWindow_KeyDown
+                    main.KeyPress(Key.G, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.G, null);
+                    Dispatcher.UIThread.RunJobs();
+                    var ownedSettings = Assert.Single(main.OwnedWindows.OfType<GlobalSettingsWindow>());
+                    ownedSettings.Close();
+                    Dispatcher.UIThread.RunJobs();
+
+                    main.KeyPress(Key.W, RawInputModifiers.Control, PhysicalKey.W, null);
+                    Dispatcher.UIThread.RunJobs();
+                    var ownedWorkshop = Assert.Single(main.OwnedWindows.OfType<BotWorkshopWindow>());
+                    ownedWorkshop.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+                finally { main.Close(); }
+            }
+            finally
+            {
+                GamePreferences.ApplyDocument(prevDoc, persist: false);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkshopRawRpnLeagueDivisionsShapeTeleporterAndGsaveIsolationWork()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("db-batch4-");
+        try
+        {
+            // 1. WorkshopDraftLibrary v4 custom Raw RPN round-trip + v1..v3 compatibility
+            var desktopAsm = typeof(BotWorkshopWindow).Assembly;
+            var libraryType = desktopAsm.GetType("Darwinbots.Desktop.Services.WorkshopDraftLibrary", throwOnError: true)!;
+            var recipeType = desktopAsm.GetType("Darwinbots.Desktop.Services.WorkshopFounderRecipe", throwOnError: true)!;
+            var library = Activator.CreateInstance(libraryType, [tempDir.FullName])!;
+            var saveNew = libraryType.GetMethod("SaveNewAsync")!;
+            var listAsync = libraryType.GetMethod("ListAsync")!;
+
+            var v1Recipe = Activator.CreateInstance(recipeType,
+                ["PlainDraft", FounderStyle.Grazer, 20, 5_000, 12_000, BotWorkshop.DefaultOffspringSharePercent, null, null])!;
+            Assert.True(await (Task<bool>)saveNew.Invoke(library, [v1Recipe])!);
+            const string rawRpn = "cond\nstart\n10 .up store\nstop\nend";
+            var v4Recipe = Activator.CreateInstance(recipeType,
+                ["RawDraft", FounderStyle.Grazer, 20, 5_000, 12_000, 35, null, rawRpn])!;
+            Assert.True(await (Task<bool>)saveNew.Invoke(library, [v4Recipe])!);
+
+            var listTask = (Task)listAsync.Invoke(library, null)!;
+            await listTask;
+            var listed = listTask.GetType().GetProperty("Result")!.GetValue(listTask)!;
+            var recipesObj = listed.GetType().GetProperty("Recipes")!.GetValue(listed)!;
+            var recipes = ((System.Collections.IEnumerable)recipesObj).Cast<object>().ToArray();
+            var rawProp = recipeType.GetProperty("CustomRawRpn")!;
+            var nameProp = recipeType.GetProperty("Name")!;
+            var loadedV4 = Assert.Single(recipes, r => Equals(nameProp.GetValue(r), "RawDraft"));
+            Assert.Equal(rawRpn, rawProp.GetValue(loadedV4));
+            var v1File = Assert.Single(Directory.GetFiles(tempDir.FullName, "*.workshop-draft.json"),
+                f => !File.ReadAllText(f).Contains("customRawRpn"));
+            Assert.Contains("\"version\":1", File.ReadAllText(v1File));
+
+            // 2. GraphWorkflow + GraphSuiteView .GSAVE isolation across imports and ResetGraph(preserveImported: true)
+            var vm = new GraphSuiteViewModel();
+            var gsaveA = LegacyGraphJoin.Serialize(
+                [new GraphSeriesViewModel("a", GraphMetric.CustomizableGraph1, "Alpha", [new(1, 10), new(2, 20)])], "BatchA");
+            var gsaveB = LegacyGraphJoin.Serialize(
+                [new GraphSeriesViewModel("b", GraphMetric.CustomizableGraph1, "Beta", [new(1, 5), new(2, 6)])], "BatchB");
+            var importedA = vm.ImportLegacyGsave(gsaveA);
+            var importedB = vm.ImportLegacyGsave(gsaveB);
+            vm.SelectedChoice = GraphCatalog.For(GraphMetric.CustomizableGraph1);
+            var liveCustom = vm.OpenSelectedGraph()!;
+
+            await DesktopTestApplication.Session.Dispatch(() =>
+            {
+                // Empty Custom Raw RPN blocks release cleanly instead of falling back
+                var released = false;
+                var workshop = new BotWorkshopWindow(
+                    _ => { released = true; return Task.FromResult("ok"); });
+                try
+                {
+                    workshop.FindControl<TextBox>("FounderName")!.Text = "Empty Raw Check";
+                    workshop.FindControl<CheckBox>("UseCustomRawRpnToggle")!.IsChecked = true;
+                    workshop.FindControl<RpnCodeEditor>("RawRpnEditor")!.Text = "   ";
+                    workshop.FindControl<Button>("ReleaseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(released);
+                    Assert.Contains("empty", workshop.FindControl<TextBlock>("ErrorText")!.Text ?? "", StringComparison.OrdinalIgnoreCase);
+                }
+                finally { workshop.Close(); }
+
+                // GraphSuiteView.SeriesFor isolates each .GSAVE import and ResetGraph(preserveImported: true) keeps them
+                var graphView = new GraphSuiteView(vm);
+                var seriesFor = typeof(GraphSuiteView).GetMethod("SeriesFor", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                IReadOnlyList<GraphSeriesViewModel> GetSeries(GraphSeriesViewModel g) =>
+                    (IReadOnlyList<GraphSeriesViewModel>)seriesFor.Invoke(graphView, [g])!;
+
+                Assert.Single(GetSeries(importedA[0]));
+                Assert.Same(importedA[0], GetSeries(importedA[0])[0]);
+                Assert.Single(GetSeries(importedB[0]));
+                Assert.Same(importedB[0], GetSeries(importedB[0])[0]);
+                Assert.DoesNotContain(importedA[0], GetSeries(liveCustom));
+
+                vm.AppendImmediatePoint(GraphMetric.CustomizableGraph1, new(10, new Dictionary<GraphMetric, double>()));
+                vm.ResetGraph(GraphMetric.CustomizableGraph1, preserveImported: true);
+                Assert.Empty(liveCustom.Samples);
+                Assert.NotEmpty(importedA[0].Samples);
+                Assert.NotEmpty(importedB[0].Samples);
+
+                // LeagueArenaWindow retains per-division custom entrants when switching divisions
+                var arena = new LeagueArenaWindow(null);
+                try
+                {
+                    var divBox = arena.GetLogicalDescendants().OfType<ComboBox>().Single(c => c.Name == "LeagueDivisionSelector");
+                    var rostersField = typeof(LeagueArenaWindow).GetField("_rostersByDivision", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var rosters = Assert.IsType<Dictionary<LeagueDivision, List<LeagueEntrant>>>(rostersField.GetValue(arena));
+                    var customEntrant = new LeagueEntrant("custom-1", "CustomTester", "cond start stop end", 0xff55dfffu, 1450.0);
+                    rosters[LeagueDivision.F1].Insert(0, customEntrant);
+                    divBox.SelectedIndex = 1;
+                    divBox.SelectedIndex = 0;
+                    Assert.Contains(rosters[LeagueDivision.F1], e => e.Id == "custom-1");
+                }
+                finally { arena.Close(); }
+
+                // ShapeEditorWindow inline validation prevents close on bad hex or min >= max
+                var shape = new ShapeEditorWindow(new ObstacleSnapshot(1, [10f, 10f], [100f, 100f]));
+                try
+                {
+                    shape.Show();
+                    var apply = shape.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Apply"));
+                    shape.FindControl<TextBox>("ColorText")!.Text = "not-hex";
+                    apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Null(shape.Result);
+                    Assert.True(shape.FindControl<TextBlock>("ValidationErrorText")!.IsVisible);
+
+                    shape.FindControl<TextBox>("ColorText")!.Text = "#FF336699";
+                    shape.FindControl<NumericUpDown>("MinimumX")!.Value = 200m;
+                    shape.FindControl<NumericUpDown>("MaximumX")!.Value = 100m;
+                    apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Null(shape.Result);
+                    Assert.True(shape.FindControl<TextBlock>("ValidationErrorText")!.IsVisible);
+                }
+                finally { shape.Close(); }
+
+                // TeleporterEditorWindow tracks HasPendingEdits across LoadTeleporter and RefreshStatistics
+                var tpSnap = new TeleporterSnapshot(1, [100f, 100f], 50f, [400f, 400f]) { Sent = 2, Received = 1 };
+                var tp = new TeleporterEditorWindow(tpSnap);
+                try
+                {
+                    var pendingProp = typeof(TeleporterEditorWindow).GetProperty("HasPendingEdits", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var refreshStats = typeof(TeleporterEditorWindow).GetMethod("RefreshStatistics", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    Assert.False((bool)pendingProp.GetValue(tp)!);
+                    tp.FindControl<NumericUpDown>("DestinationX")!.Value = 777m;
+                    Assert.True((bool)pendingProp.GetValue(tp)!);
+                    refreshStats.Invoke(tp, [tpSnap with { Sent = 9 }]);
+                    Assert.Equal(777m, tp.FindControl<NumericUpDown>("DestinationX")!.Value);
+                    Assert.Contains("9", tp.FindControl<TextBlock>("Statistics")!.Text);
+                }
+                finally { tp.Close(); }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
     }
 }

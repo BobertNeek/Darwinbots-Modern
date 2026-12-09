@@ -216,9 +216,20 @@ public sealed partial class GraphSuiteView : UserControl
         if (TopLevel.GetTopLevel(this) is Window window) window.Close();
     }
 
-    internal IReadOnlyList<GraphSeriesViewModel> SeriesFor(GraphSeriesViewModel graph) =>
-        _viewModel.RunningGraphs.Where(candidate => candidate.Metric == graph.Metric
+    internal IReadOnlyList<GraphSeriesViewModel> SeriesFor(GraphSeriesViewModel graph)
+    {
+        if (graph.Id.StartsWith("legacy-", StringComparison.Ordinal))
+        {
+            return _viewModel.RunningGraphs.Where(candidate =>
+                candidate.Id.StartsWith("legacy-", StringComparison.Ordinal)
+                && string.Equals(candidate.ImportGroup, graph.ImportGroup, StringComparison.Ordinal)).ToArray();
+        }
+
+        return _viewModel.RunningGraphs.Where(candidate =>
+            !candidate.Id.StartsWith("legacy-", StringComparison.Ordinal)
+            && candidate.Metric == graph.Metric
             && candidate.UsesSampleOrder == graph.UsesSampleOrder).ToArray();
+    }
 
     internal void RefreshChart()
     {

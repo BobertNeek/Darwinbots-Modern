@@ -30,8 +30,23 @@ public sealed partial class MainWindow : Window
     private const string TrayPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAlSURBVDhPY1BQV/1PCQYb4FNrQBYeNWDUABAeNYCaBpCPVf8DAN1j1wSVGu34AAAAAElFTkSuQmCC";
     private const string NativeRobotInfoKey = "native-robot-info";
 
+    private bool IsPlayerBotBoundKey(Key key) =>
+        _playerBotEnabled && (_session?.LatestSnapshot.PlayerBot.Bindings.Any(b => b.KeyCode == (int)key) == true
+            || _playerBotBindings.Any(b => b.KeyCode == (int)key));
+
     private async void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (IsPauseMenuOpen)
+        {
+            if (FocusManager?.GetFocusedElement() is not TextBox
+                && (GamePreferences.Matches("game_menu", e) || (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)))
+            {
+                SetPauseMenuOpen(false);
+                e.Handled = true;
+            }
+            return;
+        }
+
         if (e.Source is not TextBox
             && HistoricMenuBar.FindCommandItem(LegacyCommandId.HelpAbout)?.InputGesture?.Matches(e) == true)
         {
@@ -40,7 +55,16 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (FocusManager?.GetFocusedElement() is not TextBox && IsPlayerBotBoundKey(e.Key))
+            return;
+
         var routed = new RoutedEventArgs();
+        if (TryHandleGameKeyBinding(e, routed))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.F6) Pause_Click(sender, routed);
         else if (e.Key == Key.F7) Step_Click(sender, routed);
         else if (e.Key == Key.F9)
@@ -69,11 +93,6 @@ public sealed partial class MainWindow : Window
                 default: return;
             }
         }
-        else if (TryHandleGameKeyBinding(e, routed))
-        {
-            e.Handled = true;
-            return;
-        }
         else return;
         e.Handled = true;
     }
@@ -81,7 +100,7 @@ public sealed partial class MainWindow : Window
     private bool TryHandleGameKeyBinding(KeyEventArgs e, RoutedEventArgs routed)
     {
         if (FocusManager?.GetFocusedElement() is TextBox) return false;
-        if (GamePreferences.Matches("game_menu", e) || (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None))
+        if (GamePreferences.Matches("game_menu", e))
         {
             TogglePauseMenu();
             return true;
@@ -150,6 +169,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_KeyUp(object? sender, KeyEventArgs e)
     {
+        if (IsPauseMenuOpen) return;
         if (HistoricMenuBar.FindCommandItem(LegacyCommandId.FilePauseSimulation)?.InputGesture?.Matches(e) != true)
             return;
 
@@ -233,6 +253,7 @@ public sealed partial class MainWindow : Window
     private bool _safemodeBackup;
     private bool _safeModeRecoveryWorld;
     private ulong? _lastAutomaticSaveTick;
+    private DateTimeOffset _lastTimedAutosaveUtc = DateTimeOffset.UtcNow;
     private DesktopBackgroundPicture? _lastBackgroundPicture;
     private bool _deadRecordingEnabled;
     private bool _changingDeadRecording;
@@ -352,6 +373,14 @@ public sealed partial class MainWindow : Window
             _insertionSpecies.Add(species);
         InsertionSpeciesSelector.ItemsSource = _insertionSpecies;
         ToolbarSlot17.ItemsSource = _insertionSpecies;
+        InsertionSpeciesSelector.SelectionChanged += (_, _) =>
+        {
+            if (_syncingSpeciesSelection || InsertionSpeciesSelector.SelectedItem is not SpeciesImport species)
+                return;
+            _syncingSpeciesSelection = true;
+            try { ToolbarSlot17.SelectedItem = species; }
+            finally { _syncingSpeciesSelection = false; }
+        };
         if (_insertionSpecies.Count > 0)
         {
             InsertionSpeciesSelector.SelectedIndex = 0;
@@ -362,6 +391,7 @@ public sealed partial class MainWindow : Window
         KeyUp += async (_, e) => await UpdatePlayerBotKeyAsync(e, pressed: false);
         _legacyCommands = CreateLegacyCommandRouter();
         HistoricMenuBar.CommandInvoked += HistoricMenuBar_CommandInvoked;
+        HistoricMenuBar.CommandUnavailable += (_, message) => _viewModel.Status = message;
         _ticksPerUpdate = setup.TicksPerUpdate;
         _liveEnvironment = setup.ToEnvironmentUpdate();
         SynchronizeSafemodePreference(_safemodeBackup);
@@ -534,7 +564,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateResponsiveLayout(double width)
     {
-        if (width <= 0) return;
+        if (width <= 0 || _bioLabHudActive) return;
         var compact = width < CompactRuntimeWidth;
         RuntimeToolbarShell.Classes.Set("compactLab", compact);
         LegacyToolbarScroller.AllowAutoHide = !compact;
@@ -1404,6 +1434,21 @@ public sealed partial class MainWindow : Window
 
     private LegacyCommandResult OpenLeagueTab()
     {
+        if (_bioLabHudActive)
+            SetBioLabHudMode(false);
+        if (_setup.PreferPondView && LabDetailsToggle.IsChecked != true)
+        {
+            LabDetailsToggle.IsChecked = true;
+            UpdateResponsiveLayout(ClientSize.Width > 0 ? ClientSize.Width : Bounds.Width);
+        }
+        if (!SpeciesPanel.IsVisible)
+        {
+            SpeciesPanel.IsVisible = true;
+            MainSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(OrganismPanel.IsVisible ? "250,*,280" : "250,*,0");
+            Grid.SetColumnSpan(PlayfieldPanel, 1);
+            Grid.SetColumn(RecoveryPanel, 1);
+            Grid.SetColumnSpan(RecoveryPanel, 1);
+        }
         LeagueExpander.IsExpanded = true;
         LeagueExpander.BringIntoView();
         return LegacyCommandResult.Success("LEAGUE TAB OPEN");
@@ -2093,7 +2138,7 @@ public sealed partial class MainWindow : Window
                 if (before.NativeCycle.HasValue)
                 {
                     var live = dialog.LiveSettingsEdited;
-                    if (live && await session.ReadConfigurationAsync() is { } active)
+                    if (live && !dialog.DaytimeEdited && await session.ReadConfigurationAsync() is { } active)
                         update = update with
                         {
                             Vegetation = update.Vegetation with { Daytime = active.Environment.Vegetation.Daytime },
@@ -2224,6 +2269,7 @@ public sealed partial class MainWindow : Window
         SynchronizeSafemodePreference(_globalSettings.Main.SafeMode);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
         Viewport.OldColors = _globalSettings.Main.OldColors == true;
+        ApplyLiveGraphicsPreferences();
         if (_globalSettings.Evolution.Enabled) {
             var kind = _globalSettings.Evolution.Mode switch {
                 EvolutionMode.Zerobot => LocalModeKind.Zerobot,
@@ -3459,6 +3505,7 @@ public sealed partial class MainWindow : Window
             _shapesWindow?.SetDrift(_shapeDrift);
             SynchronizeRecordingPreferences();
             _lastAutomaticSaveTick = _session.LatestSnapshot.Tick;
+        _lastTimedAutosaveUtc = DateTimeOffset.UtcNow;
             _activeCostMultiplier = configuration.GlobalCostMultiplier;
             _globalSettings = _globalSettings with
             {
@@ -3696,12 +3743,16 @@ public sealed partial class MainWindow : Window
             _runTimer.Interval = CampaignCycleInterval;
             return;
         }
-        var baseMs = _limitMode ? 67.0 : (_turbo || _maximumSpeed ? 1.0 : 16.0);
         var fpsLimit = IsActive
             ? GamePreferences.Display.GameplayFpsLimit
             : GamePreferences.Display.BackgroundFpsLimit;
-        if (fpsLimit > 0 && !_turbo && !_maximumSpeed)
-            baseMs = Math.Max(baseMs, 1000.0 / fpsLimit);
+        double baseMs;
+        if (_limitMode)
+            baseMs = fpsLimit > 0 ? Math.Max(67.0, 1000.0 / fpsLimit) : 67.0;
+        else if (_turbo || _maximumSpeed)
+            baseMs = 1.0;
+        else
+            baseMs = fpsLimit > 0 ? 1000.0 / fpsLimit : 16.0;
         _runTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(baseMs, 1.0, 250.0));
     }
 
@@ -3827,11 +3878,18 @@ public sealed partial class MainWindow : Window
         await dialog.ShowDialog(this);
         if (dialog.Result is not { } result || !IsVisible) return;
         var session = _session;
-        await session.UpdateObstacleAsync(result);
-        if (!IsVisible || !ReferenceEquals(_session, session)) return;
-        _liveEnvironment = _liveEnvironment with { ShapesVisible = dialog.ShapesVisible };
-        await session.UpdateEnvironmentAsync(_liveEnvironment);
-        _viewModel.Status = $"SHAPE {result.Id} UPDATED";
+        try
+        {
+            await session.UpdateObstacleAsync(result);
+            if (!IsVisible || !ReferenceEquals(_session, session)) return;
+            _liveEnvironment = _liveEnvironment with { ShapesVisible = dialog.ShapesVisible };
+            await session.UpdateEnvironmentAsync(_liveEnvironment);
+            _viewModel.Status = $"SHAPE {result.Id} UPDATED";
+        }
+        catch (Exception error)
+        {
+            if (IsVisible) _viewModel.Status = $"SHAPE UPDATE FAILED · {error.Message}";
+        }
     }
 
     private async void EditTeleporter_Click(object? sender, RoutedEventArgs e) =>
@@ -3888,7 +3946,12 @@ public sealed partial class MainWindow : Window
         {
             if (!ReferenceEquals(_nativeTeleporterEditor, editor)) return;
             if (CurrentNativeTeleporter(session) is { } focused)
-                editor.LoadTeleporter(focused);
+            {
+                if (focused.Id != editor.TeleporterId || !editor.HasPendingEdits)
+                    editor.LoadTeleporter(focused);
+                else
+                    editor.RefreshStatistics(focused);
+            }
             else
                 CloseNativeTeleporterEditor();
         };
@@ -4904,7 +4967,8 @@ public sealed partial class MainWindow : Window
             if (recordConsole)
                 _nativeConsoleObservers.RemoveWhere(window => !window.RecordNativeCycle(after, before.Tick, terminalFrames));
             if (!deferRedraw && _lastAutomaticSaveTick != after.Tick
-                && CycleAutosavePolicy.IsDue(after.Tick, _safemodeBackup, interval, after.LocalMode, after.NativeCycle))
+                && (CycleAutosavePolicy.IsDue(after.Tick, _safemodeBackup, interval, after.LocalMode, after.NativeCycle)
+                    || IsTimedAutosaveDue(DateTimeOffset.UtcNow)))
                 await SaveAutomaticCheckpointAsync();
             if (deferGraphFeed && after.Tick != tickBeforeBoundary && _toolWindows.WantsNativeGraphSamples
                 && await session.FeedNativeGraphSampleAsync(_toolWindows.GraphSampling, dueOnly: true,
@@ -5024,11 +5088,20 @@ public sealed partial class MainWindow : Window
         return RepopulationSourceResolution.Unavailable;
     }
 
+    internal bool IsTimedAutosaveDue(DateTimeOffset nowUtc)
+    {
+        var minutes = GamePreferences.Interface.AutoSaveMinutes;
+        return minutes > 0 && (nowUtc - _lastTimedAutosaveUtc) >= TimeSpan.FromMinutes(minutes);
+    }
+
+    internal void SetLastTimedAutosaveUtcForTest(DateTimeOffset value) => _lastTimedAutosaveUtc = value;
+
     private async Task SaveScheduledCheckpointAsync(SimulationSession session, ulong interval)
     {
         var after = session.LatestSnapshot;
         if (_lastAutomaticSaveTick != after.Tick
-            && CycleAutosavePolicy.IsDue(after.Tick, _safemodeBackup, interval, after.LocalMode, after.NativeCycle))
+            && (CycleAutosavePolicy.IsDue(after.Tick, _safemodeBackup, interval, after.LocalMode, after.NativeCycle)
+                || IsTimedAutosaveDue(DateTimeOffset.UtcNow)))
             await SaveAutomaticCheckpointAsync();
     }
 
@@ -5040,6 +5113,7 @@ public sealed partial class MainWindow : Window
             var checkpointTick = _session.LatestSnapshot.Tick;
             var path = await _storage.SaveCapturedAutosaveAsync(await _session.CaptureAutosaveAsync());
             _lastAutomaticSaveTick = checkpointTick;
+            _lastTimedAutosaveUtc = DateTimeOffset.UtcNow;
             _diagnostics.RecordCheckpoint(checkpointTick, path);
         }
         catch (Exception error) { _viewModel.Status = $"AUTOSAVE ERROR · {error.Message}"; }
@@ -5330,7 +5404,8 @@ public sealed partial class MainWindow : Window
     private void ContestResults_Click(object? sender, RoutedEventArgs e)
     {
         var result = ContestResultSnapshot.FromSnapshot(_session?.LatestSnapshot ?? EngineSnapshot.Empty);
-        _toolWindows.ShowOrActivate("contest-results", () => new ContestResultsWindow(result));
+        var window = _toolWindows.ShowOrActivate("contest-results", () => new ContestResultsWindow(result));
+        window.UpdateResult(result);
     }
 }
 

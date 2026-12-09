@@ -818,7 +818,7 @@ public sealed class RenderedControlSurfaceAuditTests
             Assert.Equal("Audit Alga", firstRow.Name);
 
             var rowChecks = rowControls.OfType<CheckBox>().Where(control => ReferenceEquals(control.DataContext, firstRow)).ToArray();
-            var vegetable = rowChecks.Single(control => Equals(control.Content, "VEG"));
+            var vegetable = rowChecks.Single(control => Equals(control.Content, "Plant"));
             var vegetableBefore = firstRow.Vegetable;
             Click(window, vegetable);
             Assert.Equal(!vegetableBefore, firstRow.Vegetable);
@@ -1135,7 +1135,7 @@ public sealed class RenderedControlSurfaceAuditTests
             ShowAndCapture(window, 1050, 780, "global-settings-four-tabs.png");
             var tabs = window.FindControl<TabControl>("Tabs")!;
             Assert.Equal(
-                ["MAIN", "ADVANCED MUTATION", "LEAGUE", "EVOLUTION"],
+                ["Display & Graphics", "Advanced Mutation", "League", "Evolution", "Audio", "Controls", "Interface (HUD)", "Accessibility"],
                 tabs.Items.Cast<TabItem>().Select(item => item.Header?.ToString() ?? string.Empty).ToArray());
             Assert.NotNull(window.FindControl<CheckBox>("NewSeed"));
             Assert.NotNull(window.FindControl<CheckBox>("Delta2Enabled"));
@@ -1151,7 +1151,7 @@ public sealed class RenderedControlSurfaceAuditTests
             StabilizeForInput(window, fudging);
             Assert.Equal(1, fudging.SelectedIndex);
             Assert.Equal(
-                ["NONE", "EYES ONLY", "ALL RECOGNITION METHODS"],
+                ["None", "Eyes Only", "All Recognition Methods"],
                 fudging.Items.Cast<ComboBoxItem>().Select(item => item.Content?.ToString()).ToArray());
             AssertComboSelection(window, fudging, 2);
             Capture(window, "global-settings-recognition-fudging.png");
@@ -2068,8 +2068,11 @@ public sealed class RenderedControlSurfaceAuditTests
                 var speciesRate = Assert.Single(speciesRows.GetVisualDescendants().OfType<NumericUpDown>());
                 Assert.Equal(0m, speciesRate.Value);
                 Assert.Contains("GLOBAL MUTATION PRESSURE", settings.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
+                var expectedSettingsBg = DesktopUiPreferences.Theme == DesktopUiTheme.Light
+                    ? Avalonia.Media.Color.Parse("#F3F0E8")
+                    : Avalonia.Media.Color.Parse("#2C343A");
                 Assert.Equal(
-                    Avalonia.Media.Color.Parse("#F4F0E6"),
+                    expectedSettingsBg,
                     Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(settings.Background).Color);
 
                 using var frame = settings.CaptureRenderedFrame();

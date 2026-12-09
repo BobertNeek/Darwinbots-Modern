@@ -44,6 +44,7 @@ public partial class LegacyMenuBar : UserControl
     }
 
     public event EventHandler<LegacyCommandInvokedEventArgs>? CommandInvoked;
+    public event EventHandler<string>? CommandUnavailable;
 
     public IReadOnlyList<MenuItem> TopLevelItems => _topLevelItems;
 
@@ -94,9 +95,15 @@ public partial class LegacyMenuBar : UserControl
         var finder = new LabCommandFinder(VisibleCommands().ToArray());
         var selection = await finder.ShowDialog<LegacyCommandId?>(owner);
         // The simulation may have advanced while the picker was open. Reuse the
-        // normal dispatcher only if the chosen command is still available.
-        if (selection is { } id && VisibleCommands().Any(c => c.Id == id && c.Enabled))
-            CommandInvoked?.Invoke(this, new LegacyCommandInvokedEventArgs(id));
+        // normal dispatcher if the chosen command is still available, otherwise surface why.
+        if (selection is { } id)
+        {
+            var entry = VisibleCommands().FirstOrDefault(c => c.Id == id);
+            if (entry is { Enabled: true })
+                CommandInvoked?.Invoke(this, new LegacyCommandInvokedEventArgs(id));
+            else
+                CommandUnavailable?.Invoke(this, entry?.DisabledReason ?? "COMMAND NO LONGER AVAILABLE");
+        }
     }
 
     private MenuItem BuildMenu(LegacyMenuItem model, bool topLevel = false)

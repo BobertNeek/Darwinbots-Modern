@@ -7,6 +7,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
@@ -22,6 +23,8 @@ public sealed partial class GlobalSettingsWindow
 {
     private GameSettingsDocument _initialGameDoc = GamePreferences.Snapshot;
     private GameSettingsDocument _workingGameDoc = GamePreferences.Snapshot;
+    private string _initialGameDocJson = string.Empty;
+    private string _initialLegacySettingsJson = string.Empty;
     private bool _hasUnsavedGameChanges;
     private bool _bypassCloseGuard;
     private (string Id, bool Secondary)? _capturingBinding;
@@ -48,6 +51,8 @@ public sealed partial class GlobalSettingsWindow
         WireSpecControlEvents();
         WireLegacyDirtyTracking();
         WireDescriptionHoverHandlers();
+        CaptureInitialBaselines();
+        RefreshDirtyState();
         Closing += GlobalSettingsWindow_Closing;
 
         void OnTrackChanged(int idx, string _) => Dispatcher.UIThread.Post(() =>
@@ -178,7 +183,7 @@ public sealed partial class GlobalSettingsWindow
         {
             if (!_specUiReady) return;
             _workingGameDoc = updater(_workingGameDoc);
-            SetDirty(true);
+            RefreshDirtyState();
             if (livePreview)
                 GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
         }
@@ -207,13 +212,19 @@ public sealed partial class GlobalSettingsWindow
         {
             if (!_specUiReady || _syncingPreset) return;
             var chosen = (GraphicsPresetOption)Math.Max(0, GraphicsPresetBox.SelectedIndex);
-            if (chosen == GraphicsPresetOption.Custom) return;
+            if (chosen == GraphicsPresetOption.Custom)
+            {
+                _workingGameDoc = _workingGameDoc with { Graphics = _workingGameDoc.Graphics with { Preset = GraphicsPresetOption.Custom } };
+                RefreshDirtyState();
+                GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
+                return;
+            }
             _syncingPreset = true;
             var preset = GraphicsPreferences.FromPreset(chosen) with { BioLabHudByDefault = BioLabHudDefault.IsChecked == true };
             _workingGameDoc = _workingGameDoc with { Graphics = preset };
             LoadGameDocIntoControls(_workingGameDoc);
             _syncingPreset = false;
-            SetDirty(true);
+            RefreshDirtyState();
             GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
         };
         void PushGfxSubToggle()
@@ -626,7 +637,7 @@ public sealed partial class GlobalSettingsWindow
             var mods = newKey == Key.None ? KeyModifiers.None : e.KeyModifiers;
             var swapped = GamePreferences.SetBinding(cap.Id, cap.Secondary, newKey, mods, persist: false);
             _workingGameDoc = GamePreferences.Snapshot;
-            SetDirty(true);
+            RefreshDirtyState();
             BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
             _capturingBinding = null;
             KeyBindingPrompt.Text = newKey == Key.None
@@ -655,7 +666,20 @@ public sealed partial class GlobalSettingsWindow
         }
     }
 
-    private async void Apply_Click(object? sender, RoutedEventArgs e)
+    private void CaptureInitialBaselines()
+    {
+        _initialGameDocJson = GamePreferences.SerializeToJson(_initialGameDoc);
+        _initialLegacySettingsJson = System.Text.Json.JsonSerializer.Serialize(ReadSettings());
+    }
+
+    private void RefreshDirtyState()
+    {
+        var dirty = !string.Equals(GamePreferences.SerializeToJson(_workingGameDoc), _initialGameDocJson, StringComparison.Ordinal)
+            || !string.Equals(System.Text.Json.JsonSerializer.Serialize(ReadSettings()), _initialLegacySettingsJson, StringComparison.Ordinal);
+        SetDirty(dirty);
+    }
+
+    private async Task<bool> TryCommitAndSaveAsync()
     {
         var displayChanged = _workingGameDoc.Display.DisplayMode != _initialGameDoc.Display.DisplayMode
             || _workingGameDoc.Display.MonitorIndex != _initialGameDoc.Display.MonitorIndex
@@ -671,41 +695,92 @@ public sealed partial class GlobalSettingsWindow
                 _workingGameDoc = _workingGameDoc with { Display = prevDisplay };
                 ApplyDisplayToWindow(ownerWindow, prevDisplay);
                 LoadGameDocIntoControls(_workingGameDoc);
-                return;
+                GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
+                RefreshDirtyState();
+                return false;
             }
         }
 
+        if (!GamePreferences.TryApplyDocument(_workingGameDoc, persist: true, out var saveError))
+        {
+            var msg = $"Could not save game-settings.json: {saveError}";
+            ShowSettingHelp("Save Failed", msg, "Save Error");
+            if (!IsHeadless())
+                await ShowSaveErrorDialogAsync(msg);
+            return false;
+        }
+
         Settings = ReadSettings();
-        GamePreferences.ApplyDocument(_workingGameDoc, persist: true);
         _initialGameDoc = _workingGameDoc;
-        SetDirty(false);
+        CaptureInitialBaselines();
+        RefreshDirtyState();
         Accepted = true;
+        return true;
+    }
+
+    private async Task ShowSaveErrorDialogAsync(string message)
+    {
+        var dialog = new Window
+        {
+            Title = "Could Not Save Settings",
+            Width = 420,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = new SolidColorBrush(Color.Parse("#2C343A")),
+        };
+        var ok = new Button { Content = "OK", IsDefault = true };
+        ok.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(22),
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = "Failed to save settings to disk.", FontSize = 15, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#F09DA7")) },
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok } },
+            },
+        };
+        await dialog.ShowDialog(this);
+    }
+
+    private async void Apply_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!await TryCommitAndSaveAsync()) return;
         _bypassCloseGuard = true;
         Close();
     }
 
     private void WireLegacyDirtyTracking()
     {
-        // Track changes on legacy simulation tabs (Display legacy, Advanced Mutation, League, Evolution)
-        // so unsaved changes anywhere in Game Settings trigger the discard/revert warning.
+        // Exclude controls on MainTab already managed by _workingGameDoc events so we don't double-wire.
+        var specControls = new HashSet<Control>
+        {
+            DisplayModeBox, DisplayMonitorBox, DisplayResolutionBox, GameplayFpsBox, BackgroundFpsBox,
+            BrightnessSlider, GraphicsPresetBox, BioLabHudDefault, OrganicMicroscopy, AmbientWaterMotion,
+            ShowShotImpactsPref, ShowVisionConesPref, ShowDeathPoffsPref, ShowResourceGaugesPref, ShowVignettePref,
+        };
         foreach (var tab in new[] { MainTab, AdvancedMutationTab, LeagueTab, EvolutionTab })
         {
             foreach (var ctrl in tab.GetLogicalDescendants().OfType<Control>())
             {
+                if (specControls.Contains(ctrl)) continue;
                 if (ctrl is Controls.SettingSlider slider)
-                    slider.ValueChanged += (_, _) => { if (_specUiReady) SetDirty(true); };
+                    slider.ValueChanged += (_, _) => { if (_specUiReady) RefreshDirtyState(); };
                 else if (ctrl is TextBox tb)
-                    tb.TextChanged += (_, _) => { if (_specUiReady) SetDirty(true); };
-                else if (ctrl is CheckBox cb && cb.Tag is null)
-                    cb.IsCheckedChanged += (_, _) => { if (_specUiReady) SetDirty(true); };
-                else if (ctrl is ComboBox combo && combo.Tag is null)
-                    combo.SelectionChanged += (_, _) => { if (_specUiReady) SetDirty(true); };
+                    tb.TextChanged += (_, _) => { if (_specUiReady) RefreshDirtyState(); };
+                else if (ctrl is CheckBox cb)
+                    cb.IsCheckedChanged += (_, _) => { if (_specUiReady) RefreshDirtyState(); };
+                else if (ctrl is ComboBox combo)
+                    combo.SelectionChanged += (_, _) => { if (_specUiReady) RefreshDirtyState(); };
             }
         }
     }
 
     private void RevertLivePreviews()
     {
+        Settings = _originalSettings;
         GamePreferences.ApplyDocument(_initialGameDoc, persist: false);
         if (Owner is Window ownerWindow && IsVisible && !IsHeadless())
             ApplyDisplayToWindow(ownerWindow, _initialGameDoc.Display);
@@ -718,7 +793,7 @@ public sealed partial class GlobalSettingsWindow
         ScoreMovementSelector.SelectedIndex = Math.Clamp(next, 0, Math.Max(0, BioLabAudioEngine.TrackTitles.Count - 1));
         _specUiReady = true;
         _workingGameDoc = _workingGameDoc with { Audio = _workingGameDoc.Audio with { TrackIndex = next } };
-        SetDirty(true);
+        RefreshDirtyState();
         GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
     }
 
@@ -732,7 +807,9 @@ public sealed partial class GlobalSettingsWindow
 
     private async void GlobalSettingsWindow_Closing(object? sender, WindowClosingEventArgs e)
     {
-        if (_bypassCloseGuard || !_hasUnsavedGameChanges) return;
+        if (_bypassCloseGuard) return;
+        RefreshDirtyState();
+        if (!_hasUnsavedGameChanges) return;
         e.Cancel = true;
         if (await ConfirmDiscardIfDirtyAsync())
         {
@@ -744,6 +821,7 @@ public sealed partial class GlobalSettingsWindow
 
     private async Task<bool> ConfirmDiscardIfDirtyAsync()
     {
+        RefreshDirtyState();
         if (!_hasUnsavedGameChanges || IsHeadless()) return true;
 
         var dialog = new Window
@@ -783,14 +861,7 @@ public sealed partial class GlobalSettingsWindow
         };
         await dialog.ShowDialog(this);
         if (choice == "save")
-        {
-            Settings = ReadSettings();
-            GamePreferences.ApplyDocument(_workingGameDoc, persist: true);
-            _initialGameDoc = _workingGameDoc;
-            SetDirty(false);
-            Accepted = true;
-            return true;
-        }
+            return await TryCommitAndSaveAsync();
         return choice == "discard";
     }
 
@@ -861,11 +932,15 @@ public sealed partial class GlobalSettingsWindow
         try
         {
             var screens = target.Screens?.All;
+            Avalonia.Platform.Screen? mon = null;
             if (screens is { Count: > 0 } && display.MonitorIndex >= 0 && display.MonitorIndex < screens.Count)
+                mon = screens[display.MonitorIndex];
+
+            if (mon is not null)
             {
-                var mon = screens[display.MonitorIndex];
-                if (target.WindowState == WindowState.Normal)
-                    target.Position = new PixelPoint(mon.WorkingArea.X + 40, mon.WorkingArea.Y + 40);
+                if (target.WindowState != WindowState.Normal)
+                    target.WindowState = WindowState.Normal;
+                target.Position = new PixelPoint(mon.WorkingArea.X + 40, mon.WorkingArea.Y + 40);
             }
 
             switch (display.DisplayMode)
@@ -884,6 +959,17 @@ public sealed partial class GlobalSettingsWindow
                         target.Width = Math.Clamp(w, 800, 3840);
                         target.Height = Math.Clamp(h, 600, 2160);
                     }
+                    else if (mon is not null)
+                    {
+                        var scale = Math.Max(1.0, mon.Scaling);
+                        target.Width = Math.Clamp(Math.Round(mon.WorkingArea.Width / scale * 0.85), 960, 1600);
+                        target.Height = Math.Clamp(Math.Round(mon.WorkingArea.Height / scale * 0.85), 680, 1000);
+                    }
+                    else
+                    {
+                        target.Width = 1280;
+                        target.Height = 820;
+                    }
                     break;
             }
         }
@@ -894,27 +980,55 @@ public sealed partial class GlobalSettingsWindow
     {
         if (!await ConfirmResetAsync("Reset this tab's settings to default values?")) return;
         var def = new GameSettingsDocument();
-        _workingGameDoc = Tabs.SelectedIndex switch
+        var legacyDef = new GlobalSettings();
+        _specUiReady = false;
+        switch (Tabs.SelectedIndex)
         {
-            0 => _workingGameDoc with { Display = def.Display, Graphics = def.Graphics },
-            4 => _workingGameDoc with { Audio = def.Audio, Accessibility = _workingGameDoc.Accessibility with { MonoAudio = def.Audio.MonoAudio } },
-            5 => _workingGameDoc with { Mouse = def.Mouse, KeyBindings = def.KeyBindings },
-            6 => _workingGameDoc with { Interface = def.Interface },
-            7 => _workingGameDoc with { Accessibility = def.Accessibility, Audio = _workingGameDoc.Audio with { MonoAudio = def.Accessibility.MonoAudio } },
-            _ => _workingGameDoc,
-        };
+            case 0:
+                _workingGameDoc = _workingGameDoc with { Display = def.Display, Graphics = def.Graphics };
+                PopulateMain(legacyDef.Main);
+                if (Owner is Window ownerWindow && IsVisible && !IsHeadless())
+                    ApplyDisplayToWindow(ownerWindow, _workingGameDoc.Display);
+                break;
+            case 1:
+                PopulateAdvancedMutation(legacyDef.AdvancedMutation);
+                PopulateCosts(legacyDef.Costs);
+                break;
+            case 2:
+                PopulateLeague(legacyDef.League);
+                break;
+            case 3:
+                PopulateEvolution(legacyDef.Evolution);
+                break;
+            case 4:
+                _workingGameDoc = _workingGameDoc with { Audio = def.Audio, Accessibility = _workingGameDoc.Accessibility with { MonoAudio = def.Audio.MonoAudio } };
+                break;
+            case 5:
+                _workingGameDoc = _workingGameDoc with { Mouse = def.Mouse, KeyBindings = def.KeyBindings };
+                break;
+            case 6:
+                _workingGameDoc = _workingGameDoc with { Interface = def.Interface };
+                break;
+            case 7:
+                _workingGameDoc = _workingGameDoc with { Accessibility = def.Accessibility, Audio = _workingGameDoc.Audio with { MonoAudio = def.Accessibility.MonoAudio } };
+                break;
+        }
         LoadGameDocIntoControls(_workingGameDoc);
         GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
-        SetDirty(true);
+        RefreshDirtyState();
     }
 
     private async void ResetAll_Click(object? sender, RoutedEventArgs e)
     {
         if (!await ConfirmResetAsync("Reset ALL game settings (display, graphics, audio, keybindings, HUD, and accessibility) to defaults?")) return;
         _workingGameDoc = new GameSettingsDocument();
+        _specUiReady = false;
+        Populate(new GlobalSettings());
         LoadGameDocIntoControls(_workingGameDoc);
         GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
-        SetDirty(true);
+        if (Owner is Window ownerWindow && IsVisible && !IsHeadless())
+            ApplyDisplayToWindow(ownerWindow, _workingGameDoc.Display);
+        RefreshDirtyState();
     }
 
     private async Task<bool> ConfirmResetAsync(string message)
@@ -960,7 +1074,7 @@ public sealed partial class GlobalSettingsWindow
         _capturingBinding = null;
         _workingGameDoc = _workingGameDoc with { KeyBindings = GamePreferences.CreateDefaultBindings() };
         GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
-        SetDirty(true);
+        RefreshDirtyState();
         BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.CellSelect, volume: 0.7f);
         KeyBindingPrompt.Text = "Key bindings restored to defaults.";
         RebuildKeyBindingsUi();

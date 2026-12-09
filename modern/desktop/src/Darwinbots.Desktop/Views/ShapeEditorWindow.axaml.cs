@@ -40,24 +40,55 @@ public sealed partial class ShapeEditorWindow : Window
 
     private void Apply_Click(object? sender, RoutedEventArgs e)
     {
+        ValidationErrorText.IsVisible = false;
+        ValidationErrorText.Text = string.Empty;
+
         var rawColor = (ColorText.Text ?? string.Empty).Trim().TrimStart('#');
-        if (!uint.TryParse(rawColor, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var color))
+        if (rawColor.Length == 6) rawColor = "FF" + rawColor;
+        if (rawColor.Length != 8 || !uint.TryParse(rawColor, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var color))
+        {
+            ShowValidationError("Enter a valid 6- or 8-digit ARGB hex color (e.g. #FF4488CC).");
             return;
-        Result = ObjectEditorPolicy.BuildObstaclePayload(
-            _original,
-            [(float)(MinimumX.Value ?? 0m), (float)(MinimumY.Value ?? 0m)],
-            [(float)(MaximumX.Value ?? 0m), (float)(MaximumY.Value ?? 0m)],
-            color,
-            (float)(OpacityValue.Value ?? 1m),
-            [(float)(DriftX.Value ?? 0m), (float)(DriftY.Value ?? 0m)],
-            VisionPolicy.SelectedIndex == 1 ? "see_through" : "opaque",
-            ShotPolicy.SelectedIndex switch
-            {
-                1 => "pass_through",
-                2 => "reflect",
-                _ => "absorb",
-            });
-        Close();
+        }
+
+        var minX = (float)(MinimumX.Value ?? 0m);
+        var minY = (float)(MinimumY.Value ?? 0m);
+        var maxX = (float)(MaximumX.Value ?? 0m);
+        var maxY = (float)(MaximumY.Value ?? 0m);
+        if (minX >= maxX || minY >= maxY)
+        {
+            ShowValidationError("Minimum X and Y must be strictly less than Maximum X and Y.");
+            return;
+        }
+
+        try
+        {
+            Result = ObjectEditorPolicy.BuildObstaclePayload(
+                _original,
+                [minX, minY],
+                [maxX, maxY],
+                color,
+                (float)(OpacityValue.Value ?? 1m),
+                [(float)(DriftX.Value ?? 0m), (float)(DriftY.Value ?? 0m)],
+                VisionPolicy.SelectedIndex == 1 ? "see_through" : "opaque",
+                ShotPolicy.SelectedIndex switch
+                {
+                    1 => "pass_through",
+                    2 => "reflect",
+                    _ => "absorb",
+                });
+            Close();
+        }
+        catch (ArgumentException ex)
+        {
+            ShowValidationError(ex.Message);
+        }
+    }
+
+    private void ShowValidationError(string message)
+    {
+        ValidationErrorText.Text = message;
+        ValidationErrorText.IsVisible = true;
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();

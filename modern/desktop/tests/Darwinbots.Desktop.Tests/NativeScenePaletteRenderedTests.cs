@@ -218,7 +218,10 @@ public sealed class NativeScenePaletteRenderedTests
                     registry.PublishSnapshot(Seed42 with { NativeCycle = null }, updateGraphs: false);
                     Assert.Null(saveBackdrop.Background);
                     Assert.Equal(Color.Parse("#F4F1E8"), Assert.IsAssignableFrom<ISolidColorBrush>(plot.Background).Color);
-                    Assert.Equal(Color.Parse("#F3F0E8"), await RenderedColor(graph, new Point(4, 4)));
+                    var expectedWindowColor = DesktopUiPreferences.Theme == DesktopUiTheme.Light
+                        ? Color.Parse("#F3F0E8")
+                        : Color.Parse("#2C343A");
+                    Assert.Equal(expectedWindowColor, await RenderedColor(graph, new Point(4, 4)));
 
                     async Task AssertNativeChart(uint argb)
                     {

@@ -17,6 +17,12 @@ public sealed partial class ContestResultsWindow : Window
         ResultsView.SetResult(ViewModel);
     }
 
-    public ContestResultsViewModel ViewModel { get; }
+    public ContestResultsViewModel ViewModel { get; private set; }
     public LocalContestAdjudicationLog AdjudicationLog { get; }
+
+    public void UpdateResult(ContestResultSnapshot result)
+    {
+        ViewModel = new ContestResultsViewModel(result, AdjudicationLog.Add);
+        ResultsView.SetResult(ViewModel);
+    }
 }

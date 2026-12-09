@@ -172,7 +172,7 @@
               <TextBlock Classes="section" Text="CONTROLS &amp; ECOSYSTEM" FontSize="12.5" VerticalAlignment="Center"/>
               <Button Grid.Column="1" Content="Key Bindings…" Click="OpenKeyBindings_Click" FontSize="11.5"/>
             </Grid>
-            <TextBlock Text="Space: Play/Pause · F: Follow / Stop Following · Esc: Release Camera / Tool · Scroll: Zoom · 1–4: Dish Tools · M: Mute Audio · H: Toggle Bio-Lab HUD"
+            <TextBlock Text="Space: Play/Pause · F: Follow / Stop Following · X: Stop Following / Clear Tool · Esc: Game Menu · Scroll: Zoom · 1–4: Dish Tools · M: Mute Audio · H: Toggle Bio-Lab HUD"
                        FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
               <Button Content="Ecosystem, Sunlight &amp; Day/Night…" Click="OpenEcosystemSettings_Click"/>

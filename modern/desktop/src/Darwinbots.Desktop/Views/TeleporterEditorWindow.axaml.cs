@@ -7,6 +7,9 @@ namespace Darwinbots.Desktop.Views;
 public sealed partial class TeleporterEditorWindow : Window
 {
     private TeleporterSnapshot _original;
+    private bool _loading;
+
+    internal bool HasPendingEdits { get; private set; }
 
     public TeleporterEditorWindow() : this(new TeleporterSnapshot(0, [0f, 0f], 1f, [0f, 0f]))
     {
@@ -16,37 +19,64 @@ public sealed partial class TeleporterEditorWindow : Window
     {
         _original = teleporter ?? throw new ArgumentNullException(nameof(teleporter));
         InitializeComponent();
+        WireDirtyHandlers();
         LoadTeleporter(teleporter);
+    }
+
+    private void WireDirtyHandlers()
+    {
+        void MarkEdited() { if (!_loading) HasPendingEdits = true; }
+        Mode.SelectionChanged += (_, _) => MarkEdited();
+        foreach (var numeric in new[] { CenterX, CenterY, DestinationX, DestinationY })
+            numeric.ValueChanged += (_, _) => MarkEdited();
+        foreach (var slider in new[] { Radius, PollInterval, Capacity, BackflowLimit })
+            slider.ValueChanged += (_, _) => MarkEdited();
+        foreach (var box in new[] { TeleportVegetables, TeleportCorpses, TeleportHeterotrophs, FixedPosition, RespectShapes })
+            box.IsCheckedChanged += (_, _) => MarkEdited();
+        foreach (var text in new[] { Path, InboundPath, OutboundPath })
+            text.TextChanged += (_, _) => MarkEdited();
     }
 
     internal void LoadTeleporter(TeleporterSnapshot teleporter)
     {
         if (teleporter.Internet || string.Equals(teleporter.Mode.Trim(), "internet", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("This legacy teleporter cannot be edited.", nameof(teleporter));
-        _original = teleporter;
-        Result = null;
-        Mode.SelectedIndex = ModeIndex(teleporter.Mode);
-        CenterX.Value = (decimal)teleporter.Center.ElementAtOrDefault(0);
-        CenterY.Value = (decimal)teleporter.Center.ElementAtOrDefault(1);
-        DestinationX.Value = (decimal)teleporter.Destination.ElementAtOrDefault(0);
-        DestinationY.Value = (decimal)teleporter.Destination.ElementAtOrDefault(1);
-        DestinationX.IsEnabled = DestinationY.IsEnabled = !teleporter.RandomDestination;
-        RandomDestinationNotice.IsVisible = teleporter.RandomDestination;
-        Radius.Value = (decimal)teleporter.Radius;
-        PollInterval.Value = teleporter.PollInterval;
-        Capacity.Value = teleporter.Capacity;
-        BackflowLimit.Value = teleporter.BackflowLimit;
-        BackflowLimit.IsEnabled = !teleporter.RandomDestination;
-        TeleportVegetables.IsChecked = teleporter.TeleportVegetables;
-        TeleportCorpses.IsChecked = teleporter.TeleportCorpses;
-        TeleportHeterotrophs.IsChecked = teleporter.TeleportHeterotrophs;
-        FixedPosition.IsChecked = teleporter.FixedPosition;
-        RespectShapes.IsChecked = teleporter.RespectShapes;
-        Path.Text = teleporter.Path;
-        InboundPath.Text = teleporter.InboundPath;
-        OutboundPath.Text = teleporter.OutboundPath;
-        Statistics.Text = $"Sent {teleporter.Sent:N0} Â· received {teleporter.Received:N0}";
+        _loading = true;
+        try
+        {
+            _original = teleporter;
+            Result = null;
+            Mode.SelectedIndex = ModeIndex(teleporter.Mode);
+            CenterX.Value = (decimal)teleporter.Center.ElementAtOrDefault(0);
+            CenterY.Value = (decimal)teleporter.Center.ElementAtOrDefault(1);
+            DestinationX.Value = (decimal)teleporter.Destination.ElementAtOrDefault(0);
+            DestinationY.Value = (decimal)teleporter.Destination.ElementAtOrDefault(1);
+            DestinationX.IsEnabled = DestinationY.IsEnabled = !teleporter.RandomDestination;
+            RandomDestinationNotice.IsVisible = teleporter.RandomDestination;
+            Radius.Value = (decimal)teleporter.Radius;
+            PollInterval.Value = teleporter.PollInterval;
+            Capacity.Value = teleporter.Capacity;
+            BackflowLimit.Value = teleporter.BackflowLimit;
+            BackflowLimit.IsEnabled = !teleporter.RandomDestination;
+            TeleportVegetables.IsChecked = teleporter.TeleportVegetables;
+            TeleportCorpses.IsChecked = teleporter.TeleportCorpses;
+            TeleportHeterotrophs.IsChecked = teleporter.TeleportHeterotrophs;
+            FixedPosition.IsChecked = teleporter.FixedPosition;
+            RespectShapes.IsChecked = teleporter.RespectShapes;
+            Path.Text = teleporter.Path;
+            InboundPath.Text = teleporter.InboundPath;
+            OutboundPath.Text = teleporter.OutboundPath;
+            RefreshStatistics(teleporter);
+            HasPendingEdits = false;
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
+
+    internal void RefreshStatistics(TeleporterSnapshot teleporter) =>
+        Statistics.Text = $"Sent {teleporter.Sent:N0} · received {teleporter.Received:N0}";
 
     public TeleporterSnapshot? Result { get; private set; }
     internal uint TeleporterId => _original.Id;

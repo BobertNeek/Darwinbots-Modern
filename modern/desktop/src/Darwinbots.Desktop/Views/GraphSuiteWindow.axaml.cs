@@ -357,7 +357,7 @@ public sealed partial class GraphSuiteWindow : Window, IPersistentSnapshotToolWi
         var series = GraphView.SeriesFor(graph);
         var window = new GraphSeriesWindow(graph, series, recordingChart?.Save, recordingChart is null ? null : () =>
         {
-            ViewModel.ResetGraph(graph.Metric);
+            ViewModel.ResetGraph(graph.Metric, preserveImported: true);
             _ = ResetRecordingChartsAsync([new(graph.Metric, recordingChart)], feedImmediately: false);
         }, recordingChart is null ? null : () => UpdateGraphNow(graph.Metric, recordingChart), _keepUpdatingOnClose);
         window.SetNativeChartBackground(_nativeChartArgb);

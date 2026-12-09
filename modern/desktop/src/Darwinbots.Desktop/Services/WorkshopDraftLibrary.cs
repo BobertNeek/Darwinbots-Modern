@@ -7,10 +7,14 @@ using Darwinbots.Desktop.Core;
 namespace Darwinbots.Desktop.Services;
 
 internal sealed record WorkshopFounderRecipe(string Name, FounderStyle Style, int Thrust, int StartingEnergy, int SplitThreshold,
-    int OffspringSharePercent = BotWorkshop.DefaultOffspringSharePercent, WorkshopGeneRackRecipe? SnapInGenes = null)
+    int OffspringSharePercent = BotWorkshop.DefaultOffspringSharePercent, WorkshopGeneRackRecipe? SnapInGenes = null,
+    string? CustomRawRpn = null)
 {
-    public SpeciesImport Build() =>
-        BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold, OffspringSharePercent, SnapInGenes);
+    public SpeciesImport Build()
+    {
+        var draft = BotWorkshop.Build(Name, Style, Thrust, StartingEnergy, SplitThreshold, OffspringSharePercent, SnapInGenes);
+        return CustomRawRpn is not null ? draft with { Dna = CustomRawRpn } : draft;
+    }
 }
 
 internal sealed record WorkshopDraftList(IReadOnlyList<WorkshopFounderRecipe> Recipes, int Unreadable);
@@ -22,7 +26,9 @@ internal sealed class WorkshopDraftLibrary(string directory)
     private const int LegacyVersion = 1;
     private const int OffspringShareVersion = 2;
     private const int RackVersion = 3;
+    private const int RawRpnVersion = 4;
     private const int MaxBytes = 1024;
+    private const int MaxRawRpnBytes = 65_536;
     private const string Suffix = ".workshop-draft.json";
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -37,17 +43,20 @@ internal sealed class WorkshopDraftLibrary(string directory)
         var validated = Check(recipe);
         var key = Key(validated.Name);
         var path = Path.Combine(directory, key + Suffix);
-        // Keep version 1 and its bytes for the historical 35% program.
+        // Keep version 1-3 and their bytes when CustomRawRpn is absent.
         var customShare = validated.OffspringSharePercent != BotWorkshop.DefaultOffspringSharePercent;
         var rack = validated.SnapInGenes is { IsEmpty: false } configured ? configured : null;
-        var version = rack is not null ? RackVersion : customShare ? OffspringShareVersion : LegacyVersion;
+        var customRaw = validated.CustomRawRpn;
+        var version = customRaw is not null ? RawRpnVersion : rack is not null ? RackVersion : customShare ? OffspringShareVersion : LegacyVersion;
         var draft = new DraftFile(Kind, version,
             validated.Name, StyleName(validated.Style), validated.Thrust, validated.StartingEnergy,
             validated.SplitThreshold, ProgramFingerprint(validated),
             version != LegacyVersion ? JsonSerializer.SerializeToElement(validated.OffspringSharePercent) : default,
-            rack is not null ? JsonSerializer.SerializeToElement(rack, Json) : default);
+            rack is not null ? JsonSerializer.SerializeToElement(rack, Json) : default,
+            customRaw is not null ? JsonSerializer.SerializeToElement(customRaw) : default);
         var contents = JsonSerializer.SerializeToUtf8Bytes(draft, Json);
-        if (contents.Length > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
+        var limit = version == RawRpnVersion ? MaxRawRpnBytes : MaxBytes;
+        if (contents.Length > limit) throw new InvalidDataException("Workshop draft is too large.");
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
         else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         ThrowIfLink(directory);
@@ -106,26 +115,60 @@ internal sealed class WorkshopDraftLibrary(string directory)
         ThrowIfLink(path);
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
             FileOptions.Asynchronous);
-        var bytes = new byte[MaxBytes + 1];
+        var bytes = new byte[MaxRawRpnBytes + 1];
         var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false);
-        if (read > MaxBytes) throw new InvalidDataException("Workshop draft is too large.");
+        if (read > MaxRawRpnBytes) throw new InvalidDataException("Workshop draft is too large.");
         var draft = JsonSerializer.Deserialize<DraftFile>(bytes.AsSpan(0, read), Json)
             ?? throw new InvalidDataException("Missing Workshop draft.");
         if (draft.Kind != Kind)
             throw new InvalidDataException("Unsupported Workshop draft format.");
-        var hasRack = draft.Version == RackVersion;
-        if (draft.SnapInGenes.ValueKind != (hasRack ? JsonValueKind.Object : JsonValueKind.Undefined))
+        if (draft.Version != RawRpnVersion && read > MaxBytes)
+            throw new InvalidDataException("Workshop draft is too large.");
+
+        WorkshopGeneRackRecipe? rack = null;
+        if (draft.Version == RackVersion)
+        {
+            if (draft.SnapInGenes.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Unsupported Workshop gene rack.");
+            rack = draft.SnapInGenes.Deserialize<WorkshopGeneRackRecipe>(Json);
+            if (rack is not { IsEmpty: false })
+                throw new InvalidDataException("The Workshop draft has no equipped genes.");
+        }
+        else if (draft.Version == RawRpnVersion)
+        {
+            if (draft.SnapInGenes.ValueKind == JsonValueKind.Object)
+            {
+                rack = draft.SnapInGenes.Deserialize<WorkshopGeneRackRecipe>(Json);
+                if (rack is not { IsEmpty: false })
+                    throw new InvalidDataException("The Workshop draft has an empty gene rack.");
+            }
+            else if (draft.SnapInGenes.ValueKind != JsonValueKind.Undefined)
+                throw new InvalidDataException("Unsupported Workshop gene rack.");
+        }
+        else if (draft.SnapInGenes.ValueKind != JsonValueKind.Undefined)
+        {
             throw new InvalidDataException("Unsupported Workshop gene rack.");
-        var rack = hasRack ? draft.SnapInGenes.Deserialize<WorkshopGeneRackRecipe>(Json) : null;
-        if (hasRack && rack is not { IsEmpty: false })
-            throw new InvalidDataException("The Workshop draft has no equipped genes.");
+        }
+
+        string? customRawRpn = null;
+        if (draft.Version == RawRpnVersion)
+        {
+            if (draft.CustomRawRpn.ValueKind != JsonValueKind.String
+                || string.IsNullOrWhiteSpace(customRawRpn = draft.CustomRawRpn.GetString()))
+                throw new InvalidDataException("Unsupported Workshop custom raw RPN.");
+        }
+        else if (draft.CustomRawRpn.ValueKind != JsonValueKind.Undefined)
+        {
+            throw new InvalidDataException("Unsupported Workshop custom raw RPN.");
+        }
+
         var share = draft.Version switch
         {
             LegacyVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Undefined =>
                 BotWorkshop.DefaultOffspringSharePercent,
             OffspringShareVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
                 && draft.OffspringSharePercent.TryGetInt32(out var custom) && custom != BotWorkshop.DefaultOffspringSharePercent => custom,
-            RackVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
+            RackVersion or RawRpnVersion when draft.OffspringSharePercent.ValueKind == JsonValueKind.Number
                 && draft.OffspringSharePercent.TryGetInt32(out var value) => value,
             _ => throw new InvalidDataException("Unsupported Workshop draft version or offspring share."),
         };
@@ -136,7 +179,7 @@ internal sealed class WorkshopDraftLibrary(string directory)
             "sun-cell" => FounderStyle.SunCell,
             _ => throw new InvalidDataException("Unsupported Workshop behavior."),
         };
-        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold, share, rack));
+        var recipe = Check(new(draft.Name, style, draft.Thrust, draft.StartingEnergy, draft.SplitThreshold, share, rack, customRawRpn));
         if (Path.GetFileName(path) != Key(recipe.Name) + Suffix
             || draft.ProgramSha256 != ProgramFingerprint(recipe))
             throw new InvalidDataException("The Workshop draft no longer matches its saved program.");
@@ -148,6 +191,8 @@ internal sealed class WorkshopDraftLibrary(string directory)
         if (recipe.Name is not { } name || name != name.Trim()
             || recipe.Thrust % 5 != 0 || recipe.StartingEnergy % 500 != 0 || recipe.SplitThreshold % 50 != 0)
             throw new InvalidDataException("Unsupported Workshop draft settings.");
+        if (recipe.CustomRawRpn is not null && string.IsNullOrWhiteSpace(recipe.CustomRawRpn))
+            throw new InvalidDataException("Custom Raw RPN cannot be blank.");
         _ = recipe.Build(); // existing Workshop limits apply; nothing is loaded into the engine
         return recipe;
     }
@@ -178,5 +223,6 @@ internal sealed class WorkshopDraftLibrary(string directory)
     private sealed record DraftFile(string Kind, int Version, string Name, string Style, int Thrust,
         int StartingEnergy, int SplitThreshold, string ProgramSha256,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement OffspringSharePercent = default,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SnapInGenes = default);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SnapInGenes = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement CustomRawRpn = default);
 }

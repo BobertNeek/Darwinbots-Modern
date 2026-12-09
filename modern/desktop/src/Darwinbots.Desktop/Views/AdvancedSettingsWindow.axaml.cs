@@ -22,10 +22,12 @@ public sealed partial class AdvancedSettingsWindow : Window
     private Db2CostPreset? _stagedCostPreset;
 
     private bool _otherLiveSettingsEdited;
+    private bool _daytimeEdited;
     private int _initialFieldSizeIndex;
     private (float Width, float Height) _liveDimensions;
 
     public bool Accepted { get; private set; }
+    public bool DaytimeEdited => _daytimeEdited;
     public bool LiveSettingsEdited => _otherLiveSettingsEdited || StagedFieldSize is not null;
     private int? StagedFieldSize => FieldSizePanel.IsVisible && FieldSizePreset.IsEnabled
         && FieldSizePreset.SelectedIndex != _initialFieldSizeIndex && Db2FieldSize.IsValid(FieldSizePreset.SelectedIndex)
@@ -124,6 +126,7 @@ public sealed partial class AdvancedSettingsWindow : Window
         PhysicsPreset.SelectionChanged += (_, _) => ApplyPhysicsPreset();
         Density.ValueChanged += (_, _) => UpdateReynoldsDisplay();
         Viscosity.ValueChanged += (_, _) => UpdateReynoldsDisplay();
+        Daytime.IsCheckedChanged += (_, _) => { if (!_initializing) _daytimeEdited = true; };
         PopulateEnvironment(update);
         PopulateMutations(snapshot ?? EngineSnapshot.Empty);
         WireDirtyTracking();

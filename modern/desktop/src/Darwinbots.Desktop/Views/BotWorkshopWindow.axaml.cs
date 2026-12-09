@@ -87,7 +87,7 @@ public sealed partial class BotWorkshopWindow : Window
             ? "It starts above this amount, so it can try to divide right away if there’s room."
             : "It can try to divide when its energy goes above this amount.";
         OffspringShareReadout.Text = $"Give to offspring: {OffspringShareSlider.Value:N0}%";
-        var generated = ReadRecipe("Preview").Build().Dna;
+        var generated = ReadRecipe("Preview", includeCustomRawRpn: false).Build().Dna;
         DnaPreview.Text = generated;
         if (UseCustomRawRpnToggle.IsChecked != true)
             RawRpnEditor.Text = generated;
@@ -99,11 +99,14 @@ public sealed partial class BotWorkshopWindow : Window
         UpdatePreview();
     }
 
-    private WorkshopFounderRecipe ReadRecipe(string name)
+    private WorkshopFounderRecipe ReadRecipe(string name, bool includeCustomRawRpn = true)
     {
         var rack = SnapInGenes.Read();
+        var customRaw = includeCustomRawRpn && UseCustomRawRpnToggle.IsChecked == true
+            ? (RawRpnEditor.Text ?? string.Empty)
+            : null;
         return new(name, Style, (int)ThrustSlider.Value, (int)EnergySlider.Value, (int)SplitSlider.Value,
-            (int)OffspringShareSlider.Value, rack.IsEmpty ? null : rack);
+            (int)OffspringShareSlider.Value, rack.IsEmpty ? null : rack, customRaw);
     }
 
     private void UseStartingRecipeClicked(object? sender, RoutedEventArgs e)
@@ -116,6 +119,7 @@ public sealed partial class BotWorkshopWindow : Window
     private void ApplyRecipe(WorkshopFounderRecipe recipe, string name)
     {
         // StyleChanged sets a style default for division; restore the recorded knobs after it.
+        UseCustomRawRpnToggle.IsChecked = recipe.CustomRawRpn is not null;
         StyleSelector.SelectedIndex = (int)recipe.Style;
         ThrustSlider.Value = recipe.Thrust;
         EnergySlider.Value = recipe.StartingEnergy;
@@ -123,6 +127,8 @@ public sealed partial class BotWorkshopWindow : Window
         OffspringShareSlider.Value = recipe.OffspringSharePercent;
         SnapInGenes.Restore(recipe.SnapInGenes);
         FounderName.Text = name;
+        if (recipe.CustomRawRpn is not null)
+            RawRpnEditor.Text = recipe.CustomRawRpn;
         UpdatePreview();
         FounderName.Focus();
         FounderName.SelectAll();
@@ -138,12 +144,13 @@ public sealed partial class BotWorkshopWindow : Window
             ReleaseButton.IsEnabled = CancelButton.IsEnabled = DraftActions.IsEnabled = false;
             ErrorText.Text = string.Empty;
             ToolTip.SetTip(ErrorText, null);
+            if (UseCustomRawRpnToggle.IsChecked == true && string.IsNullOrWhiteSpace(RawRpnEditor.Text))
+            {
+                ErrorText.Text = "Custom Raw RPN is enabled, but the editor is empty. Enter DNA or uncheck Custom Raw RPN.";
+                return;
+            }
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");
             var draft = recipe.Build();
-            if (UseCustomRawRpnToggle.IsChecked == true && !string.IsNullOrWhiteSpace(RawRpnEditor.Text))
-            {
-                draft = draft with { Dna = RawRpnEditor.Text };
-            }
             try { BotWorkshop.ValidateGeneratedDna(draft); }
             catch (Exception error)
             {

@@ -163,6 +163,7 @@ public sealed class GraphSeriesViewModel : INotifyPropertyChanged
     public IReadOnlyList<GraphSample> Samples { get => _samples; private set => Set(ref _samples, value); }
     public bool IsSelected { get => _isSelected; set => Set(ref _isSelected, value); }
     public bool UsesSampleOrder { get => _usesSampleOrder; internal set => Set(ref _usesSampleOrder, value); }
+    public string? ImportGroup { get; init; }
     public double CurrentValue => Samples.Count == 0 ? 0 : Samples[^1].Value;
     public string CurrentValueText => CurrentValue.ToString("N1", CultureInfo.InvariantCulture);
 
@@ -206,6 +207,7 @@ public sealed class GraphSuiteViewModel : INotifyPropertyChanged
     private IReadOnlyList<SpeciesGraphSampleSnapshot> _currentSpecies = [];
     private bool _usesNativeFeed;
     private int _nextGraphId;
+    private int _nextLegacyImportGroup;
     private GraphChoice _selectedChoice = GraphCatalog.Metrics[0];
     private string _status = "SELECT A GRAPH";
     private string _comparisonText = "NO COMPARISON";
@@ -391,7 +393,9 @@ public sealed class GraphSuiteViewModel : INotifyPropertyChanged
         _chartPoints.Remove(metric);
         _reusedNativeCharts.Remove(metric);
         if (_samples.LastOrDefault() is { } latest) _metricCutoffTicks[metric] = latest.Tick;
-        var graphs = preserveImported ? ProjectedGraphs : RunningGraphs;
+        var graphs = preserveImported
+            ? RunningGraphs.Where(graph => !graph.Id.StartsWith("legacy-", StringComparison.Ordinal))
+            : RunningGraphs;
         foreach (var graph in graphs.Where(graph => graph.Metric == metric)) graph.Reset();
     }
 
@@ -520,11 +524,26 @@ public sealed class GraphSuiteViewModel : INotifyPropertyChanged
 
     public IReadOnlyList<GraphSeriesViewModel> ImportLegacyGsave(IEnumerable<string> segmentFiles)
     {
-        var imported = LegacyGraphJoin.ToSeries(LegacyGraphJoin.Parse(segmentFiles));
+        var group = $"legacy-import-{++_nextLegacyImportGroup}";
+        var imported = LegacyGraphJoin.ToSeries(LegacyGraphJoin.Parse(segmentFiles))
+            .Select(series => new GraphSeriesViewModel(
+                series.Id,
+                series.Metric,
+                series.Title,
+                series.Samples,
+                series.CustomExpression,
+                series.Color,
+                series.SpeciesName,
+                series.DynamicCostIndex)
+            {
+                UsesSampleOrder = series.UsesSampleOrder,
+                ImportGroup = group,
+            })
+            .ToArray();
         foreach (var graph in imported) RunningGraphs.Add(graph);
-        Status = imported.Count == 0
+        Status = imported.Length == 0
             ? "NO LEGACY GRAPHS IMPORTED"
-            : $"IMPORTED · {imported.Count:N0} LEGACY GRAPH SERIES";
+            : $"IMPORTED · {imported.Length:N0} LEGACY GRAPH SERIES";
         return imported;
     }
 
