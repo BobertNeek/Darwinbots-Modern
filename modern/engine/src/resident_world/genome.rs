@@ -67,8 +67,203 @@ const LEGACY_READS: [&str; 10] = [
     "eye5", "refeye", "myeye", "refvelup", "refveldx", "nrg", "chlr", "light", "waste", "robage",
 ];
 const SIDE_READS: [&str; 4] = ["eye1", "eye4", "eye6", "eye9"];
+const EXTRA_READS: [&str; 1] = ["body"];
 const LEGACY_ACTIONS: [&str; 7] = ["up", "dx", "aimdx", "shoot", "repro", "mkchlr", "mkslime"];
 const NEW_ACTIONS: [&str; 2] = ["dn", "aimsx"];
+const TURBO_EXTRA_ACTIONS: [&str; 1] = ["sx"];
+
+/// Forgiving compiler for arbitrary live-game DB2 genomes running in GPU Turbo Mode.
+/// Never rejects a genome; unsupported reads lower to literal 0, unsupported stores
+/// lower to a safe stack-balanced no-op (op 27), and programs longer than 192 blocks
+/// are truncated cleanly with a terminating `end`.
+pub(crate) fn compile_single_forgiving(dna: &crate::LegacyDna) -> Vec<i32> {
+    let mut row = vec![0i32; super::MUTABLE_DNA_STRIDE];
+    let eye_count = i32::from(dna.occurrence_census_248()[7]);
+    let mut code: Vec<(i32, i32)> = Vec::with_capacity(super::MUTABLE_DNA_MAX_BLOCKS);
+    let mut ints: usize = 0;
+    let mut bools: usize = 0;
+    let mut phase: u8 = 0;
+    let max_body = super::MUTABLE_DNA_MAX_BLOCKS - 1;
+
+    for &block in dna.blocks() {
+        if code.len() >= max_body {
+            break;
+        }
+        match block.class {
+            TokenClass::Number if phase != 0 => {
+                if ints < 16 {
+                    code.push((1, block.value.clamp(-32_000, 32_000)));
+                    ints += 1;
+                }
+            }
+            TokenClass::Dereference if phase != 0 => {
+                if ints < 16 {
+                    let read_idx = LEGACY_READS
+                        .iter()
+                        .position(|s| sysvar_address(s) == Some(block.value))
+                        .or_else(|| {
+                            SIDE_READS
+                                .iter()
+                                .position(|s| sysvar_address(s) == Some(block.value))
+                                .map(|i| LEGACY_READS.len() + i)
+                        })
+                        .or_else(|| {
+                            EXTRA_READS
+                                .iter()
+                                .position(|s| sysvar_address(s) == Some(block.value))
+                                .map(|i| LEGACY_READS.len() + SIDE_READS.len() + i)
+                        });
+                    if let Some(idx) = read_idx {
+                        code.push((2, idx as i32));
+                    } else {
+                        code.push((1, 0));
+                    }
+                    ints += 1;
+                }
+            }
+            _ => match block_token(block) {
+                Some("cond") => {
+                    phase = 1;
+                    ints = 0;
+                    bools = 0;
+                    code.push((3, 0));
+                }
+                Some("start") => {
+                    phase = 2;
+                    ints = 0;
+                    bools = 0;
+                    code.push((4, 0));
+                }
+                Some("else") if phase == 2 => {
+                    ints = 0;
+                    bools = 0;
+                    code.push((30, 0));
+                }
+                Some("stop") => {
+                    phase = 0;
+                    ints = 0;
+                    bools = 0;
+                    code.push((5, 0));
+                }
+                Some("end") => {
+                    break;
+                }
+                Some("add") if phase != 0 && ints >= 2 => {
+                    ints -= 1;
+                    code.push((7, 0));
+                }
+                Some("sub") if phase != 0 && ints >= 2 => {
+                    ints -= 1;
+                    code.push((19, 0));
+                }
+                Some("mult") if phase != 0 && ints >= 2 => {
+                    ints -= 1;
+                    code.push((20, 0));
+                }
+                Some("div") if phase != 0 && ints >= 2 => {
+                    ints -= 1;
+                    code.push((15, 0));
+                }
+                Some("rnd") if phase != 0 && ints >= 1 => {
+                    code.push((8, 0));
+                }
+                Some("<") if phase == 1 && ints >= 2 && bools < 16 => {
+                    ints -= 2;
+                    bools += 1;
+                    code.push((14, 0));
+                }
+                Some(">") if phase == 1 && ints >= 2 && bools < 16 => {
+                    ints -= 2;
+                    bools += 1;
+                    code.push((9, 0));
+                }
+                Some("=") if phase == 1 && ints >= 2 && bools < 16 => {
+                    ints -= 2;
+                    bools += 1;
+                    code.push((10, 0));
+                }
+                Some("!=") if phase == 1 && ints >= 2 && bools < 16 => {
+                    ints -= 2;
+                    bools += 1;
+                    code.push((11, 0));
+                }
+                Some("or") if phase == 1 && bools >= 2 => {
+                    bools -= 1;
+                    code.push((12, 0));
+                }
+                Some("and") if phase == 1 && bools >= 2 => {
+                    bools -= 1;
+                    code.push((25, 0));
+                }
+                Some("not") if phase == 1 && bools >= 1 => {
+                    code.push((29, 0));
+                }
+                Some("store") if phase == 2 && ints >= 2 => {
+                    let prev_addr = code
+                        .last()
+                        .and_then(|&(op, arg)| (op == 1).then_some(arg));
+                    let action = prev_addr.and_then(|addr| {
+                        LEGACY_ACTIONS
+                            .iter()
+                            .position(|s| sysvar_address(s) == Some(addr))
+                            .or_else(|| {
+                                NEW_ACTIONS
+                                    .iter()
+                                    .position(|s| sysvar_address(s) == Some(addr))
+                                    .map(|i| LEGACY_ACTIONS.len() + i)
+                            })
+                            .or_else(|| {
+                                TURBO_EXTRA_ACTIONS
+                                    .iter()
+                                    .position(|s| sysvar_address(s) == Some(addr))
+                                    .map(|i| 13 + i)
+                            })
+                    });
+                    ints -= 2;
+                    if let Some(index) = action {
+                        code.push((13, index as i32));
+                    } else {
+                        code.push((27, 0));
+                    }
+                }
+                Some("inc" | "dec" | "drop") if phase != 0 && ints >= 1 => {
+                    ints -= 1;
+                    code.push((28, 0));
+                }
+                _ => {}
+            },
+        }
+    }
+
+    code.push((6, 0));
+    let count = code.len().min(super::MUTABLE_DNA_MAX_BLOCKS);
+    row[0] = count as i32;
+    row[1] = eye_count;
+    for (i, &(op, arg)) in code.iter().take(count).enumerate() {
+        row[2 + i * 2] = op;
+        row[2 + i * 2 + 1] = arg;
+    }
+    row
+}
+
+pub(crate) fn compile_turbo_forgiving(genomes: &[ResidentGenome]) -> Vec<i32> {
+    let mut table = vec![0; STRIDE * genomes.len()];
+    let mut code = Vec::new();
+    for (id, g) in genomes.iter().enumerate() {
+        let row = compile_single_forgiving(&g.dna);
+        let blocks = row[0] as usize;
+        let head = id * STRIDE;
+        table[head] = (STRIDE * genomes.len() + code.len()) as i32;
+        table[head + 1] = blocks as i32;
+        table[head + 2] = row[1];
+        table[head + 3] = -1;
+        table[head + 4] = 15; // enable peripheral side eyes in GPU Turbo Mode
+        table[head + 5] = i32::from(g.autotroph);
+        code.extend_from_slice(&row[2..2 + blocks * 2]);
+    }
+    table.extend(code);
+    table
+}
 
 fn compile_profile(
     genomes: &[ResidentGenome],
@@ -473,7 +668,7 @@ fn compile_profile(
     Ok(table)
 }
 
-pub(super) fn format_bytecode(row: &[i32]) -> String {
+pub(crate) fn format_bytecode(row: &[i32]) -> String {
     if row.len() < 2 {
         return String::new();
     }
@@ -488,6 +683,17 @@ pub(super) fn format_bytecode(row: &[i32]) -> String {
             i += 1;
             continue;
         }
+        // Skip safe no-op pops inserted for unsupported stores/inc/dec.
+        if op == 27 {
+            out.push_str("drop drop\n");
+            i += 1;
+            continue;
+        }
+        if op == 28 {
+            out.push_str("drop\n");
+            i += 1;
+            continue;
+        }
         let token = match op {
             1 => arg.to_string(),
             2 => {
@@ -495,6 +701,11 @@ pub(super) fn format_bytecode(row: &[i32]) -> String {
                     .get(arg as usize)
                     .copied()
                     .or_else(|| SIDE_READS.get((arg as usize).saturating_sub(LEGACY_READS.len())).copied())
+                    .or_else(|| {
+                        EXTRA_READS
+                            .get((arg as usize).saturating_sub(LEGACY_READS.len() + SIDE_READS.len()))
+                            .copied()
+                    })
                     .unwrap_or("eye5");
                 format!("*.{name}")
             }
@@ -513,6 +724,7 @@ pub(super) fn format_bytecode(row: &[i32]) -> String {
                     .get(arg as usize)
                     .copied()
                     .or_else(|| NEW_ACTIONS.get((arg as usize).saturating_sub(LEGACY_ACTIONS.len())).copied())
+                    .or_else(|| TURBO_EXTRA_ACTIONS.get((arg as usize).saturating_sub(13)).copied())
                     .unwrap_or("up");
                 format!(".{name} store")
             }
@@ -529,13 +741,15 @@ pub(super) fn format_bytecode(row: &[i32]) -> String {
                 .get(arg as usize)
                 .map(|s| format!("*.{s}"))
                 .unwrap_or_else(|| "*.out1".to_string()),
-            _ => format!("?{op}:{arg}"),
+            29 => "not".to_string(),
+            30 => "else".to_string(),
+            _ => "0".to_string(),
         };
-        if matches!(op, 3 | 4 | 5 | 6) && !out.is_empty() && !out.ends_with('\n') {
+        if matches!(op, 3 | 4 | 5 | 6 | 30) && !out.is_empty() && !out.ends_with('\n') {
             out.push('\n');
         }
         out.push_str(&token);
-        if matches!(op, 3 | 4 | 5 | 6 | 13 | 17 | 18) {
+        if matches!(op, 3 | 4 | 5 | 6 | 13 | 17 | 18 | 30) {
             out.push('\n');
         } else {
             out.push(' ');

@@ -619,6 +619,22 @@ public sealed partial class NativeEngineClient : IEngineClient
         ExecuteBatch(new { version = 1, commands = new[] { new { type = "switch_backend", backend } } }, "switch backend");
     }
 
+    public void SetGpuTurboMode(bool enabled)
+    {
+        EnsureAlive();
+        ExecuteBatch(
+            new { version = 1, commands = new[] { new { type = "set_gpu_turbo_mode", enabled } } },
+            enabled ? "enable GPU Turbo Mode" : "disable GPU Turbo Mode");
+    }
+
+    public void SyncGpuTurbo()
+    {
+        EnsureAlive();
+        ExecuteBatch(
+            new { version = 1, commands = new[] { new { type = "sync_gpu_turbo" } } },
+            "sync GPU Turbo state to CPU");
+    }
+
     public void AddObstacle(ObstacleSnapshot obstacle)
     {
         ArgumentNullException.ThrowIfNull(obstacle);

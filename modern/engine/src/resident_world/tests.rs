@@ -880,6 +880,8 @@ fn dispatch_permutation_preserves_claims_and_changes_persistent_storage_preferen
                         actuation_totals: Default::default(),
                         shot_taste: Vec::new(),
                         slot_dna: Vec::new(),
+                        obstacles: Vec::new(),
+                        biomes: Vec::new(),
                         counts: ResidentCounts::default(),
                     };
                     let mut actual = ResidentWorld::restore(source.clone()).unwrap();

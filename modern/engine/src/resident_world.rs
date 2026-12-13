@@ -55,7 +55,8 @@ const CONTROL_WORDS: usize = 64;
 const MAX_BODY_UNITS: i32 = 1_000_000;
 pub(crate) const MAX_CAPACITY: usize = 16_384;
 pub(crate) const BATCH_LIMIT: u32 = 1_024;
-const FLIGHT_DEPTH: usize = 48;
+pub(crate) const FLIGHT_DEPTH: usize = 48;
+pub(crate) const MAX_ENV_ITEMS: usize = 16;
 
 fn reject(message: impl Into<String>) -> EngineError {
     EngineError::Invariant(format!("resident-world admission: {}", message.into()))
@@ -432,6 +433,16 @@ pub struct ResidentPeerState {
     pub source_generation: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResidentBiome {
+    pub center: [f32; 2],
+    pub radius: f32,
+    /// 1 = LightZone, 2 = ThermalVent, 3 = FluidCurrent, 4 = ViscosityZone, 5 = ToxinPocket
+    pub kind: u32,
+    pub param0: f32,
+    pub param1: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResidentCheckpoint {
     /// Resident-world-v13 format; never load these bytes in SaveFile::decode.
@@ -461,6 +472,12 @@ pub struct ResidentCheckpoint {
     /// Per-slot mutable GPU bytecode arena when `config.mutable_dna` is enabled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slot_dna: Vec<i32>,
+    /// Optional GPU obstacle AABBs `[min_x, min_y, max_x, max_y]` in device units (up to 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub obstacles: Vec<[f32; 4]>,
+    /// Optional GPU circular biome zones in device units (up to 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub biomes: Vec<ResidentBiome>,
     pub counts: ResidentCounts,
 }
 
@@ -555,6 +572,10 @@ struct Params {
     plant_body_permille: u32,
     schedule: [u32; 4],
     transport: [u32; 4],
+    env_counts: [u32; 4],
+    obstacles: [[f32; 4]; MAX_ENV_ITEMS],
+    biomes_geo: [[f32; 4]; MAX_ENV_ITEMS],
+    biomes_param: [[f32; 4]; MAX_ENV_ITEMS],
 }
 
 pub struct ResidentWorld {
@@ -571,6 +592,8 @@ pub struct ResidentWorld {
     stages: Vec<wgpu::ComputePipeline>,
     config: ResidentConfig,
     genomes: Vec<ResidentGenome>,
+    obstacles: Vec<[f32; 4]>,
+    biomes: Vec<ResidentBiome>,
     capacity: usize,
     spatial_clear_words: u32,
     peer_index_ready: bool,
@@ -620,6 +643,8 @@ impl ResidentWorld {
             actuation_totals: ResidentActuationTotals::default(),
             shot_taste,
             slot_dna,
+            obstacles: Vec::new(),
+            biomes: Vec::new(),
             counts: ResidentCounts::default(),
         })
     }
@@ -672,6 +697,8 @@ impl ResidentWorld {
             actuation_totals,
             shot_taste,
             slot_dna: saved_slot_dna,
+            obstacles: saved_obstacles,
+            biomes: saved_biomes,
             ..
         } = checkpoint;
         let capacity = bodies.len();
@@ -868,6 +895,18 @@ impl ResidentWorld {
             ambient_impulse: 0.0,
             plant_body_permille: 0,
         });
+        let mut gpu_obstacles = [[0.0_f32; 4]; MAX_ENV_ITEMS];
+        let obstacle_count = saved_obstacles.len().min(MAX_ENV_ITEMS);
+        for (dst, &src) in gpu_obstacles.iter_mut().zip(saved_obstacles.iter().take(MAX_ENV_ITEMS)) {
+            *dst = src;
+        }
+        let mut gpu_biomes_geo = [[0.0_f32; 4]; MAX_ENV_ITEMS];
+        let mut gpu_biomes_param = [[0.0_f32; 4]; MAX_ENV_ITEMS];
+        let biome_count = saved_biomes.len().min(MAX_ENV_ITEMS);
+        for (i, b) in saved_biomes.iter().take(MAX_ENV_ITEMS).enumerate() {
+            gpu_biomes_geo[i] = [b.center[0], b.center[1], b.radius, b.kind as f32];
+            gpu_biomes_param[i] = [b.param0, b.param1, 0.0, 0.0];
+        }
         let params = Params {
             size: config.extent,
             capacity: capacity as u32,
@@ -931,6 +970,10 @@ impl ResidentWorld {
                         | (config.actuation_shot_cost << 8),
                 ]
             },
+            env_counts: [obstacle_count as u32, biome_count as u32, 0, 0],
+            obstacles: gpu_obstacles,
+            biomes_geo: gpu_biomes_geo,
+            biomes_param: gpu_biomes_param,
         };
         let p = init(
             &device,
@@ -1037,6 +1080,8 @@ impl ResidentWorld {
             stages,
             config,
             genomes,
+            obstacles: saved_obstacles,
+            biomes: saved_biomes,
             capacity,
             peer_index_ready: false,
             spatial_clear_words: bitset_words
@@ -1179,6 +1224,8 @@ impl ResidentWorld {
                 ),
                 shot_taste,
                 slot_dna,
+                obstacles: self.obstacles.clone(),
+                biomes: self.biomes.clone(),
                 counts: ResidentCounts::from_words(&words[3..16]),
             },
         };
@@ -1507,7 +1554,9 @@ fn encode_programs(
     config: &ResidentConfig,
     genomes: &[ResidentGenome],
 ) -> Result<Vec<i32>, EngineError> {
-    if config.native_virtual_shots {
+    if config.mutable_dna {
+        Ok(genome::compile_turbo_forgiving(genomes))
+    } else if config.native_virtual_shots {
         genome::compile_virtual_shots(genomes)
     } else if config.native_actuation_shot {
         genome::compile_actuation_shots(genomes)
@@ -1523,7 +1572,15 @@ fn encode_programs(
 }
 
 pub(crate) fn compile_turbo_programs(genomes: &[ResidentGenome]) -> Result<Vec<i32>, EngineError> {
-    genome::compile(genomes)
+    Ok(genome::compile_turbo_forgiving(genomes))
+}
+
+pub(crate) fn compile_single_forgiving_dna(dna: &LegacyDna) -> Vec<i32> {
+    genome::compile_single_forgiving(dna)
+}
+
+pub(crate) fn format_slot_dna_row(row: &[i32]) -> String {
+    genome::format_bytecode(row)
 }
 
 pub(crate) fn seed_slot_dna(bodies: &[ResidentBody], encoded: &[i32]) -> Vec<i32> {
@@ -1634,10 +1691,11 @@ fn validate(checkpoint: &ResidentCheckpoint) -> Result<(), EngineError> {
         ));
     }
     if c.chloroplast_budget == ResidentChloroplastBudget::StarterZeroCost {
-        if !crate::world::resident_starter::is_zero_cost_starter_genomes(genomes)
-            || !c
-                .native_scale
-                .is_some_and(|s| s.native_units_per_device == 100.)
+        if !c.mutable_dna
+            && (!crate::world::resident_starter::is_zero_cost_starter_genomes(genomes)
+                || !c
+                    .native_scale
+                    .is_some_and(|s| s.native_units_per_device == 100.))
         {
             return Err(reject(
                 "zero-cost chloroplast budget requires the stock Starter programs and scale",
@@ -1648,15 +1706,11 @@ fn validate(checkpoint: &ResidentCheckpoint) -> Result<(), EngineError> {
             "conversion budget cannot contain an environmental chloroplast source",
         ));
     }
-    let valid_photo_extent = if c.mutable_dna {
-        (160.0..=640.0).contains(&c.extent[0]) && (120.0..=480.0).contains(&c.extent[1])
-    } else {
-        c.extent == [160., 120.]
-    };
     if c.native_photosynthesis
+        && !c.mutable_dna
         && (c.chloroplast_budget != ResidentChloroplastBudget::StarterZeroCost
             || c.feeding != ResidentFeeding::NativeEnergyFlight
-            || !valid_photo_extent
+            || c.extent != [160., 120.]
             || c.photosynthesis != 100
             || c.upkeep != 0
             || !c
@@ -1698,6 +1752,7 @@ fn validate(checkpoint: &ResidentCheckpoint) -> Result<(), EngineError> {
         ));
     }
     if c.native_snapshot_contacts
+        && !c.mutable_dna
         && (!c.native_photosynthesis
             || c.drag != 1.0
             || !(c.maximum_speed > 0.0 && c.maximum_speed <= 0.6)
@@ -1708,6 +1763,7 @@ fn validate(checkpoint: &ResidentCheckpoint) -> Result<(), EngineError> {
         ));
     }
     if c.native_brownian_inertia
+        && !c.mutable_dna
         && (!c.native_photosynthesis
             || c.drag != 1.0
             || !c

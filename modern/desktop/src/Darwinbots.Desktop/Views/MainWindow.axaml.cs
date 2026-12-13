@@ -244,6 +244,8 @@ public sealed partial class MainWindow : Window
     private const string EnergyOnlyFeederDna = "cond\r\nstart\r\n-2 .shoot store\r\n50 .shootval store\r\n314 rnd .aimdx store\r\nstop";
     private uint _ticksPerUpdate;
     private uint _maximumBatch = 100;
+    private uint _gpuTurboBatch = 32;
+    private bool _gpuTurboToggleInFlight;
     private bool _maximumSpeed;
     private bool _following;
     private bool _controlsReady;
@@ -3283,7 +3285,7 @@ public sealed partial class MainWindow : Window
                         && (!snapshot.NativeCycle.HasValue
                             || !snapshot.Teleporters.Any(teleporter => teleporter.Id == editor.TeleporterId && !teleporter.Internet)))
                         CloseNativeTeleporterEditor();
-                    if (!_hyperWarpSuspendsViewport && (snapshot.ViewportFrame == true || loading || presentingStartup
+                    if (!_hyperWarpSuspendsViewport && (snapshot.ViewportFrame == true || snapshot.GpuTurboActive || loading || presentingStartup
                         || (snapshot.ViewportFrame is null && !_legacyVideoOff && !_fastMode && !_awaitingVideoFrame)))
                     {
                         Viewport.SetSnapshot(snapshot);
@@ -4561,14 +4563,25 @@ public sealed partial class MainWindow : Window
         var generation = _worldLoadGeneration;
         _tickInFlight = true;
         var campaign = session.LatestSnapshot.CampaignProgress is not null;
+        var gpuTurbo = session.LatestSnapshot.GpuTurboActive;
         var adaptive = !campaign && !_limitMode && (_turbo || _maximumSpeed);
-        var batch = campaign || _limitMode ? 1u : adaptive ? _maximumBatch : _ticksPerUpdate;
+        var batch = campaign || _limitMode ? 1u
+            : gpuTurbo ? Math.Max(_gpuTurboBatch, _ticksPerUpdate)
+            : adaptive ? _maximumBatch : _ticksPerUpdate;
         var started = Stopwatch.GetTimestamp();
         try
         {
             await AdvanceSimulationAsync(batch);
-            if (adaptive)
-                _maximumBatch = DesktopControlRules.AdaptMaximumBatch(batch, Stopwatch.GetElapsedTime(started), _turbo);
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            if (gpuTurbo)
+            {
+                if (elapsed.TotalMilliseconds < 18 && _gpuTurboBatch < 256)
+                    _gpuTurboBatch = Math.Min(256u, _gpuTurboBatch * 2);
+                else if (elapsed.TotalMilliseconds > 45 && _gpuTurboBatch > 16)
+                    _gpuTurboBatch = Math.Max(16u, _gpuTurboBatch / 2);
+            }
+            else if (adaptive)
+                _maximumBatch = DesktopControlRules.AdaptMaximumBatch(batch, elapsed, _turbo);
         }
         catch (Exception error)
         {
@@ -4893,6 +4906,13 @@ public sealed partial class MainWindow : Window
         {
             cancellationToken.ThrowIfCancellationRequested();
             var before = session.LatestSnapshot;
+            if (before.GpuTurboActive)
+            {
+                var gpuBatch = Math.Min(count, 512u);
+                await session.StepAsync(gpuBatch, cancellationToken);
+                count -= gpuBatch;
+                continue;
+            }
             if (_lastAutomaticSaveTick is { } savedTick && before.Tick < savedTick)
                 _lastAutomaticSaveTick = null;
             var interval = _liveEnvironment.Recording?.AutosaveInterval ?? 0;
@@ -5401,9 +5421,64 @@ public sealed partial class MainWindow : Window
         catch (Exception error) { _viewModel.Status = $"GRAPH ERROR · {error.Message}"; }
     }
 
-    private void GpuTurboPond_Click(object? sender, RoutedEventArgs e)
+    private async void GpuTurboPond_Click(object? sender, RoutedEventArgs e)
     {
-        _toolWindows.ShowOrActivate("gpu-turbo-pond", () => new ResidentLabWindow(ResidentLabProfile.TurboPond));
+        await ToggleGpuTurboModeAsync();
+    }
+
+    public async Task ToggleGpuTurboModeAsync()
+    {
+        if (_session is not { } session || _gpuTurboToggleInFlight || _windowClosed) return;
+        _gpuTurboToggleInFlight = true;
+        var targetEnabled = !session.LatestSnapshot.GpuTurboActive;
+        _viewModel.Status = targetEnabled ? "SWITCHING TO GPU TURBO..." : "SYNCING GPU TURBO BACK TO CPU...";
+        await _advanceGate.WaitAsync();
+        try
+        {
+            if (_windowClosed || !ReferenceEquals(_session, session)) return;
+            await session.SetGpuTurboModeAsync(targetEnabled);
+            if (_windowClosed || !ReferenceEquals(_session, session)) return;
+            _gpuTurboBatch = 32;
+            var snapshot = session.LatestSnapshot;
+            UpdateGpuTurboButtons(snapshot);
+            _viewModel.PresentComputeBackend(snapshot);
+            _viewModel.Status = snapshot.GpuTurboActive
+                ? $"GPU TURBO ON · {snapshot.GpuTurboAdapter ?? "GPU"}"
+                : "GPU TURBO OFF · CLASSIC CPU";
+        }
+        catch (Exception error)
+        {
+            _viewModel.Status = $"GPU TURBO FAILED · {error.Message}";
+        }
+        finally
+        {
+            _advanceGate.Release();
+            _gpuTurboToggleInFlight = false;
+        }
+    }
+
+    private void UpdateGpuTurboButtons(EngineSnapshot snapshot)
+    {
+        var active = snapshot.GpuTurboActive;
+        var adapterHint = string.IsNullOrWhiteSpace(snapshot.GpuTurboAdapter)
+            ? "Switch this live game back and forth between CPU and GPU Turbo Mode."
+            : $"GPU Turbo Mode active on {snapshot.GpuTurboAdapter}. Click to sync back to Classic CPU.";
+        if (GpuTurboPondButton is not null)
+        {
+            GpuTurboPondButton.Content = active ? "GPU TURBO ON" : "GPU TURBO";
+            GpuTurboPondButton.Background = active
+                ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1E7A5F"))
+                : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2D4B4F"));
+            GpuTurboPondButton.Foreground = Avalonia.Media.Brushes.White;
+            ToolTip.SetTip(GpuTurboPondButton, adapterHint);
+        }
+        if (_bioGpuTurboButton is not null)
+        {
+            _bioGpuTurboButton.Content = active ? "GPU Turbo ON" : "GPU Turbo";
+            _bioGpuTurboButton.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#1E7A5F" : "#2D4B4F"));
+            _bioGpuTurboButton.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#6EE7B7" : "#66C3B7"));
+            ToolTip.SetTip(_bioGpuTurboButton, adapterHint);
+        }
     }
 
     private void ContestResults_Click(object? sender, RoutedEventArgs e)

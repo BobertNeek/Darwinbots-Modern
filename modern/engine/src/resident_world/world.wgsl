@@ -31,6 +31,10 @@ struct Config {
     plant_body_permille: u32,
     schedule: vec4u,
     transport: vec4u,
+    env_counts: vec4u,
+    obstacles: array<vec4f, 16>,
+    biomes_geo: array<vec4f, 16>,
+    biomes_param: array<vec4f, 16>,
 }
 
 struct Body {
@@ -150,20 +154,21 @@ fn mutate_slot_dna(dst_bank:u32,child_id:u32,child_gen:u32)->bool {
             dna[idx]=next_op;
             return true;
         } else if op==2 {
-            let next_sensor=i32(r%10u);
+            let next_sensor=i32(r%15u);
             if next_sensor!=arg {
                 dna[idx+1u]=next_sensor;
                 return true;
             }
-        } else if op==7 || op==15 {
-            dna[idx]=select(7,15,op==7);
+        } else if op==7 || op==15 || op==19 || op==20 {
+            let ops=array<i32,4>(7,15,19,20);
+            let pick=ops[r%4u];
+            dna[idx]=select(pick,ops[(r+1u)%4u],pick==op);
             return true;
-        } else if op==13 && arg>=0 && arg<=2 {
-            let next_act=i32(r%3u);
-            if next_act!=arg {
-                dna[idx+1u]=next_act;
-                return true;
-            }
+        } else if op==13 && (arg>=0 && arg<=2 || arg==7 || arg==8 || arg==13) {
+            let acts=array<i32,6>(0,1,2,7,8,13);
+            let pick=acts[r%6u];
+            dna[idx+1u]=select(pick,acts[(r+1u)%6u],pick==arg);
+            return true;
         }
     }
     return false;
@@ -631,7 +636,7 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
         // bit as physics and packets, not by a separate mutable host mirror.
         for(var i=0u;i<60u;i+=1u){atomicStore(&fine[candidate_mem+i],atomicLoad(&fine[old_mem+i]));}
     }
-    let demand=capabilities&15u;
+    let demand=select(capabilities&15u,15u,mutable_dna_mode());
     let peer=peer_mode();
     let read_peer=(capabilities&PEER_READ)!=0u;
     let read_touch=(capabilities&TOUCH_READ)!=0u;
@@ -657,12 +662,13 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     let mutable_dna=mutable_dna_mode();
     let dna_row=select(0u,slot_dna_base(atomicLoad(&control[HEAD]),id),mutable_dna);
     let my_eye=select(dna[local+2u],dna[dna_row+1u],mutable_dna);
-    let sensed=array<i32,14>(
+    let sensed=array<i32,15>(
         select(g.eye,0,unpublished),select(g.peer_eye,0,unpublished),my_eye,
         select(g.forward,0,unpublished),select(g.across,0,unpublished),actor.energy,
         actor.chloroplasts,select(0,32000,!unpublished&&lit(actor.position)),actor.waste,
         i32(min(actor.age,32000u)),
-        peripheral.x,peripheral.y,peripheral.z,peripheral.w
+        peripheral.x,peripheral.y,peripheral.z,peripheral.w,
+        actor.food/10
     );
     var istack:array<i32,16>;
     var bstack:array<bool,16>;
@@ -672,6 +678,7 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     var execute_block=false;
     var up=0;
     var side=0;
+    var left_thrust=0;
     var down=0;
     var turn_left=0;
     var store_body=0;
@@ -690,26 +697,31 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
             for (var j=0u;j<bools;j+=1u) {permit=permit && bstack[j];}
             ints=0u;bools=0u;running=true;execute_block=permit;continue;
         }
+        if op==30 {ints=0u;bools=0u;running=true;execute_block=!execute_block;continue;}
         if op==5 {ints=0u;bools=0u;running=false;execute_block=false;continue;}
         if op==6 {break;}
         if !execute_block {continue;}
         switch op {
-            case 1:{istack[ints]=arg;ints+=1u;}
-            case 2:{istack[ints]=sensed[u32(arg)];ints+=1u;}
-            case 7:{ints-=1u;istack[ints-1u]=clamp(istack[ints-1u]+istack[ints],-1000000,1000000);}
-            case 8:{let bound=abs(istack[ints-1u]);istack[ints-1u]=i32(random(id,actor.generation,0xd1b54a35u,pc)%u32(bound+1));}
+            case 1:{if ints<16u {istack[ints]=arg;ints+=1u;}}
+            case 2:{if ints<16u {istack[ints]=sensed[min(u32(max(arg,0)),14u)];ints+=1u;}}
+            case 7:{if ints>=2u {ints-=1u;istack[ints-1u]=clamp(istack[ints-1u]+istack[ints],-1000000,1000000);}}
+            case 8:{if ints>=1u {let bound=abs(istack[ints-1u]);istack[ints-1u]=i32(random(id,actor.generation,0xd1b54a35u,pc)%u32(bound+1));}}
             case 9,10,11,14:{
-                ints-=2u;let lhs=istack[ints];let rhs=istack[ints+1u];
-                bstack[bools]=select(select(select(lhs!=rhs,lhs==rhs,op==10),lhs>rhs,op==9),lhs<rhs,op==14);
-                bools+=1u;
+                if ints>=2u && bools<16u {
+                    ints-=2u;let lhs=istack[ints];let rhs=istack[ints+1u];
+                    bstack[bools]=select(select(select(lhs!=rhs,lhs==rhs,op==10),lhs>rhs,op==9),lhs<rhs,op==14);
+                    bools+=1u;
+                }
             }
             case 15:{
-                ints-=1u;
-                let divisor=istack[ints];
-                if divisor==0 {istack[ints-1u]=0;}
-                else {istack[ints-1u]/=divisor;}
+                if ints>=2u {
+                    ints-=1u;
+                    let divisor=istack[ints];
+                    if divisor==0 {istack[ints-1u]=0;}
+                    else {istack[ints-1u]/=divisor;}
+                }
             }
-            case 12:{bools-=1u;bstack[bools-1u]=bstack[bools-1u]||bstack[bools];}
+            case 12:{if bools>=2u {bools-=1u;bstack[bools-1u]=bstack[bools-1u]||bstack[bools];}}
             case 16:{
                 if !owns_memory || arg<40 || arg>99 {reject(1u); return;}
                 istack[ints]=bitcast<i32>(atomicLoad(&fine[candidate_mem+u32(arg-40)]));
@@ -729,8 +741,8 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
                 let old=bitcast<i32>(atomicLoad(&fine[lane]));
                 atomicStore(&fine[lane],bitcast<u32>(clamp(old+arg,-32000,32000)));
             }
-            case 19:{ints-=1u;istack[ints-1u]=clamp(istack[ints-1u]-istack[ints],-1000000,1000000);}
-            case 20:{ints-=1u;istack[ints-1u]=math_product(istack[ints-1u],istack[ints]);}
+            case 19:{if ints>=2u {ints-=1u;istack[ints-1u]=clamp(istack[ints-1u]-istack[ints],-1000000,1000000);}}
+            case 20:{if ints>=2u {ints-=1u;istack[ints-1u]=math_product(istack[ints-1u],istack[ints]);}}
             case 24:{
                 var value=0;
                 switch arg {
@@ -757,28 +769,34 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
                 istack[ints]=value;
                 ints+=1u;
             }
-            case 25:{bools-=1u;bstack[bools-1u]=bstack[bools-1u]&&bstack[bools];}
+            case 25:{if bools>=2u {bools-=1u;bstack[bools-1u]=bstack[bools-1u]&&bstack[bools];}}
+            case 27:{if ints>=2u {ints-=2u;}}
+            case 28:{if ints>=1u {ints-=1u;}}
+            case 29:{if bools>=1u {bstack[bools-1u]=!bstack[bools-1u];}}
             case 13:{
                 // Static direct sysvar address was proven by admission.
-                ints-=2u;let value=istack[ints];
-                switch arg {
-                    case 0:{up=value;}
-                    case 1:{side=value;}
-                    case 2:{a.aim=value;}
-                    case 3:{a.shoot=value;}
-                    case 4:{a.reproduction=value;}
-                    case 5:{a.make_chloroplasts=value;}
-                    case 6:{a.make_slime=value;}
-                    case 7:{down=value;}
-                    case 8:{turn_left=value;}
-                    case 9:{store_body=value;}
-                    case 10:{feed_body=value;}
-                    case 11:{outgoing=native_store_word(value);}
-                    case 12:{shoot_val=native_store_word(value);}
-                    default:{reject(1u);}
+                if ints>=2u {
+                    ints-=2u;let value=istack[ints];
+                    switch arg {
+                        case 0:{up=value;}
+                        case 1:{side=value;}
+                        case 2:{a.aim=value;}
+                        case 3:{a.shoot=value;}
+                        case 4:{a.reproduction=value;}
+                        case 5:{a.make_chloroplasts=value;}
+                        case 6:{a.make_slime=value;}
+                        case 7:{down=value;}
+                        case 8:{turn_left=value;}
+                        case 9:{store_body=value;}
+                        case 10:{feed_body=value;}
+                        case 11:{outgoing=native_store_word(value);}
+                        case 12:{shoot_val=native_store_word(value);}
+                        case 13:{left_thrust=value;}
+                        default:{if !mutable_dna {reject(1u);}}
+                    }
                 }
             }
-            default:{reject(1u);}
+            default:{if !mutable_dna {reject(1u);}}
         }
     }
     let valid_info=(actuation_mode()&&a.shoot==1)
@@ -814,7 +832,7 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     }
     if peer {atomicStore(&fine[next_port],bitcast<u32>(outgoing));}
     a.aim-=turn_left;
-    a.force=(heading*f32(clamp(up-down,-90,90))+right*f32(clamp(side,-90,90)))*cfg.acceleration+g.repel+ambient;
+    a.force=(heading*f32(clamp(up-down,-90,90))+right*f32(clamp(side-left_thrust,-90,90)))*cfg.acceleration+g.repel+ambient;
     a.contact_shift=g.contact_shift;
     proposal[id]=a;
     count(0u,1u);
@@ -1245,8 +1263,12 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
     b.energy-=slime_build;
     b.waste=min(32000,b.waste+cost+slime_build);
     if cfg.native_units_per_device>0. {b.radius=native_radius(b.food,b.chloroplasts);}
-    if b.age==NONE || (cfg.native_photosynthesis!=0u && b.age>=1000000u) {reject(8u);return;}
-    b.age+=1u;
+    if mutable_dna_mode() {
+        b.age=min(b.age+1u,999999u);
+    } else {
+        if b.age==NONE || (cfg.native_photosynthesis!=0u && b.age>=1000000u) {reject(8u);return;}
+        b.age+=1u;
+    }
     var force=a.force;
     if actuation_mode(){
         let scratch=actuation_offset(id);
@@ -1291,11 +1313,69 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
             }
         }
     }
-    var v=b.velocity*cfg.drag+force;
+    var biome_drag_mul=1.0;
+    let biome_count=min(cfg.env_counts.y,16u);
+    for(var bi=0u;bi<biome_count;bi+=1u) {
+        let geo=cfg.biomes_geo[bi];
+        let param=cfg.biomes_param[bi];
+        let r=geo.z;
+        if r<=0.0 {continue;}
+        let delta=b.position-geo.xy;
+        let d2=dot(delta,delta);
+        if d2>r*r {continue;}
+        let norm=sqrt(d2)/r;
+        let strength=clamp(1.0-0.65*norm,0.35,1.0);
+        let kind=u32(round(geo.w));
+        if kind==2u {
+            // ThermalVent: supplies ambient energy
+            b.energy=min(32000,b.energy+i32(round(param.x*strength)));
+        } else if kind==3u {
+            // FluidCurrent: directional flow force
+            force+=param.xy*strength;
+        } else if kind==4u {
+            // ViscosityZone: extra hydrodynamic drag
+            biome_drag_mul=max(biome_drag_mul,1.0+(param.x-1.0)*strength);
+        } else if kind==5u {
+            // ToxinPocket: energy drain + metabolic waste
+            let dmg=i32(round(param.x*strength));
+            b.energy=max(1,b.energy-dmg);
+            b.waste=min(32000,b.waste+i32(round(param.y*strength)));
+        }
+    }
+    var v=b.velocity*(cfg.drag/biome_drag_mul)+force;
     let speed=length(v);
     if speed>cfg.maximum_speed {v*=cfg.maximum_speed/speed;}
     let center=select(b.position,b.position+a.contact_shift,(cfg.native_phase_options&1u)!=0u);
-    let p=wrap(center+v);
+    var p=wrap(center+v);
+    let obs_count=min(cfg.env_counts.x,16u);
+    for(var oi=0u;oi<obs_count;oi+=1u) {
+        let ob=cfg.obstacles[oi];
+        let closest=clamp(p,ob.xy,ob.zw);
+        let diff=p-closest;
+        let dist2=dot(diff,diff);
+        let rad=max(b.radius,0.1);
+        if dist2<rad*rad {
+            if dist2>0.000001 {
+                let dist=sqrt(dist2);
+                let n=diff/dist;
+                p=closest+n*rad;
+                let vn=dot(v,n);
+                if vn<0.0 {v-=n*(1.5*vn);}
+            } else {
+                // Inside AABB: push out along nearest face
+                let dl=abs(p.x-ob.x);
+                let dr=abs(ob.z-p.x);
+                let dt=abs(p.y-ob.y);
+                let db=abs(ob.w-p.y);
+                let m=min(min(dl,dr),min(dt,db));
+                if m==dl {p.x=ob.x-rad;v.x=-abs(v.x);}
+                else if m==dr {p.x=ob.z+rad;v.x=abs(v.x);}
+                else if m==dt {p.y=ob.y-rad;v.y=-abs(v.y);}
+                else {p.y=ob.w+rad;v.y=abs(v.y);}
+            }
+            p=wrap(p);
+        }
+    }
     if !all(abs(p)<vec2f(1000000.)) || !all(abs(v)<vec2f(1000.)) {reject(2u);return;}
     if any(p!=b.position) {count(5u,1u);}
     b.position=p;
@@ -1324,7 +1404,10 @@ fn spawn_late_shots(@builtin(global_invocation_id) invocation:vec3u) {
     if old.alive==0u || moved.alive==0u || old.generation!=moved.generation {return;}
     let slot=(atomicLoad(&control[TICK])%cfg.transport.y)*cfg.capacity+actor;
     let bank=(1u-atomicLoad(&control[HEAD]))*flight_count();
-    if read_flight(bank+slot).phase!=0u {reject(16u);return;}
+    if read_flight(bank+slot).phase!=0u {
+        if !mutable_dna_mode() {reject(16u);}
+        return;
+    }
     // Ordinary late source uses updated aim and current body origin, then
     // corrects by subtracting current commanded velocity and adding last
     // actual displacement. In the resident coordinate model prior modeled
@@ -1488,13 +1571,39 @@ fn apply_native_light(@builtin(global_invocation_id) invocation:vec3u){
     let offset=destination()+id;
     var b=bodies[offset];
     if b.alive==0u || b.energy<=0 || b.chloroplasts<=0 || dna[b.genome*6u+5u]==0 {return;}
-    if b.age>1000000u || b.energy>32000 || b.food>320000 {reject(2u);return;}
+    if mutable_dna_mode() {
+        b.energy=clamp(b.energy,1,32000);
+        b.food=clamp(b.food,1,320000);
+    } else if b.age>1000000u || b.energy>32000 || b.food>320000 {reject(2u);return;}
+    var light_scale=1.0;
+    var has_light_zone=false;
+    var in_light_zone=0.0;
+    let biome_count=min(cfg.env_counts.y,16u);
+    for(var bi=0u;bi<biome_count;bi+=1u) {
+        let geo=cfg.biomes_geo[bi];
+        let kind=u32(round(geo.w));
+        if kind==1u {
+            has_light_zone=true;
+            let r=geo.z;
+            if r>0.0 {
+                let d=b.position-geo.xy;
+                let d2=dot(d,d);
+                if d2<=r*r {
+                    let s=clamp(1.0-0.65*sqrt(d2)/r,0.35,1.0);
+                    in_light_zone=max(in_light_zone,cfg.biomes_param[bi].x*s);
+                }
+            }
+        }
+    }
+    if has_light_zone {
+        light_scale=max(0.25,in_light_zone);
+    }
     let cover=min(1.,f32(atomicLoad(&control[NATIVE_COVER_SCRATCH]))/COVER_SCALE);
     let available=1.-cover;
     let organelle=f32(b.chloroplasts);
     let self_shade=organelle/32000.;
-    let photons=((available*available*5.)*(organelle/16000.)-self_shade*self_shade)
-        * (f32(cfg.photosynthesis)/3.5) - f32(b.age)*organelle/1000000000.;
+    let photons=(((available*available*5.)*(organelle/16000.)-self_shade*self_shade)
+        * (f32(cfg.photosynthesis)/3.5)*light_scale) - f32(min(b.age,1000000u))*organelle/1000000000.;
     let split=f32(cfg.plant_body_permille)/1000.;
     let e=issue_light(i32(round(photons*(1.-split)*f32(MATERIAL_SCALE))),
         signed16(b.radius_pad),b.energy,32000);

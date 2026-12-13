@@ -120,6 +120,9 @@ public interface IEngineClient : IDisposable
     OrganismKey? ReproduceNativeRobotInfo(OrganismKey parent) =>
         throw new NotSupportedException("Native Robot Info reproduction is unavailable in this engine client.");
     void SwitchBackend(string backend);
+    void SetGpuTurboMode(bool enabled) =>
+        throw new NotSupportedException("Live GPU Turbo Mode is unavailable in this engine client.");
+    void SyncGpuTurbo() { }
     void AddObstacle(ObstacleSnapshot obstacle);
     (int Added, Db2ShapeDriftOptions Drift)? AddNativePolarIce() => null;
     int? AddNativeSimpleMaze(bool horizontal, MazeDimensions dimensions) => null;

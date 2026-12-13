@@ -49,6 +49,7 @@ public sealed partial class MainWindow
     private Button? _bioSpeedButton;
     private ToggleButton? _bioAutoDirectorToggle;
     private ToggleButton? _bioAudioMuteToggle;
+    private Button? _bioGpuTurboButton;
     private Button? _bioFollowButton;
     private TextBlock? _bioTelemetryText;
     private TextBlock? _bioDirectorBadge;
@@ -208,9 +209,10 @@ public sealed partial class MainWindow
         var hudMenuBtn = HudActionButton("Menu", "#36414A", "#576874", (_, _) => TogglePauseMenu());
         hudMenuBtn.Name = "BioLabMenuButton";
         ToolTip.SetTip(hudMenuBtn, "Open Pause / Game Menu (Esc)");
-        var gpuPondBtn = HudActionButton("GPU Pond", "#2D4B4F", "#66C3B7", (_, _) => GpuTurboPond_Click(null, new RoutedEventArgs()));
-        gpuPondBtn.Name = "BioLabGpuTurboPondButton";
-        ToolTip.SetTip(gpuPondBtn, "Launch GPU Turbo Pond (massive parallel GPU evolution with mutable DNA).");
+        _bioGpuTurboButton = HudActionButton("GPU Turbo", "#2D4B4F", "#66C3B7", (_, _) => GpuTurboPond_Click(null, new RoutedEventArgs()));
+        _bioGpuTurboButton.Name = "BioLabGpuTurboPondButton";
+        ToolTip.SetTip(_bioGpuTurboButton, "Switch this live pond back and forth between CPU and GPU Turbo Mode (parallel GPU physics + mutable DNA).");
+        var gpuPondBtn = _bioGpuTurboButton;
         var hudSettingsBtn = HudActionButton("Settings", "#36414A", "#576874", (_, _) => OpenGameSettingsFromHud());
         hudSettingsBtn.Name = "BioLabSettingsButton";
         var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
@@ -1322,17 +1324,21 @@ public sealed partial class MainWindow
             var speedText = FormatHudSpeedLabel();
             if (_bioSpeedButton.Content as string != speedText) _bioSpeedButton.Content = speedText;
         }
+        UpdateGpuTurboButtons(snapshot);
         if (_autoDirectorEnabled) ApplyAutoDirector(snapshot);
         if (!_bioLabHudActive) return;
 
         if (_bioLivePulseDot is not null)
         {
             var running = snapshot.TicksPerSecond > 0 || _viewModel.Status.StartsWith("RUNNING", StringComparison.OrdinalIgnoreCase);
-            _bioLivePulseDot.Background = new SolidColorBrush(Color.Parse(running ? "#59B382" : "#DFA255"));
+            _bioLivePulseDot.Background = new SolidColorBrush(Color.Parse(snapshot.GpuTurboActive ? "#34D399" : running ? "#59B382" : "#DFA255"));
         }
 
         if (_bioTelemetryText is not null)
-            _bioTelemetryText.Text = $"CYCLE {snapshot.Tick:N0}  ·  POP {snapshot.Population:N0}  ·  {snapshot.TicksPerSecond:0.0} TPS";
+        {
+            var modePrefix = snapshot.GpuTurboActive ? "GPU TURBO  ·  " : string.Empty;
+            _bioTelemetryText.Text = $"{modePrefix}CYCLE {snapshot.Tick:N0}  ·  POP {snapshot.Population:N0}  ·  {snapshot.TicksPerSecond:0.0} TPS";
+        }
 
         if (_bioPerfOverlayBadge is { IsVisible: true } && _bioPerfOverlayText is not null)
         {

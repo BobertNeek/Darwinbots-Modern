@@ -501,5 +501,7 @@ public sealed record EngineSnapshot(
     public EngineCapabilities? ComputeCapabilities { get; init; }
     public double TicksPerSecond { get; init; }
     public double SnapshotsPerSecond { get; init; }
+    public bool GpuTurboActive { get; init; }
+    public string? GpuTurboAdapter { get; init; }
     public static EngineSnapshot Empty { get; } = new(0, 0, "UNKNOWN", []);
 }

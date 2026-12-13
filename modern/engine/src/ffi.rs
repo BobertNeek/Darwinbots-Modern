@@ -392,6 +392,10 @@ enum EngineCommand {
     SwitchBackend {
         backend: crate::BackendPreference,
     },
+    SetGpuTurboMode {
+        enabled: bool,
+    },
+    SyncGpuTurbo,
     AddObstacle {
         id: u32,
         minimum: [f32; 2],
@@ -1021,6 +1025,91 @@ fn db_engine_command_batch_impl(
             Err(error) => fail(DbStatus::EngineError, error),
         };
     }
+    if let [EngineCommand::SetGpuTurboMode { enabled }] = batch.commands.as_slice() {
+        if let Err(error) = engine.set_gpu_turbo_mode(*enabled) {
+            return fail_engine(error);
+        }
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": if engine.is_gpu_turbo_active() { "GpuTurbo".to_owned() } else { format!("{:?}", engine.backend()) },
+            "results": [{
+                "gpu_turbo_active": engine.is_gpu_turbo_active(),
+                "adapter": engine.gpu_turbo_adapter(),
+            }],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    if let [EngineCommand::SyncGpuTurbo] = batch.commands.as_slice() {
+        if let Err(error) = engine.sync_gpu_turbo_to_cpu() {
+            return fail_engine(error);
+        }
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": if engine.is_gpu_turbo_active() { "GpuTurbo".to_owned() } else { format!("{:?}", engine.backend()) },
+            "results": [null],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    // Fast in-place path when GPU Turbo Mode is active: advance GPU directly
+    // without cloning CPU state or dropping the resident GPU pipeline.
+    if engine.is_gpu_turbo_active()
+        && !batch.commands.is_empty()
+        && batch.commands.iter().all(|command| {
+            matches!(
+                command,
+                EngineCommand::Tick { .. }
+                    | EngineCommand::NativeRedraw { .. }
+                    | EngineCommand::SetPlayerBotPointer { .. }
+                    | EngineCommand::SetPlayerBotTargets { .. }
+                    | EngineCommand::ReadRobotDna { .. }
+            )
+        })
+    {
+        let mut results = Vec::with_capacity(batch.commands.len());
+        for command in &batch.commands {
+            let value = match command {
+                EngineCommand::Tick { count, .. } => engine
+                    .tick_gpu_turbo(*count)
+                    .map(|_| serde_json::Value::Null),
+                EngineCommand::NativeRedraw { .. } => Ok(serde_json::Value::Null),
+                EngineCommand::SetPlayerBotPointer { .. }
+                | EngineCommand::SetPlayerBotTargets { .. } => Ok(serde_json::Value::Null),
+                EngineCommand::ReadRobotDna {
+                    slot,
+                    generation,
+                    marker_position,
+                } => engine
+                    .read_robot_dna_live(OrganismId::new(*slot, *generation), *marker_position)
+                    .map(|dna| serde_json::json!({ "dna": dna })),
+                _ => Ok(serde_json::Value::Null),
+            };
+            match value {
+                Ok(v) => results.push(v),
+                Err(error) => return fail_engine(error),
+            }
+        }
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": "GpuTurbo",
+            "results": results,
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
     // Pure queries must not reconstruct the world or its GPU backend.
     if !batch.commands.is_empty()
         && batch.commands.iter().all(|command| {
@@ -1166,6 +1255,16 @@ fn db_engine_command_batch_impl(
     }
     let mut command_results = Vec::with_capacity(batch.commands.len());
     let committed_engine = engine;
+    let reenter_gpu_turbo = committed_engine.is_gpu_turbo_active()
+        && !batch
+            .commands
+            .iter()
+            .any(|c| matches!(c, EngineCommand::SwitchBackend { .. }));
+    if committed_engine.is_gpu_turbo_active() {
+        if let Err(error) = committed_engine.set_gpu_turbo_mode(false) {
+            return fail_engine(error);
+        }
+    }
     let mut candidate = match committed_engine.fork_cpu_command_candidate() {
         Ok(Some(candidate)) => candidate,
         Ok(None) => match rebuild_archive_command_candidate(committed_engine) {
@@ -1774,6 +1873,15 @@ fn db_engine_command_batch_impl(
             EngineCommand::SwitchBackend { backend } => engine
                 .switch_backend(backend)
                 .map(|_| serde_json::json!({ "backend": format!("{:?}", engine.backend()) })),
+            EngineCommand::SetGpuTurboMode { enabled } => engine
+                .set_gpu_turbo_mode(enabled)
+                .map(|_| serde_json::json!({
+                    "gpu_turbo_active": engine.is_gpu_turbo_active(),
+                    "adapter": engine.gpu_turbo_adapter(),
+                })),
+            EngineCommand::SyncGpuTurbo => engine
+                .sync_gpu_turbo_to_cpu()
+                .map(|_| serde_json::Value::Null),
             EngineCommand::AddObstacle {
                 id,
                 minimum,
@@ -2117,6 +2225,9 @@ fn db_engine_command_batch_impl(
     let status = write_buffer(out_buffer, bytes);
     if status == DbStatus::Ok {
         *committed_engine = candidate;
+        if reenter_gpu_turbo {
+            let _ = committed_engine.set_gpu_turbo_mode(true);
+        }
     }
     status
 }

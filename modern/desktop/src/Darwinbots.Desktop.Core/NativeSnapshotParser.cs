@@ -324,6 +324,8 @@ public static class NativeSnapshotParser
             OrdinaryRestartPending = native.OrdinaryRestartPending,
             OrdinaryRestartCount = native.OrdinaryRestartCount,
             OrdinaryRestartAvailable = native.OrdinaryRestartAvailable,
+            GpuTurboActive = native.GpuTurboActive,
+            GpuTurboAdapter = native.GpuTurboAdapter,
         };
     }
 
@@ -661,7 +663,9 @@ public static class NativeSnapshotParser
         [property: JsonPropertyName("native_f1_enabled")] bool NativeF1Enabled = false,
         [property: JsonPropertyName("campaign_progress")] CampaignProgress? CampaignProgress = null,
         [property: JsonPropertyName("biomes")] NativeBiomeZone[]? Biomes = null,
-        [property: JsonPropertyName("scents")] NativeScentPuff[]? Scents = null);
+        [property: JsonPropertyName("scents")] NativeScentPuff[]? Scents = null,
+        [property: JsonPropertyName("gpu_turbo_active")] bool GpuTurboActive = false,
+        [property: JsonPropertyName("gpu_turbo_adapter")] string? GpuTurboAdapter = null);
 
     private sealed record NativeScentPuff(
         [property: JsonPropertyName("position")] float[] Position,

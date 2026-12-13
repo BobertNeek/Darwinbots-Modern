@@ -241,6 +241,8 @@ impl PreparedResidentStarter {
             actuation_totals: Default::default(),
             shot_taste: Vec::new(),
             slot_dna: Vec::new(),
+            obstacles: Vec::new(),
+            biomes: Vec::new(),
             counts: ResidentCounts::default(),
         };
         Ok(Self {
@@ -391,6 +393,8 @@ impl PreparedResidentStarter {
             actuation_totals: Default::default(),
             shot_taste: Vec::new(),
             slot_dna,
+            obstacles: Vec::new(),
+            biomes: Vec::new(),
             counts: ResidentCounts::default(),
         })
     }

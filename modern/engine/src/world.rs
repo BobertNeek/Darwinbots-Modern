@@ -190,6 +190,8 @@ mod staged_evolution;
 
 #[path = "world/native_random_world.rs"]
 mod native_random_world;
+#[path = "world/gpu_turbo_bridge.rs"]
+mod gpu_turbo_bridge;
 pub(crate) mod resident_starter;
 use native_random_world::NativeStartBoundary;
 #[path = "world/native_scene_palette.rs"]
@@ -683,6 +685,10 @@ pub struct Snapshot {
     pub phase_timings: PhaseTimings,
     #[serde(default)]
     pub local_mode: LocalModeState,
+    #[serde(default)]
+    pub gpu_turbo_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_turbo_adapter: Option<String>,
 }
 
 impl Default for Snapshot {
@@ -725,6 +731,8 @@ impl Default for Snapshot {
             file_teleporters: Vec::new(),
             phase_timings: PhaseTimings::default(),
             local_mode: LocalModeState::default(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         }
     }
 }
@@ -761,6 +769,8 @@ impl PartialEq for Snapshot {
             && self.player_bot == other.player_bot
             && self.restriction_options == other.restriction_options
             && self.local_mode == other.local_mode
+            && self.gpu_turbo_active == other.gpu_turbo_active
+            && self.gpu_turbo_adapter == other.gpu_turbo_adapter
     }
 }
 
@@ -2138,6 +2148,8 @@ impl From<Db3sV2Snapshot> for Snapshot {
             teleporters: value.teleporters.into_iter().map(Into::into).collect(),
             file_teleporters: Vec::new(),
             phase_timings: value.phase_timings.into(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         }
     }
 }
@@ -2629,6 +2641,8 @@ pub struct Engine {
     #[serde(skip, default)]
     pending_gpu_collision_pairs: Option<Vec<(usize, usize)>>,
     #[serde(skip, default)]
+    gpu_turbo: Option<gpu_turbo_bridge::GpuTurboSession>,
+    #[serde(skip, default)]
     snapshot_publication_count: u64,
     #[serde(skip)]
     live_campaign: Option<live_campaign::LiveCampaignAttempt>,
@@ -2878,6 +2892,7 @@ impl Engine {
             phase_timings: PhaseTimings::default(),
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
+            gpu_turbo: None,
             snapshot_publication_count: 0,
             live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
@@ -3071,6 +3086,8 @@ impl Engine {
                 teleporters: Vec::new(),
                 file_teleporters: Vec::new(),
                 phase_timings: PhaseTimings::default(),
+                gpu_turbo_active: false,
+                gpu_turbo_adapter: None,
             },
             stats: SimulationStats::default(),
             capabilities,
@@ -3117,6 +3134,7 @@ impl Engine {
             phase_timings: PhaseTimings::default(),
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
+            gpu_turbo: None,
             snapshot_publication_count: 0,
             live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
@@ -6224,11 +6242,17 @@ impl Engine {
     }
 
     pub fn tick(&mut self) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            return self.tick_gpu_turbo(1);
+        }
         self.tick_transactional(true, false, None, NativeRedrawCadence::Off)
             .map(|_| ())
     }
 
     pub fn tick_with_trace(&mut self) -> Result<crate::CycleTrace, EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.set_gpu_turbo_mode(false)?;
+        }
         self.tick_transactional(true, true, None, NativeRedrawCadence::Off)?
             .ok_or_else(|| EngineError::Invariant("cycle tracing was not enabled".to_owned()))
     }
@@ -6252,6 +6276,10 @@ impl Engine {
         mut graph_samples: Option<&mut Vec<native_graphs::NativeGraphRecordingSample>>,
         native_redraw: NativeRedrawCadence,
     ) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.tick_gpu_turbo(count)?;
+            return Ok(());
+        }
         for index in 0..count {
             if self.campaign_paused() {
                 break;
@@ -6865,6 +6893,7 @@ impl Engine {
             phase_timings: self.phase_timings.clone(),
             pending_gpu_render_instances: self.pending_gpu_render_instances.clone(),
             pending_gpu_collision_pairs: self.pending_gpu_collision_pairs.clone(),
+            gpu_turbo: None,
             snapshot_publication_count: self.snapshot_publication_count,
             live_campaign: self.live_campaign.clone(),
         }))
@@ -6911,6 +6940,9 @@ impl Engine {
     }
 
     pub fn switch_backend(&mut self, preference: BackendPreference) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.set_gpu_turbo_mode(false)?;
+        }
         let previous = self.config.backend;
         self.config.backend = preference;
         let selected = select_backend(&self.config);
@@ -15591,6 +15623,8 @@ impl Engine {
             file_teleporters: self.file_teleporters.clone(),
             phase_timings: self.phase_timings.clone(),
             local_mode: self.local_mode.presentation(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         };
         self.snapshot_publication_count += 1;
     }
