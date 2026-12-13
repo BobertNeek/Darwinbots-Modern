@@ -882,6 +882,9 @@ fn dispatch_permutation_preserves_claims_and_changes_persistent_storage_preferen
                         slot_dna: Vec::new(),
                         obstacles: Vec::new(),
                         biomes: Vec::new(),
+                        teleporters: Vec::new(),
+                        slot_ext: Vec::new(),
+                        scents: Vec::new(),
                         counts: ResidentCounts::default(),
                     };
                     let mut actual = ResidentWorld::restore(source.clone()).unwrap();

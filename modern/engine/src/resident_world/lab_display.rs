@@ -39,6 +39,10 @@ pub(crate) struct LabFrame {
     pub live_packets: u32,
     pub adapter: LabAdapter,
     pub io: ResidentIo,
+    #[serde(skip)]
+    pub slot_ext: Vec<i32>,
+    #[serde(skip)]
+    pub scents: Vec<i32>,
 }
 
 pub(super) struct Projection {
@@ -143,7 +147,7 @@ pub(super) fn decode(
     let mut packets = Vec::with_capacity(take);
     for row in supplied.chunks_exact(ROW_WORDS) {
         let xyz = [row[3], row[4], row[5], row[6]].map(|x| f32::from_bits(x) * scale);
-        if !matches!(row[0], 1 | 2) || !xyz.iter().all(|v| v.is_finite()) {
+        if !matches!(row[0], 1 | 2 | 4 | 5 | 6) || !xyz.iter().all(|v| v.is_finite()) {
             return Err(EngineError::Gpu(
                 "invalid current resident lab flight row".into(),
             ));

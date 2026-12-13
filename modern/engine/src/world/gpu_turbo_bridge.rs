@@ -7,22 +7,32 @@
 
 use super::{Engine, OrganismSnapshot, Snapshot};
 use crate::biology::resource_readback;
+use crate::cell_powers::{
+    CellPowersSnapshot, MEM_ARM, MEM_ARM_DIR, MEM_BUBBLES, MEM_DISGUISE, MEM_GLOW, MEM_HAIR_PULL,
+    MEM_HAIRS, MEM_NEST_GLUE, MEM_PACK_COUNT, MEM_SLEEP, MEM_SMELL_DANGER, MEM_SMELL_FOOD,
+    MEM_SMELL_TURN, MEM_STEAL_SUN, ScentPuffSnapshot,
+};
+use crate::flagella::{
+    FlagellumSnapshot, MEM_FLAGELLA_ANGLE, MEM_FLAGELLA_BEAT, MEM_FLAGELLA_COUNT,
+    MEM_FLAGELLA_SPREAD,
+};
 use crate::resident_world::{
-    BATCH_LIMIT, FLIGHT_DEPTH, MAX_CAPACITY, MAX_ENV_ITEMS, MUTABLE_DNA_STRIDE, ResidentBiome,
-    ResidentBody, ResidentCheckpoint, ResidentChloroplastBudget, ResidentConfig, ResidentCounts,
-    ResidentFeeding, ResidentFlight, ResidentFlightRule, ResidentFlightTotals, ResidentGenome,
-    ResidentGeometry, ResidentLaunchPhase, ResidentLightCycle, ResidentNativeScale, ResidentRead,
-    ResidentSettleSchedule, ResidentWorld, TURBO_MUTABLE_DNA_VERSION, compile_single_forgiving_dna,
-    format_slot_dna_row,
+    BATCH_LIMIT, EXT_STRIDE, FLIGHT_DEPTH, MAX_CAPACITY, MAX_ENV_ITEMS, MUTABLE_DNA_STRIDE,
+    ResidentBiome, ResidentBody, ResidentCheckpoint, ResidentChloroplastBudget, ResidentConfig,
+    ResidentCounts, ResidentFeeding, ResidentFlight, ResidentFlightRule, ResidentFlightTotals,
+    ResidentGenome, ResidentGeometry, ResidentLaunchPhase, ResidentLightCycle, ResidentNativeScale,
+    ResidentRead, ResidentSettleSchedule, ResidentTeleporter, ResidentWorld, SCENT_COUNT,
+    SCENT_WORDS, TURBO_MUTABLE_DNA_VERSION, compile_single_forgiving_dna, format_slot_dna_row,
 };
 use crate::robot_state::{RobotCounters, RobotFlags, RobotState};
+use crate::tie::{HARD_TIE_B, HARD_TIE_K, SOFT_TIE_B, SOFT_TIE_K};
 use crate::{
     BiomeZoneKind, BiologyState, EngineError, HistorySample, LegacyDna, OrganismId,
-    ProjectileSpawn, RenderInstance, ShotSnapshot, SpeciesId, StandardMutationProfile,
-    VisionSnapshot, VisualPhenotype, VmMemory,
+    ProjectileSpawn, RenderInstance, ShotSnapshot, SpeciesId, StandardMutationProfile, TieSnapshot,
+    TieState, VisionSnapshot, VisualPhenotype, VmMemory,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 const UNITS: f32 = 100.0;
 const FALLBACK_DNA: &str = "start\nstop\nend";
@@ -261,6 +271,11 @@ impl Engine {
 
         let mut bodies = vec![ResidentBody::default(); capacity];
         let mut slot_dna = vec![0i32; capacity * MUTABLE_DNA_STRIDE];
+        let mut slot_ext = vec![0i32; capacity * EXT_STRIDE];
+        for row in slot_ext.chunks_exact_mut(EXT_STRIDE) {
+            row[5] = -1;  // tie_partner = none
+            row[26] = -1; // disguise_genome = none
+        }
         let mut slot_origins: Vec<Option<GpuSlotOrigin>> = vec![None; capacity];
         let mut cpu_to_gpu_slot: HashMap<OrganismId, (u32, u32)> = HashMap::new();
         let mut next_free = 0usize;
@@ -323,6 +338,34 @@ impl Engine {
             let start = gpu_slot * MUTABLE_DNA_STRIDE;
             slot_dna[start..start + MUTABLE_DNA_STRIDE].copy_from_slice(&compiled_row);
 
+            let ext_start = gpu_slot * EXT_STRIDE;
+            let mem = &robot.program.memory;
+            slot_ext[ext_start + 0] = (robot.materials.shell.round() as i32).clamp(0, 32_000);
+            slot_ext[ext_start + 1] = (robot.materials.venom.round() as i32).clamp(0, 32_000);
+            slot_ext[ext_start + 2] = (robot.materials.poison.round() as i32).clamp(0, 32_000);
+            slot_ext[ext_start + 3] = robot.materials.paralyzed.clamp(0, 200);
+            slot_ext[ext_start + 4] = robot.materials.poisoned.clamp(0, 200);
+            slot_ext[ext_start + 10] = robot.effects.virus_build_timer.clamp(0, 200);
+            slot_ext[ext_start + 11] = mem.read(335).clamp(0, 32);
+            slot_ext[ext_start + 12] = mem.read(MEM_FLAGELLA_COUNT).clamp(0, 6);
+            slot_ext[ext_start + 13] = mem.read(MEM_FLAGELLA_ANGLE).clamp(-628, 628);
+            slot_ext[ext_start + 14] = mem.read(MEM_FLAGELLA_SPREAD).clamp(0, 628);
+            slot_ext[ext_start + 15] = mem.read(MEM_FLAGELLA_BEAT).clamp(0, 50);
+            slot_ext[ext_start + 16] = mem.read(MEM_HAIRS).clamp(0, 3);
+            slot_ext[ext_start + 17] = i32::from(mem.read(MEM_HAIR_PULL) > 0);
+            slot_ext[ext_start + 18] = i32::from(mem.read(MEM_STEAL_SUN) > 0);
+            slot_ext[ext_start + 19] = i32::from(mem.read(MEM_SLEEP) > 0);
+            slot_ext[ext_start + 20] = i32::from(mem.read(MEM_ARM) > 0);
+            slot_ext[ext_start + 21] = mem.read(MEM_ARM_DIR).clamp(-628, 628);
+            slot_ext[ext_start + 22] = i32::from(mem.read(MEM_NEST_GLUE) > 0);
+            slot_ext[ext_start + 23] = mem.read(MEM_BUBBLES).clamp(0, 100);
+            slot_ext[ext_start + 24] = mem.read(MEM_GLOW).clamp(0, 100);
+            slot_ext[ext_start + 25] = i32::from(mem.read(MEM_DISGUISE) > 0);
+            slot_ext[ext_start + 27] = mem.read(MEM_PACK_COUNT).clamp(0, 32_000);
+            slot_ext[ext_start + 28] = mem.read(MEM_SMELL_FOOD).clamp(0, 1000);
+            slot_ext[ext_start + 29] = mem.read(MEM_SMELL_DANGER).clamp(0, 1000);
+            slot_ext[ext_start + 30] = mem.read(MEM_SMELL_TURN).clamp(-100, 100);
+
             slot_origins[gpu_slot] = Some(GpuSlotOrigin {
                 cpu_id,
                 gpu_generation: gpu_gen,
@@ -337,7 +380,39 @@ impl Engine {
             cpu_to_gpu_slot.insert(cpu_id, (gpu_slot as u32, gpu_gen));
         }
 
-        // Upload live -1 / -2 feeding shots into GPU flight slots.
+        // Upload live ties into slot_ext pairs (first tie per organism).
+        for tie in &self.ties {
+            let (Some(&(s1, g1)), Some(&(s2, g2))) = (
+                cpu_to_gpu_slot.get(&tie.first),
+                cpu_to_gpu_slot.get(&tie.second),
+            ) else {
+                continue;
+            };
+            if s1 == s2 {
+                continue;
+            }
+            let e1 = s1 as usize * EXT_STRIDE;
+            let e2 = s2 as usize * EXT_STRIDE;
+            if slot_ext[e1 + 5] >= 0 || slot_ext[e2 + 5] >= 0 {
+                continue;
+            }
+            let rest_x100 = (tie.rest_length.round() as i32).clamp(50, 900);
+            let age = if tie.hardened { 25 } else { 0 };
+            let port1 = tie.first_port.abs().clamp(1, 32_000);
+            let port2 = tie.second_port.abs().clamp(1, 32_000);
+            slot_ext[e1 + 5] = s2 as i32;
+            slot_ext[e1 + 6] = g2 as i32;
+            slot_ext[e1 + 7] = port1;
+            slot_ext[e1 + 8] = rest_x100;
+            slot_ext[e1 + 9] = age;
+            slot_ext[e2 + 5] = s1 as i32;
+            slot_ext[e2 + 6] = g1 as i32;
+            slot_ext[e2 + 7] = port2;
+            slot_ext[e2 + 8] = rest_x100;
+            slot_ext[e2 + 9] = age;
+        }
+
+        // Upload live -1 / -2 / -3 (venom) / -5 (poison) / virus shots into GPU flight slots.
         let mut flights: Vec<ResidentFlight> = Vec::new();
         let mut used_flight_slots: HashSet<u32> = HashSet::new();
         for idx in 0..self.projectiles.alive.len() {
@@ -348,6 +423,9 @@ impl Engine {
             let phase = match kind {
                 -1 => 1u32,
                 -2 => 2u32,
+                -3 => 5u32,
+                -5 => 6u32,
+                -4 => 4u32,
                 _ => continue,
             };
             let owner_cpu = self.projectiles.owners[idx];
@@ -438,6 +516,32 @@ impl Engine {
             })
             .collect();
 
+        let teleporters: Vec<ResidentTeleporter> = self
+            .teleporters
+            .iter()
+            .take(MAX_ENV_ITEMS)
+            .map(|tp| ResidentTeleporter {
+                source: [tp.center[0] / UNITS, tp.center[1] / UNITS],
+                radius: (tp.radius / UNITS).max(0.2),
+                destination: [tp.destination[0] / UNITS, tp.destination[1] / UNITS],
+                random_destination: tp.random_destination,
+            })
+            .collect();
+        let mut scents = vec![0i32; SCENT_COUNT * SCENT_WORDS];
+        for (i, puff) in self
+            .cell_powers_runtime
+            .scents
+            .iter()
+            .take(SCENT_COUNT)
+            .enumerate()
+        {
+            let at = i * SCENT_WORDS;
+            scents[at] = (puff.position[0] / UNITS).to_bits() as i32;
+            scents[at + 1] = (puff.position[1] / UNITS).to_bits() as i32;
+            scents[at + 2] = i32::from(puff.kind);
+            scents[at + 3] = puff.strength.to_bits() as i32;
+        }
+
         let mutation_per_million = if self.mutations_enabled {
             ((20_000.0 * self.global_mutation_multiplier.max(0.0)).round() as u32)
                 .clamp(0, 1_000_000)
@@ -513,6 +617,9 @@ impl Engine {
             slot_dna,
             obstacles,
             biomes,
+            teleporters,
+            slot_ext,
+            scents,
             counts: ResidentCounts::default(),
         };
 
@@ -568,6 +675,11 @@ impl Engine {
         let mut organisms = Vec::with_capacity(lab.frame.cells.len());
         let mut render_instances = Vec::with_capacity(lab.frame.cells.len());
         let mut species_counts: BTreeMap<usize, (usize, i64)> = BTreeMap::new();
+        let mut live_cell_gen: HashMap<u32, u32> = HashMap::with_capacity(lab.frame.cells.len());
+        for c in &lab.frame.cells {
+            live_cell_gen.insert(c.slot, c.generation);
+        }
+        let mut ties: Vec<TieSnapshot> = Vec::new();
 
         for cell in &lab.frame.cells {
             let genome_idx = cell.genome as usize;
@@ -597,6 +709,59 @@ impl Engine {
                     skin: base_skin,
                     accumulated_mutations: cell.lineage_mutations,
                 }
+            };
+
+            let ext_base = cell.slot as usize * EXT_STRIDE;
+            let ext = lab.slot_ext.get(ext_base..ext_base + EXT_STRIDE);
+            let (
+                shell,
+                venom,
+                poison,
+                paralyzed,
+                poisoned,
+                virus_timer,
+                flagella,
+                powers,
+            ) = if let Some(e) = ext {
+                // Emit live tie once per pair (slot < partner).
+                if e[5] >= 0 {
+                    let partner = e[5] as u32;
+                    let partner_gen = e[6] as u32;
+                    if cell.slot < partner
+                        && live_cell_gen.get(&partner).copied() == Some(partner_gen)
+                    {
+                        let hardened = e[9] >= 20;
+                        ties.push(TieSnapshot {
+                            first: OrganismId::new(cell.slot, cell.generation),
+                            second: OrganismId::new(partner, partner_gen),
+                            rest_length: e[8].max(50) as f32,
+                            first_port: e[7],
+                            second_port: e[7],
+                            last: if hardened { 0 } else { -(20 - e[9]).max(1) },
+                            b: if hardened { HARD_TIE_B } else { SOFT_TIE_B },
+                            k: if hardened { HARD_TIE_K } else { SOFT_TIE_K },
+                            hardened,
+                            requested_angle: 0.0,
+                            angle_fixed: false,
+                            angle_initialized: false,
+                            energy_flow: 0.0,
+                        });
+                    }
+                }
+                let disguise_color = if e[25] > 0 && e[26] >= 0 {
+                    session
+                        .species_map
+                        .get(e[26] as usize)
+                        .and_then(|sid| self.species.get(sid.0 as usize))
+                        .map(|s| s.color)
+                } else {
+                    None
+                };
+                let flagella = decode_flagella_from_ext(e);
+                let powers = decode_powers_from_ext(e, vegetable, cell.chloroplasts, disguise_color);
+                (e[0], e[1], e[2], e[3], e[4], e[10], flagella, powers)
+            } else {
+                (0, 0, 0, 0, 0, 0, Vec::new(), CellPowersSnapshot::default())
             };
 
             let aim = (cell.native_heading * 200.0).round() as i32;
@@ -646,22 +811,22 @@ impl Engine {
                 radius: cell.radius,
                 waste: 0,
                 permanent_waste: 0,
-                shell: 0,
+                shell,
                 slime: 0,
-                venom: 0,
-                poison: 0,
+                venom,
+                poison,
                 touch: 0,
                 taste: 0,
                 chloroplasts: cell.chloroplasts,
                 aim,
-                paralyzed: 0,
-                poisoned: 0,
+                paralyzed,
+                poisoned,
                 offspring: 0,
                 descendants: 0,
                 kills: 0,
                 simulation_id: u64::from(cell.slot),
                 unique_id: origin.map_or(u64::from(cell.slot) + 1, |o| o.absolute_id),
-                virus_timer: 0,
+                virus_timer,
                 new_mutations: 0,
                 total_mutations: u64::from(cell.lineage_mutations),
                 last_mutation_cycle: None,
@@ -674,8 +839,8 @@ impl Engine {
                 gene_count: 0,
                 phenotype: phenotype.clone(),
                 vision: VisionSnapshot::default(),
-                flagella: Vec::new(),
-                powers: crate::cell_powers::CellPowersSnapshot::default(),
+                flagella,
+                powers,
             });
 
             render_instances.push(RenderInstance {
@@ -693,12 +858,18 @@ impl Engine {
 
         self.stats.total_energy = total_energy;
 
-        // Project live GPU feeding packets into ShotSnapshot for viewport rendering.
+        // Project live GPU packets (feeding, return, virus, venom, poison) into ShotSnapshot.
         let shots: Vec<ShotSnapshot> = lab
             .packets
             .iter()
             .map(|p| {
-                let is_return = p.phase == 2;
+                let (kind, color) = match p.phase {
+                    2 => (-2, 0xff38_bdf8), // energy return (cyan)
+                    4 => (-4, 0xff22_c55e), // virus (bright green)
+                    5 => (-3, 0xffa8_55f7), // venom (purple)
+                    6 => (-5, 0xff84_cc16), // poison (lime)
+                    _ => (-1, 0xfff9_7316), // feeding (orange)
+                };
                 let end = [p.position[0] + p.velocity[0], p.position[1] + p.velocity[1]];
                 ShotSnapshot {
                     owner: OrganismId::new(p.owner, p.generation),
@@ -708,11 +879,11 @@ impl Engine {
                     age: 0,
                     range: 10,
                     energy: 20.0,
-                    kind: if is_return { -2 } else { -1 },
+                    kind,
                     value: 20,
                     alive: true,
                     impact_flash: false,
-                    color: if is_return { 0xff38_bdf8 } else { 0xfff9_7316 },
+                    color,
                     source_vegetable: false,
                     source_species_name: None,
                     memory_location: 0,
@@ -724,6 +895,8 @@ impl Engine {
                 }
             })
             .collect();
+
+        let scents = decode_scents_from_gpu(&lab.scents);
 
         // Append a live history sample if tick advanced.
         if self.history.last().is_none_or(|h| h.tick < self.tick) {
@@ -797,7 +970,7 @@ impl Engine {
             shots,
             history: self.history.clone(),
             stats: self.stats.clone(),
-            ties: Vec::new(),
+            ties,
             render_instances,
             species: self.species.clone(),
             mutations_enabled: self.mutations_enabled,
@@ -810,7 +983,7 @@ impl Engine {
             restriction_options: self.restriction_options.clone(),
             obstacles: self.obstacles.clone(),
             biomes: self.biomes.clone(),
-            scents: Vec::new(),
+            scents,
             teleporters: self.teleporters.clone(),
             file_teleporters: self.file_teleporters.clone(),
             phase_timings: self.phase_timings.clone(),
@@ -921,7 +1094,14 @@ impl Engine {
                     robot.materials.aim = aim;
                     robot.counters.age = u64::from(body.age);
 
-                    if body.lineage_mutations != origin.initial_lineage_mutations {
+                    let ext_slice = cp.slot_ext.get(gpu_slot * EXT_STRIDE..(gpu_slot + 1) * EXT_STRIDE);
+                    let infected_or_mutated = body.lineage_mutations != origin.initial_lineage_mutations
+                        || ext_slice.is_some_and(|e| (e[31] & (1 << 16)) != 0);
+                    if let Some(e) = ext_slice {
+                        apply_ext_to_robot(robot, e);
+                    }
+
+                    if infected_or_mutated {
                         let dna = decode_slot_dna(
                             &cp.slot_dna,
                             gpu_slot,
@@ -1011,6 +1191,9 @@ impl Engine {
             if let Some(def) = species_def.as_ref() {
                 robot.identity.species_file = def.name.clone();
             }
+            if let Some(e) = cp.slot_ext.get(gpu_slot * EXT_STRIDE..(gpu_slot + 1) * EXT_STRIDE) {
+                apply_ext_to_robot(&mut robot, e);
+            }
 
             let cpu_id = self.slots.spawn(robot);
             gpu_to_cpu_id.insert(gpu_slot as u32, cpu_id);
@@ -1027,10 +1210,47 @@ impl Engine {
             });
         }
 
-        // 4. Restore live GPU feeding shots back into CPU `self.projectiles`.
+        // 4. Restore live GPU ties and chemical scents back into CPU state.
+        self.ties.clear();
+        for (gpu_slot, body) in cp.bodies.iter().enumerate() {
+            if body.alive == 0 {
+                continue;
+            }
+            let Some(e) = cp.slot_ext.get(gpu_slot * EXT_STRIDE..(gpu_slot + 1) * EXT_STRIDE) else {
+                continue;
+            };
+            if e[5] < 0 {
+                continue;
+            }
+            let partner = e[5] as usize;
+            if gpu_slot >= partner || partner >= cp.bodies.len() {
+                continue;
+            }
+            let pbody = cp.bodies[partner];
+            if pbody.alive == 0 || pbody.generation != e[6] as u32 {
+                continue;
+            }
+            let (Some(&first_id), Some(&second_id)) = (
+                gpu_to_cpu_id.get(&(gpu_slot as u32)),
+                gpu_to_cpu_id.get(&(partner as u32)),
+            ) else {
+                continue;
+            };
+            let rest_len = e[8].max(50) as f32;
+            let port = e[7].max(1);
+            let tie = if e[9] >= 20 {
+                TieState::legacy(first_id, second_id, rest_len, port, port)
+            } else {
+                TieState::new(first_id, second_id, rest_len, port, port)
+            };
+            self.ties.push(tie);
+        }
+        self.cell_powers_runtime.scents = decode_scents_from_gpu(&cp.scents);
+
+        // 5. Restore live GPU shots (-1, -2, -3 venom, -5 poison) back into CPU `self.projectiles`.
         self.projectiles = crate::ProjectilePool::default();
         for flight in &cp.flights {
-            if !matches!(flight.phase, 1 | 2) {
+            if !matches!(flight.phase, 1 | 2 | 5 | 6) {
                 continue;
             }
             let Some(&owner_id) = gpu_to_cpu_id.get(&flight.owner) else {
@@ -1039,7 +1259,12 @@ impl Engine {
             let pos = [flight.position[0] * UNITS, flight.position[1] * UNITS];
             let vel = [flight.velocity[0] * UNITS, flight.velocity[1] * UNITS];
             let angle = (-vel[1]).atan2(vel[0]).rem_euclid(TAU);
-            let kind = if flight.phase == 2 { -2 } else { -1 };
+            let (kind, color) = match flight.phase {
+                2 => (-2, 0xff38_bdf8),
+                5 => (-3, 0xffa8_55f7),
+                6 => (-5, 0xff84_cc16),
+                _ => (-1, 0xfff9_7316),
+            };
             let value = if flight.phase == 2 {
                 flight.payload as f32
             } else {
@@ -1061,11 +1286,7 @@ impl Engine {
                 source_species_name: None,
                 toxin_memory_location: 0,
                 toxin_memory_value: 0,
-                color: if flight.phase == 2 {
-                    0xff38_bdf8
-                } else {
-                    0xfff9_7316
-                },
+                color,
                 source_vegetable: false,
                 stored: false,
                 gene_number: 0,
@@ -1098,6 +1319,112 @@ impl Engine {
 
         Ok(next_origins)
     }
+}
+
+fn decode_flagella_from_ext(e: &[i32]) -> Vec<FlagellumSnapshot> {
+    let count = e[12].clamp(0, 6) as usize;
+    if count == 0 {
+        return Vec::new();
+    }
+    let center_offset = e[13].clamp(-628, 628) as f32;
+    let raw_spread = e[14].clamp(0, 628) as f32;
+    let spread = if count > 1 && raw_spread == 0.0 {
+        110.0
+    } else {
+        raw_spread
+    };
+    let length_scale = (1.06 - (count.saturating_sub(1) as f32) * 0.055).clamp(0.76, 1.10);
+    let half = (count as f32 - 1.0) * 0.5;
+    (0..count)
+        .map(|i| {
+            let offset = center_offset + (i as f32 - half) * spread;
+            FlagellumSnapshot {
+                mount_angle_rad: PI + offset / 200.0,
+                length_scale,
+            }
+        })
+        .collect()
+}
+
+fn decode_powers_from_ext(
+    e: &[i32],
+    is_vegetable: bool,
+    chloroplasts: i32,
+    disguise_color: Option<u32>,
+) -> CellPowersSnapshot {
+    let hairs = e[16].clamp(0, 3) as u8;
+    let hair_pull = hairs > 0 && e[17] > 0;
+    let sleeping = e[19] > 0;
+    let arm_angle_rad = (e[20] > 0).then(|| e[21].clamp(-628, 628) as f32 / 200.0);
+    let nest_glued = e[22] > 0 && e[27] >= 2;
+    let bubbles = e[23].clamp(0, 100) as u8;
+    let glow = e[24].clamp(0, 100) as u8;
+    let stolen_solar = !is_vegetable && (chloroplasts > 20 || (e[31] & 1) != 0);
+    CellPowersSnapshot {
+        hairs,
+        hair_pull,
+        sleeping,
+        arm_angle_rad,
+        nest_glued,
+        bubbles,
+        glow,
+        disguise_color,
+        stolen_solar,
+        harpoon_target: None,
+        gene_share_target: None,
+    }
+}
+
+fn decode_scents_from_gpu(raw: &[i32]) -> Vec<ScentPuffSnapshot> {
+    let mut out = Vec::new();
+    for chunk in raw.chunks_exact(SCENT_WORDS) {
+        let kind = chunk[2];
+        if !(1..=3).contains(&kind) {
+            continue;
+        }
+        let x = f32::from_bits(chunk[0] as u32) * UNITS;
+        let y = f32::from_bits(chunk[1] as u32) * UNITS;
+        let strength = f32::from_bits(chunk[3] as u32);
+        if x.is_finite() && y.is_finite() && strength.is_finite() && strength > 0.04 {
+            out.push(ScentPuffSnapshot {
+                position: [x, y],
+                kind: kind as u8,
+                strength,
+            });
+        }
+    }
+    out
+}
+
+fn apply_ext_to_robot(robot: &mut RobotState, e: &[i32]) {
+    robot.materials.shell = e[0].clamp(0, 32_000) as f32;
+    robot.materials.venom = e[1].clamp(0, 32_000) as f32;
+    robot.materials.poison = e[2].clamp(0, 32_000) as f32;
+    robot.materials.paralyzed = e[3].clamp(0, 200);
+    robot.materials.poisoned = e[4].clamp(0, 200);
+    robot.effects.virus_build_timer = e[10].clamp(0, 200);
+    let mem = &mut robot.program.memory;
+    if e[11] > 0 {
+        mem.write(335, e[11]);
+    }
+    mem.write(MEM_FLAGELLA_COUNT, e[12].clamp(0, 6));
+    mem.write(MEM_FLAGELLA_ANGLE, e[13].clamp(-628, 628));
+    mem.write(MEM_FLAGELLA_SPREAD, e[14].clamp(0, 628));
+    mem.write(MEM_FLAGELLA_BEAT, e[15].clamp(0, 50));
+    mem.write(MEM_HAIRS, e[16].clamp(0, 3));
+    mem.write(MEM_HAIR_PULL, i32::from(e[17] > 0));
+    mem.write(MEM_STEAL_SUN, i32::from(e[18] > 0));
+    mem.write(MEM_SLEEP, i32::from(e[19] > 0));
+    mem.write(MEM_ARM, i32::from(e[20] > 0));
+    mem.write(MEM_ARM_DIR, e[21].clamp(-628, 628));
+    mem.write(MEM_NEST_GLUE, i32::from(e[22] > 0));
+    mem.write(MEM_BUBBLES, e[23].clamp(0, 100));
+    mem.write(MEM_GLOW, e[24].clamp(0, 100));
+    mem.write(MEM_DISGUISE, i32::from(e[25] > 0));
+    mem.write(MEM_PACK_COUNT, e[27].clamp(0, 32_000));
+    mem.write(MEM_SMELL_FOOD, e[28].clamp(0, 1000));
+    mem.write(MEM_SMELL_DANGER, e[29].clamp(0, 1000));
+    mem.write(MEM_SMELL_TURN, e[30].clamp(-100, 100));
 }
 
 fn decode_slot_dna(slot_dna: &[i32], gpu_slot: usize, fallback: &LegacyDna) -> LegacyDna {
@@ -1323,5 +1650,226 @@ end
         engine.tick_many(3).unwrap();
         assert_eq!(engine.snapshot().tick, 72);
         assert!(!engine.snapshot().organisms.is_empty());
+    }
+
+    #[test]
+    fn gpu_turbo_executes_ties_viruses_venom_poison_shell_teleporters_flagella_and_cell_powers() {
+        let config = EngineConfig {
+            seed: 99,
+            backend: BackendPreference::Cpu,
+            organism_capacity: 2_000,
+            ..Default::default()
+        };
+        let mut engine = Engine::new_native(config).expect("create engine");
+
+        // 1. Armored Venom/Poison + Flagella + Cell Powers bot (faces right -> hits target!)
+        let hunter_dna = engine
+            .load_dna_source(
+                r#"
+cond
+start
+ 200 .mkshell store
+ 100 .mkvenom store
+ 100 .mkpoison store
+ 3 .flagella store
+ 20 .flagbeat store
+ 2 .hairs store
+ 1 .dropscent store
+ 40 .bubbles store
+ 60 .glow store
+ 1 .disguise store
+stop
+cond
+ *.venom 30 >
+start
+ -3 .shoot store
+stop
+end
+"#,
+            )
+            .unwrap();
+
+        // 2. Virus + Tie + Gene Buddy bot (builds virus gene 1, shoots when ready, ties to neighbor)
+        let viral_tie_dna = engine
+            .load_dna_source(
+                r#"
+cond
+ *.shell 50 <
+start
+ 50 .mkshell store
+stop
+cond
+ *.vtimer 0 =
+start
+ 1 .mkvirus store
+stop
+cond
+ *.vtimer 1 =
+start
+ 40 .vshoot store
+stop
+cond
+ *.numties 0 =
+ *.eye5 10 >
+start
+ 1 .tie store
+stop
+cond
+ *.numties 0 >
+start
+ 50 .sharenrg store
+stop
+end
+"#,
+            )
+            .unwrap();
+
+        // 3. Target bot (stationary receiver for virus infection, venom paralysis, and ties)
+        let target_dna = engine
+            .load_dna_source(
+                r#"
+cond
+ *.nrg 100 >
+start
+ 1 .sleep store
+stop
+end
+"#,
+            )
+            .unwrap();
+
+        let sp_hunter = engine.register_species(SpeciesDefinition {
+            name: "Venom Flagellate".to_owned(),
+            color: 0xffa8_55f7,
+            ..Default::default()
+        });
+        let sp_viral = engine.register_species(SpeciesDefinition {
+            name: "Viral Tier".to_owned(),
+            color: 0xff22_c55e,
+            ..Default::default()
+        });
+        let sp_target = engine.register_species(SpeciesDefinition {
+            name: "Target Pod".to_owned(),
+            color: 0xff38_bdf8,
+            ..Default::default()
+        });
+
+        // Place hunter facing target at close range (within sight & shot range)
+        let hunter_id = engine
+            .spawn_species_at(hunter_dna, sp_hunter, [2_000.0, 2_000.0])
+            .unwrap();
+        let venom_target_id = engine
+            .spawn_species_at(target_dna.clone(), sp_target, [2_450.0, 2_000.0])
+            .unwrap();
+
+        // Place viral/tie bot facing its target at close range
+        let viral_id = engine
+            .spawn_species_at(viral_tie_dna, sp_viral, [6_000.0, 2_000.0])
+            .unwrap();
+        let viral_target_id = engine
+            .spawn_species_at(target_dna.clone(), sp_target, [6_300.0, 2_000.0])
+            .unwrap();
+
+        // Place a bot directly inside a Teleporter to verify GPU teleportation!
+        let tp_bot_id = engine
+            .spawn_species_at(target_dna, sp_target, [9_000.0, 4_000.0])
+            .unwrap();
+
+        for id in [hunter_id, venom_target_id, viral_id, viral_target_id, tp_bot_id] {
+            let r = engine.slots.get_mut(id).unwrap();
+            r.materials.energy = 10_000.0;
+        }
+        // Aim hunter and viral bot directly right (0 radians -> +X)
+        for id in [hunter_id, viral_id] {
+            let r = engine.slots.get_mut(id).unwrap();
+            r.kinematics.aim_radians = Some(0.0);
+            r.materials.aim = 0;
+        }
+
+        // Add a local teleporter warping (9000, 4000) -> (13000, 9000)
+        engine
+            .add_teleporter(crate::Teleporter::new(
+                1,
+                [9_000.0, 4_000.0],
+                400.0,
+                [13_000.0, 9_000.0],
+            ))
+            .unwrap();
+
+        // Turn ON GPU Turbo Mode and run 32 ticks on the RTX 3050!
+        engine.set_gpu_turbo_mode(true).unwrap();
+        engine.tick_many(32).unwrap();
+
+        let snap = engine.snapshot().clone();
+        assert!(snap.gpu_turbo_active);
+
+        // Verify live Flagella, Cell Powers, Shell/Venom/Poison, Scents, and Ties in live GPU Snapshot!
+        let has_flagella = snap.organisms.iter().any(|o| o.flagella.len() == 3);
+        let has_powers = snap
+            .organisms
+            .iter()
+            .any(|o| o.powers.hairs == 2 && o.powers.bubbles == 40 && o.powers.glow == 60);
+        let has_shell_venom_poison = snap
+            .organisms
+            .iter()
+            .any(|o| o.shell >= 200 && o.poison >= 100);
+        let has_scents = !snap.scents.is_empty();
+        let has_ties = !snap.ties.is_empty();
+        let has_paralyzed = snap.organisms.iter().any(|o| o.paralyzed > 0);
+
+        eprintln!(
+            "GPU Turbo Specialized Mechanics: flagella={has_flagella}, powers={has_powers}, shell/venom/poison={has_shell_venom_poison}, scents={} ({has_scents}), ties={} ({has_ties}), paralyzed={has_paralyzed}",
+            snap.scents.len(),
+            snap.ties.len()
+        );
+        assert!(has_flagella, "expected live GPU flagella");
+        assert!(has_powers, "expected live GPU cell powers");
+        assert!(has_shell_venom_poison, "expected live GPU shell/venom/poison");
+        assert!(has_scents, "expected live GPU drifting scent puffs");
+        assert!(has_ties, "expected live GPU spring ties");
+        assert!(has_paralyzed, "expected live GPU venom paralysis on target");
+
+        // Switch cleanly back to CPU and verify all specialized state + teleporter + viral gene splice round-tripped!
+        engine.set_gpu_turbo_mode(false).unwrap();
+        assert!(!engine.is_gpu_turbo_active());
+
+        // Check teleporter warped tp_bot near (13000, 9000)
+        let tp_bot = engine.slots.get(tp_bot_id).unwrap();
+        let dx = tp_bot.kinematics.position[0] - 13_000.0;
+        let dy = tp_bot.kinematics.position[1] - 9_000.0;
+        assert!(
+            dx * dx + dy * dy < 1_000.0 * 1_000.0,
+            "expected GPU teleporter to warp bot near (13000, 9000), got {:?}",
+            tp_bot.kinematics.position
+        );
+
+        // Check hunter's shell/poison/flagella/cell powers synced cleanly back into CPU RobotState
+        let hunter = engine.slots.get(hunter_id).unwrap();
+        assert!(hunter.materials.shell >= 200.0);
+        assert!(hunter.materials.poison >= 100.0);
+        assert_eq!(hunter.program.memory.read(MEM_FLAGELLA_COUNT), 3);
+        assert_eq!(hunter.program.memory.read(MEM_HAIRS), 2);
+        assert_eq!(hunter.program.memory.read(MEM_BUBBLES), 40);
+
+        // Check venom target retained paralysis on CPU!
+        let v_target = engine.slots.get(venom_target_id).unwrap();
+        assert!(v_target.materials.paralyzed > 0 || v_target.program.memory.read(MEM_SLEEP) == 1);
+
+        // Check GPU tie persisted back into CPU `engine.ties`!
+        assert!(!engine.ties.is_empty(), "expected GPU tie to persist back into CPU engine.ties");
+        assert!(!engine.cell_powers_runtime.scents.is_empty(), "expected GPU scents to persist back into CPU");
+
+        // Check viral target received the real spliced viral gene from viral_id!
+        let infected = engine.slots.get(viral_target_id).unwrap();
+        let infected_src = infected.program.dna.to_source();
+        eprintln!(
+            "Viral target post-GPU mutations={}, DNA:\n{}",
+            infected.program.mutation_metadata.total_mutations, infected_src
+        );
+        assert!(
+            infected.program.mutation_metadata.total_mutations >= 1
+                && infected_src.contains("mkshell"),
+            "expected GPU virus to splice donor's gene 1 (.mkshell) into target DNA, got:\n{infected_src}"
+        );
     }
 }

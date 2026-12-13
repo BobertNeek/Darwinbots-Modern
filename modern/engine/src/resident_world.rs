@@ -38,6 +38,10 @@ const NATIVE_VIRTUAL_SHOT_VERSION: u16 = 25;
 pub(crate) const TURBO_MUTABLE_DNA_VERSION: u16 = 26;
 pub(crate) const MUTABLE_DNA_MAX_BLOCKS: usize = 192;
 pub(crate) const MUTABLE_DNA_STRIDE: usize = 2 + 2 * MUTABLE_DNA_MAX_BLOCKS;
+pub(crate) const EXT_STRIDE: usize = 40;
+pub(crate) const SCENT_COUNT: usize = 32;
+pub(crate) const SCENT_WORDS: usize = 4;
+const MAILBOX_WORDS: usize = 8;
 const VIRTUAL_SCRATCH_WORDS: usize = 65;
 const TASTE_WORDS: usize = 4;
 const ACTUATION_SCRATCH_WORDS: usize = 5;
@@ -443,6 +447,14 @@ pub struct ResidentBiome {
     pub param1: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResidentTeleporter {
+    pub source: [f32; 2],
+    pub radius: f32,
+    pub destination: [f32; 2],
+    pub random_destination: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResidentCheckpoint {
     /// Resident-world-v13 format; never load these bytes in SaveFile::decode.
@@ -478,6 +490,15 @@ pub struct ResidentCheckpoint {
     /// Optional GPU circular biome zones in device units (up to 16).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub biomes: Vec<ResidentBiome>,
+    /// Optional GPU local teleporters in device units (up to 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub teleporters: Vec<ResidentTeleporter>,
+    /// Per-slot extended GPU state (shell, venom, poison, ties, viruses, flagella, cell powers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slot_ext: Vec<i32>,
+    /// Drifting GPU chemical scent puffs (`SCENT_COUNT * SCENT_WORDS` words).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scents: Vec<i32>,
     pub counts: ResidentCounts,
 }
 
@@ -576,6 +597,8 @@ struct Params {
     obstacles: [[f32; 4]; MAX_ENV_ITEMS],
     biomes_geo: [[f32; 4]; MAX_ENV_ITEMS],
     biomes_param: [[f32; 4]; MAX_ENV_ITEMS],
+    teleporters_src: [[f32; 4]; MAX_ENV_ITEMS],
+    teleporters_dst: [[f32; 4]; MAX_ENV_ITEMS],
 }
 
 pub struct ResidentWorld {
@@ -585,6 +608,8 @@ pub struct ResidentWorld {
     bodies: wgpu::Buffer,
     control: wgpu::Buffer,
     dna: wgpu::Buffer,
+    scents_byte_offset: u64,
+    slot_ext_byte_offset: u64,
     slot_dna_byte_offset: u64,
     transport: wgpu::Buffer,
     flight_capacity: usize,
@@ -594,6 +619,7 @@ pub struct ResidentWorld {
     genomes: Vec<ResidentGenome>,
     obstacles: Vec<[f32; 4]>,
     biomes: Vec<ResidentBiome>,
+    teleporters: Vec<ResidentTeleporter>,
     capacity: usize,
     spatial_clear_words: u32,
     peer_index_ready: bool,
@@ -645,6 +671,9 @@ impl ResidentWorld {
             slot_dna,
             obstacles: Vec::new(),
             biomes: Vec::new(),
+            teleporters: Vec::new(),
+            slot_ext: Vec::new(),
+            scents: Vec::new(),
             counts: ResidentCounts::default(),
         })
     }
@@ -699,6 +728,9 @@ impl ResidentWorld {
             slot_dna: saved_slot_dna,
             obstacles: saved_obstacles,
             biomes: saved_biomes,
+            teleporters: saved_teleporters,
+            slot_ext: saved_slot_ext,
+            scents: saved_scents,
             ..
         } = checkpoint;
         let capacity = bodies.len();
@@ -758,8 +790,30 @@ impl ResidentWorld {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let mut dna_words = programs;
-        let slot_dna_byte_offset = (dna_words.len() * size_of::<i32>()) as u64;
+        let scents_byte_offset = (dna_words.len() * size_of::<i32>()) as u64;
+        let mut slot_ext_byte_offset = scents_byte_offset;
+        let mut slot_dna_byte_offset = scents_byte_offset;
         if config.mutable_dna {
+            let mut scent_bank = vec![0i32; SCENT_COUNT * SCENT_WORDS];
+            let copy_scents = saved_scents.len().min(scent_bank.len());
+            scent_bank[..copy_scents].copy_from_slice(&saved_scents[..copy_scents]);
+            dna_words.extend_from_slice(&scent_bank);
+            dna_words.extend_from_slice(&scent_bank);
+
+            slot_ext_byte_offset = (dna_words.len() * size_of::<i32>()) as u64;
+            let mut ext_bank = vec![0i32; capacity * EXT_STRIDE];
+            if saved_slot_ext.len() == ext_bank.len() {
+                ext_bank.copy_from_slice(&saved_slot_ext);
+            } else {
+                for row in ext_bank.chunks_exact_mut(EXT_STRIDE) {
+                    row[5] = -1;  // tie_partner = none
+                    row[26] = -1; // disguise_genome = none
+                }
+            }
+            dna_words.extend_from_slice(&ext_bank);
+            dna_words.extend_from_slice(&ext_bank);
+
+            slot_dna_byte_offset = (dna_words.len() * size_of::<i32>()) as u64;
             dna_words.extend_from_slice(&saved_slot_dna);
             dna_words.extend_from_slice(&saved_slot_dna);
         }
@@ -836,7 +890,12 @@ impl ResidentWorld {
             } else {
                 0
             };
-            let mut words = vec![0_u32; taste_base + virtual_words];
+            let turbo_mailbox_words = if config.mutable_dna {
+                capacity * MAILBOX_WORDS + 1
+            } else {
+                0
+            };
+            let mut words = vec![0_u32; taste_base + virtual_words + turbo_mailbox_words];
             if config.native_virtual_shots {
                 let tastes: &[u32] = bytemuck::cast_slice(&shot_taste);
                 words[taste_base..taste_base + taste_bank].copy_from_slice(tastes);
@@ -907,6 +966,18 @@ impl ResidentWorld {
             gpu_biomes_geo[i] = [b.center[0], b.center[1], b.radius, b.kind as f32];
             gpu_biomes_param[i] = [b.param0, b.param1, 0.0, 0.0];
         }
+        let mut gpu_tp_src = [[0.0_f32; 4]; MAX_ENV_ITEMS];
+        let mut gpu_tp_dst = [[0.0_f32; 4]; MAX_ENV_ITEMS];
+        let tp_count = saved_teleporters.len().min(MAX_ENV_ITEMS);
+        for (i, tp) in saved_teleporters.iter().take(MAX_ENV_ITEMS).enumerate() {
+            gpu_tp_src[i] = [
+                tp.source[0],
+                tp.source[1],
+                tp.radius,
+                if tp.random_destination { 1.0 } else { 0.0 },
+            ];
+            gpu_tp_dst[i] = [tp.destination[0], tp.destination[1], 0.0, 0.0];
+        }
         let params = Params {
             size: config.extent,
             capacity: capacity as u32,
@@ -970,10 +1041,12 @@ impl ResidentWorld {
                         | (config.actuation_shot_cost << 8),
                 ]
             },
-            env_counts: [obstacle_count as u32, biome_count as u32, 0, 0],
+            env_counts: [obstacle_count as u32, biome_count as u32, tp_count as u32, 0],
             obstacles: gpu_obstacles,
             biomes_geo: gpu_biomes_geo,
             biomes_param: gpu_biomes_param,
+            teleporters_src: gpu_tp_src,
+            teleporters_dst: gpu_tp_dst,
         };
         let p = init(
             &device,
@@ -1072,6 +1145,8 @@ impl ResidentWorld {
             bodies,
             control,
             dna,
+            scents_byte_offset,
+            slot_ext_byte_offset,
             slot_dna_byte_offset,
             transport: fine,
             flight_capacity,
@@ -1082,6 +1157,7 @@ impl ResidentWorld {
             genomes,
             obstacles: saved_obstacles,
             biomes: saved_biomes,
+            teleporters: saved_teleporters,
             capacity,
             peer_index_ready: false,
             spatial_clear_words: bitset_words
@@ -1189,8 +1265,18 @@ impl ResidentWorld {
     /// separately accounted submission/map/wait, never part of submit_ticks.
     pub fn checkpoint(&mut self) -> Result<ResidentRead, EngineError> {
         self.check_gpu_error()?;
-        let (words, bodies, flights, private_vm, peer_state, shot_taste, mut slot_dna, _) =
-            self.read_committed_bank_with_overlay(true, None)?;
+        let (
+            words,
+            bodies,
+            flights,
+            private_vm,
+            peer_state,
+            shot_taste,
+            mut slot_dna,
+            slot_ext,
+            scents,
+            _,
+        ) = self.read_committed_bank_with_overlay(true, None)?;
         if self.config.mutable_dna {
             for (i, body) in bodies.iter().enumerate() {
                 if body.alive == 0 {
@@ -1226,6 +1312,9 @@ impl ResidentWorld {
                 slot_dna,
                 obstacles: self.obstacles.clone(),
                 biomes: self.biomes.clone(),
+                teleporters: self.teleporters.clone(),
+                slot_ext,
+                scents,
                 counts: ResidentCounts::from_words(&words[3..16]),
             },
         };
@@ -1240,7 +1329,8 @@ impl ResidentWorld {
         if index >= self.capacity {
             return Err(reject("slot out of range"));
         }
-        let (words, bodies, _, _, _, _, _, _) = self.read_committed_bank_with_overlay(false, None)?;
+        let (words, bodies, _, _, _, _, _, _, _, _) =
+            self.read_committed_bank_with_overlay(false, None)?;
         let body = bodies[index];
         if body.alive == 0 {
             return Err(reject("slot is not occupied by a living organism"));
@@ -1285,7 +1375,8 @@ impl ResidentWorld {
     /// Explicit display boundary, never called by the simulation itself.
     pub fn frame(&mut self) -> Result<ResidentFrame, EngineError> {
         self.check_gpu_error()?;
-        let (words, bodies, _, _, _, _, _, _) = self.read_committed_bank_with_overlay(false, None)?;
+        let (words, bodies, _, _, _, _, _, _, _, _) =
+            self.read_committed_bank_with_overlay(false, None)?;
         self.io.frame_reads += 1;
         Ok(self.project_frame(words, bodies))
     }
@@ -1299,7 +1390,7 @@ impl ResidentWorld {
         };
         let read = self.read_committed_bank_with_overlay(false, Some(&projection));
         self.lab_projection = Some(projection);
-        let (words, bodies, _, _, _, _, _, overlay) = read?;
+        let (words, bodies, _, _, _, _, _, slot_ext, scents, overlay) = read?;
         let scale = self
             .config
             .native_scale
@@ -1312,6 +1403,8 @@ impl ResidentWorld {
             live_packets,
             adapter: (&self.adapter).into(),
             io: self.io,
+            slot_ext,
+            scents,
         })
     }
 
@@ -1378,6 +1471,8 @@ impl ResidentWorld {
             Vec<ResidentPeerState>,
             Vec<[i32; TASTE_WORDS]>,
             Vec<i32>,
+            Vec<i32>,
+            Vec<i32>,
             Vec<u32>,
         ),
         EngineError,
@@ -1409,12 +1504,25 @@ impl ResidentWorld {
             0
         };
         let transport_end = peer_end + taste_bytes;
+        let include_ext = (include_flights || display.is_some()) && self.config.mutable_dna;
+        let scent_bytes = if include_ext {
+            (2 * SCENT_COUNT * SCENT_WORDS * size_of::<i32>()) as u64
+        } else {
+            0
+        };
+        let scent_end = transport_end + scent_bytes;
+        let slot_ext_bytes = if include_ext {
+            (2 * self.capacity * EXT_STRIDE * size_of::<i32>()) as u64
+        } else {
+            0
+        };
+        let slot_ext_end = scent_end + slot_ext_bytes;
         let slot_dna_bytes = if include_flights && self.config.mutable_dna {
             (2 * self.capacity * MUTABLE_DNA_STRIDE * size_of::<i32>()) as u64
         } else {
             0
         };
-        let slot_dna_end = transport_end + slot_dna_bytes;
+        let slot_dna_end = slot_ext_end + slot_dna_bytes;
         let bytes = slot_dna_end + display.map_or(0, |_| lab_display::DRAW_BYTES);
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("explicit resident checkpoint"),
@@ -1451,12 +1559,30 @@ impl ResidentWorld {
                     * 4) as u64;
             enc.copy_buffer_to_buffer(&self.transport, arena, &staging, peer_end, taste_bytes);
         }
+        if scent_bytes != 0 {
+            enc.copy_buffer_to_buffer(
+                &self.dna,
+                self.scents_byte_offset,
+                &staging,
+                transport_end,
+                scent_bytes,
+            );
+        }
+        if slot_ext_bytes != 0 {
+            enc.copy_buffer_to_buffer(
+                &self.dna,
+                self.slot_ext_byte_offset,
+                &staging,
+                scent_end,
+                slot_ext_bytes,
+            );
+        }
         if slot_dna_bytes != 0 {
             enc.copy_buffer_to_buffer(
                 &self.dna,
                 self.slot_dna_byte_offset,
                 &staging,
-                transport_end,
+                slot_ext_end,
                 slot_dna_bytes,
             );
         }
@@ -1527,9 +1653,27 @@ impl ResidentWorld {
         } else {
             Vec::new()
         };
+        let scents = if scent_bytes != 0 {
+            let all_s: &[i32] =
+                bytemuck::cast_slice(&mapped[transport_end as usize..scent_end as usize]);
+            let stride = SCENT_COUNT * SCENT_WORDS;
+            let cut = words[0] as usize * stride;
+            all_s[cut..cut + stride].to_vec()
+        } else {
+            Vec::new()
+        };
+        let slot_ext = if slot_ext_bytes != 0 {
+            let all_e: &[i32] =
+                bytemuck::cast_slice(&mapped[scent_end as usize..slot_ext_end as usize]);
+            let stride = self.capacity * EXT_STRIDE;
+            let cut = words[0] as usize * stride;
+            all_e[cut..cut + stride].to_vec()
+        } else {
+            Vec::new()
+        };
         let slot_dna = if slot_dna_bytes != 0 {
             let all_dna: &[i32] =
-                bytemuck::cast_slice(&mapped[transport_end as usize..slot_dna_end as usize]);
+                bytemuck::cast_slice(&mapped[slot_ext_end as usize..slot_dna_end as usize]);
             let stride = self.capacity * MUTABLE_DNA_STRIDE;
             let cut = words[0] as usize * stride;
             all_dna[cut..cut + stride].to_vec()
@@ -1545,7 +1689,8 @@ impl ResidentWorld {
         staging.unmap();
         self.io.downloaded_bytes += bytes;
         Ok((
-            words, bodies, flights, private_vm, peer_state, shot_taste, slot_dna, overlay,
+            words, bodies, flights, private_vm, peer_state, shot_taste, slot_dna, slot_ext, scents,
+            overlay,
         ))
     }
 }
@@ -1921,10 +2066,12 @@ fn validate(checkpoint: &ResidentCheckpoint) -> Result<(), EngineError> {
         }
         let mut prior = None;
         for p in &checkpoint.flights {
+            let valid_phase = (1..=3).contains(&p.phase)
+                || (c.mutable_dna && (4..=6).contains(&p.phase));
             if p.slot as usize >= bodies.len() * FLIGHT_DEPTH
                 || prior.is_some_and(|slot| p.slot <= slot)
                 || p.owner as usize >= bodies.len()
-                || !(1..=3).contains(&p.phase)
+                || !valid_phase
                 || (p.phase == 3
                     && (!c.native_actuation_shot
                         || p.owner as usize != p.slot as usize % bodies.len()

@@ -243,6 +243,9 @@ impl PreparedResidentStarter {
             slot_dna: Vec::new(),
             obstacles: Vec::new(),
             biomes: Vec::new(),
+            teleporters: Vec::new(),
+            slot_ext: Vec::new(),
+            scents: Vec::new(),
             counts: ResidentCounts::default(),
         };
         Ok(Self {
@@ -395,6 +398,9 @@ impl PreparedResidentStarter {
             slot_dna,
             obstacles: Vec::new(),
             biomes: Vec::new(),
+            teleporters: Vec::new(),
+            slot_ext: Vec::new(),
+            scents: Vec::new(),
             counts: ResidentCounts::default(),
         })
     }

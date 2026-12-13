@@ -67,10 +67,59 @@ const LEGACY_READS: [&str; 10] = [
     "eye5", "refeye", "myeye", "refvelup", "refveldx", "nrg", "chlr", "light", "waste", "robage",
 ];
 const SIDE_READS: [&str; 4] = ["eye1", "eye4", "eye6", "eye9"];
-const EXTRA_READS: [&str; 1] = ["body"];
+const EXTRA_READS: [&str; 19] = [
+    "body",
+    "shell",
+    "venom",
+    "poison",
+    "paralyzed",
+    "poisoned",
+    "numties",
+    "tiepres",
+    "multi",
+    "vtimer",
+    "flagella",
+    "smellfood",
+    "smelldanger",
+    "smellturn",
+    "packcount",
+    "sleep",
+    "hairs",
+    "bubbles",
+    "glow",
+];
 const LEGACY_ACTIONS: [&str; 7] = ["up", "dx", "aimdx", "shoot", "repro", "mkchlr", "mkslime"];
 const NEW_ACTIONS: [&str; 2] = ["dn", "aimsx"];
-const TURBO_EXTRA_ACTIONS: [&str; 1] = ["sx"];
+const TURBO_EXTRA_ACTIONS: [&str; 28] = [
+    "sx",
+    "mkshell",
+    "mkvenom",
+    "mkpoison",
+    "tie",
+    "deltie",
+    "tielen",
+    "sharenrg",
+    "mkvirus",
+    "vshoot",
+    "flagella",
+    "flagangle",
+    "flagspread",
+    "flagbeat",
+    "hairs",
+    "hairpull",
+    "dropscent",
+    "stealsun",
+    "sleep",
+    "harpoon",
+    "harpoondir",
+    "arm",
+    "armdir",
+    "nestglue",
+    "bubbles",
+    "sharegene",
+    "glow",
+    "disguise",
+];
 
 /// Forgiving compiler for arbitrary live-game DB2 genomes running in GPU Turbo Mode.
 /// Never rejects a genome; unsupported reads lower to literal 0, unsupported stores
@@ -213,11 +262,18 @@ pub(crate) fn compile_single_forgiving(dna: &crate::LegacyDna) -> Vec<i32> {
                                     .map(|i| LEGACY_ACTIONS.len() + i)
                             })
                             .or_else(|| {
+                                MATERIAL_ACTIONS
+                                    .iter()
+                                    .position(|s| sysvar_address(s) == Some(addr))
+                                    .map(|i| LEGACY_ACTIONS.len() + NEW_ACTIONS.len() + i)
+                            })
+                            .or_else(|| {
                                 TURBO_EXTRA_ACTIONS
                                     .iter()
                                     .position(|s| sysvar_address(s) == Some(addr))
                                     .map(|i| 13 + i)
                             })
+                            .or_else(|| (sysvar_address("fixlen") == Some(addr)).then_some(19))
                     });
                     ints -= 2;
                     if let Some(index) = action {
@@ -724,6 +780,7 @@ pub(crate) fn format_bytecode(row: &[i32]) -> String {
                     .get(arg as usize)
                     .copied()
                     .or_else(|| NEW_ACTIONS.get((arg as usize).saturating_sub(LEGACY_ACTIONS.len())).copied())
+                    .or_else(|| MATERIAL_ACTIONS.get((arg as usize).saturating_sub(LEGACY_ACTIONS.len() + NEW_ACTIONS.len())).copied())
                     .or_else(|| TURBO_EXTRA_ACTIONS.get((arg as usize).saturating_sub(13)).copied())
                     .unwrap_or("up");
                 format!(".{name} store")

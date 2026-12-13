@@ -10,7 +10,7 @@ fn project_flights(@builtin(global_invocation_id) index: vec3u) {
     if index.x>=rows {return;}
     let at=(rows*control[0]+index.x)*12u;
     let phase=flights[at+4u];
-    if phase==0u || phase>2u {return;}
+    if phase==0u || phase==3u || phase>6u {return;}
     let next=atomicAdd(&painted[0],1u);
     if next>=(arrayLength(&painted)-1u)/7u {return;}
     let slot=1u+next*7u;

@@ -35,6 +35,8 @@ struct Config {
     obstacles: array<vec4f, 16>,
     biomes_geo: array<vec4f, 16>,
     biomes_param: array<vec4f, 16>,
+    teleporters_src: array<vec4f, 16>,
+    teleporters_dst: array<vec4f, 16>,
 }
 
 struct Body {
@@ -113,8 +115,107 @@ fn virtual_mode()->bool {return (cfg.native_phase_options&128u)!=0u;}
 fn mutable_dna_mode()->bool {return (cfg.native_phase_options&256u)!=0u;}
 const MUTABLE_DNA_MAX_BLOCKS:u32=192u;
 const MUTABLE_DNA_STRIDE:u32=386u;
+const EXT_STRIDE:u32=40u;
+const SCENT_COUNT:u32=32u;
+const SCENT_WORDS:u32=4u;
+const MAILBOX_WORDS:u32=8u;
+const VIRUS_PHASE:u32=4u;
+const VENOM_PHASE:u32=5u;
+const POISON_PHASE:u32=6u;
+const PI:f32=3.141592654;
+
 fn slot_dna_base(bank:u32,id:u32)->u32 {
     return (arrayLength(&dna)-2u*cfg.capacity*MUTABLE_DNA_STRIDE)+(bank*cfg.capacity+id)*MUTABLE_DNA_STRIDE;
+}
+fn slot_ext_base(bank:u32,id:u32)->u32 {
+    return (arrayLength(&dna)-2u*cfg.capacity*(MUTABLE_DNA_STRIDE+EXT_STRIDE))+(bank*cfg.capacity+id)*EXT_STRIDE;
+}
+fn scent_base(bank:u32)->u32 {
+    return arrayLength(&dna)-2u*cfg.capacity*(MUTABLE_DNA_STRIDE+EXT_STRIDE)-2u*SCENT_COUNT*SCENT_WORDS+bank*SCENT_COUNT*SCENT_WORDS;
+}
+fn mailbox_offset(id:u32)->u32 {
+    return ledger_offset()+2u*cfg.capacity+id*MAILBOX_WORDS;
+}
+fn scent_cursor_offset()->u32 {
+    return ledger_offset()+2u*cfg.capacity+cfg.capacity*MAILBOX_WORDS;
+}
+fn clear_slot_ext(bank:u32,id:u32) {
+    let dst=slot_ext_base(bank,id);
+    for(var k=0u;k<EXT_STRIDE;k+=1u) {dna[dst+k]=0;}
+    dna[dst+5u]=-1;  // tie_partner = none
+    dna[dst+26u]=-1; // disguise_genome = none
+}
+fn add_mailbox_impulse(target_id:u32,impulse:vec2f) {
+    if target_id>=cfg.capacity {return;}
+    let mb=mailbox_offset(target_id);
+    let qx=i32(clamp(round(impulse.x*4096.),-100000.,100000.));
+    let qy=i32(clamp(round(impulse.y*4096.),-100000.,100000.));
+    if qx!=0 {atomicAdd(&fine[mb+4u],bitcast<u32>(qx));}
+    if qy!=0 {atomicAdd(&fine[mb+5u],bitcast<u32>(qy));}
+}
+fn emit_gpu_scent(dst_bank:u32,pos:vec2f,kind:i32) {
+    let idx=atomicAdd(&fine[scent_cursor_offset()],1u)%SCENT_COUNT;
+    let at=scent_base(dst_bank)+idx*SCENT_WORDS;
+    dna[at]=bitcast<i32>(pos.x);
+    dna[at+1u]=bitcast<i32>(pos.y);
+    dna[at+2u]=clamp(kind,1,3);
+    dna[at+3u]=bitcast<i32>(1.0);
+}
+fn splice_gene_from_slot(src_bank:u32,donor_id:u32,dst_bank:u32,target_id:u32,gene_1based:u32)->bool {
+    if donor_id>=cfg.capacity || target_id>=cfg.capacity || donor_id==target_id {return false;}
+    let src=slot_dna_base(src_bank,donor_id);
+    let dst=slot_dna_base(dst_bank,target_id);
+    let dn=min(u32(max(dna[src],0)),MUTABLE_DNA_MAX_BLOCKS);
+    let tn=min(u32(max(dna[dst],0)),MUTABLE_DNA_MAX_BLOCKS);
+    if dn<2u || tn==0u {return false;}
+    // Locate the requested 1-based gene (fallback to first gene if out of range).
+    var gene_idx=0u;
+    var start_pc=0u;
+    var end_pc=0u;
+    var found=false;
+    var first_start=0u;
+    var first_end=0u;
+    var has_first=false;
+    var in_gene=false;
+    var cur_start=0u;
+    for(var pc=0u;pc<dn;pc+=1u) {
+        let op=dna[src+2u+pc*2u];
+        if op==3 || (op==4 && !in_gene) {
+            gene_idx+=1u;
+            cur_start=pc;
+            in_gene=true;
+        } else if op==5 && in_gene {
+            if !has_first {
+                first_start=cur_start;
+                first_end=pc;
+                has_first=true;
+            }
+            if gene_idx==max(1u,gene_1based) {
+                start_pc=cur_start;
+                end_pc=pc;
+                found=true;
+                break;
+            }
+            in_gene=false;
+        }
+    }
+    if !found {
+        if !has_first {return false;}
+        start_pc=first_start;
+        end_pc=first_end;
+    }
+    let glen=end_pc-start_pc+1u;
+    var ins=tn;
+    if tn>0u && dna[dst+2u+(tn-1u)*2u]==6 {ins=tn-1u;}
+    if ins+glen+1u>MUTABLE_DNA_MAX_BLOCKS {return false;}
+    for(var k=0u;k<glen;k+=1u) {
+        dna[dst+2u+(ins+k)*2u]=dna[src+2u+(start_pc+k)*2u];
+        dna[dst+2u+(ins+k)*2u+1u]=dna[src+2u+(start_pc+k)*2u+1u];
+    }
+    dna[dst+2u+(ins+glen)*2u]=6;
+    dna[dst+2u+(ins+glen)*2u+1u]=0;
+    dna[dst]=i32(ins+glen+1u);
+    return true;
 }
 fn copy_slot_dna(src_bank:u32,src_id:u32,dst_bank:u32,dst_id:u32) {
     let src=slot_dna_base(src_bank,src_id);
@@ -309,6 +410,28 @@ fn begin_tick(@builtin(global_invocation_id) invocation:vec3u) {
         let ledger=ledger_offset();
         atomicStore(&fine[ledger+id],0u);
         atomicStore(&fine[ledger+cfg.capacity+id],0u);
+        if mutable_dna_mode() {
+            let mb=mailbox_offset(id);
+            for(var k=0u;k<MAILBOX_WORDS;k+=1u) {atomicStore(&fine[mb+k],0u);}
+        }
+    }
+    if mutable_dna_mode() && id<SCENT_COUNT {
+        let head=atomicLoad(&control[HEAD]);
+        let src_s=scent_base(head)+id*SCENT_WORDS;
+        let dst_s=scent_base(1u-head)+id*SCENT_WORDS;
+        let kind=dna[src_s+2u];
+        let strength=bitcast<f32>(dna[src_s+3u])-0.018;
+        if kind>0 && strength>0.04 {
+            dna[dst_s]=dna[src_s];
+            dna[dst_s+1u]=dna[src_s+1u];
+            dna[dst_s+2u]=kind;
+            dna[dst_s+3u]=bitcast<i32>(strength);
+        } else {
+            dna[dst_s]=0;
+            dna[dst_s+1u]=0;
+            dna[dst_s+2u]=0;
+            dna[dst_s+3u]=0;
+        }
     }
 }
 
@@ -398,6 +521,8 @@ struct Geometry {
     contact_slot: u32,
     contact_generation: u32,
     contact_nearest: f32,
+    pack_count: u32,
+    disguise_genome: i32,
 }
 
 // The verified dry stock rows have no shell. Contributions use one immutable
@@ -489,6 +614,9 @@ fn probe_peer(id:u32,other:u32,actor:Body,peer:Body,heading:vec2f,right:vec2f,
         }
     }
     if d2<=0.000001 {return;}
+    if mutable_dna_mode() && d2<64.0 && peer.genome==actor.genome {
+        (*g).pack_count+=1u;
+    }
     let distance=sqrt(d2);
     let gap=select(distance,max(0.,distance-contact),native);
     let metric=select(d2,gap*gap,native);
@@ -514,6 +642,7 @@ fn probe_peer(id:u32,other:u32,actor:Body,peer:Body,heading:vec2f,right:vec2f,
     (*g).prey=other;
     (*g).prey_generation=peer.generation;
     (*g).nearest=metric;
+    (*g).disguise_genome=i32(peer.genome);
     if native {
         let factor=range/(gap+10./cfg.native_units_per_device);
         (*g).eye=i32(clamp(round(factor*factor),1.,32000.));
@@ -528,7 +657,7 @@ fn probe_peer(id:u32,other:u32,actor:Body,peer:Body,heading:vec2f,right:vec2f,
 
 fn find_geometry(id:u32,base:u32,actor:Body,heading:vec2f,right:vec2f,demand:u32,
                  include_contacts:bool,latch_contact:bool,account:bool)->Geometry {
-    var g=Geometry(cfg.sight*cfg.sight,0,0,0,0,NONE,0u,demand,vec4i(0),vec2f(0),vec2f(0),0u,NONE,0u,1e30);
+    var g=Geometry(cfg.sight*cfg.sight,0,0,0,0,NONE,0u,demand,vec4i(0),vec2f(0),vec2f(0),0u,NONE,0u,1e30,0u,-1);
     var visits=0u;
     if cfg.geometry==0u {
         for (var other=0u;other<cfg.capacity;other+=1u) {
@@ -660,15 +789,117 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     if a.prey!=NONE {count(1u,1u);}
     let peripheral=select(g.side_eyes,vec4i(0),unpublished);
     let mutable_dna=mutable_dna_mode();
-    let dna_row=select(0u,slot_dna_base(atomicLoad(&control[HEAD]),id),mutable_dna);
+    let head_bank=atomicLoad(&control[HEAD]);
+    let dst_bank=1u-head_bank;
+    let dna_row=select(0u,slot_dna_base(head_bank,id),mutable_dna);
     let my_eye=select(dna[local+2u],dna[dna_row+1u],mutable_dna);
-    let sensed=array<i32,15>(
+    let ext_src=select(0u,slot_ext_base(head_bank,id),mutable_dna);
+    let ext_dst=select(0u,slot_ext_base(dst_bank,id),mutable_dna);
+
+    var cur_shell=0;
+    var cur_venom=0;
+    var cur_poison=0;
+    var cur_paralyzed=0;
+    var cur_poisoned=0;
+    var cur_tie_partner=-1;
+    var cur_tie_partner_gen=0;
+    var cur_tie_port=0;
+    var cur_tie_rest_len=200;
+    var cur_tie_age=0;
+    var cur_virus_timer=0;
+    var cur_virus_gene=0;
+    var flag_count=0;
+    var flag_angle=0;
+    var flag_spread=0;
+    var flag_beat=0;
+    var p_hairs=0;
+    var p_hair_pull=0;
+    var p_steal_sun=0;
+    var p_sleep=0;
+    var p_arm=0;
+    var p_arm_dir=0;
+    var p_nest_glue=0;
+    var p_bubbles=0;
+    var p_glow=0;
+    var p_disguise=0;
+    var p_disguise_genome=-1;
+    var p_flags_packed=0;
+    var smell_food=0;
+    var smell_danger=0;
+    var smell_turn=0;
+    let pack_count=i32(min(g.pack_count,32000u));
+
+    if mutable_dna {
+        cur_shell=dna[ext_src+0u];
+        cur_venom=dna[ext_src+1u];
+        cur_poison=dna[ext_src+2u];
+        cur_paralyzed=dna[ext_src+3u];
+        cur_poisoned=dna[ext_src+4u];
+        cur_tie_partner=dna[ext_src+5u];
+        cur_tie_partner_gen=dna[ext_src+6u];
+        cur_tie_port=dna[ext_src+7u];
+        cur_tie_rest_len=dna[ext_src+8u];
+        cur_tie_age=dna[ext_src+9u];
+        cur_virus_timer=dna[ext_src+10u];
+        cur_virus_gene=dna[ext_src+11u];
+        flag_count=dna[ext_src+12u];
+        flag_angle=dna[ext_src+13u];
+        flag_spread=dna[ext_src+14u];
+        flag_beat=dna[ext_src+15u];
+        p_hairs=dna[ext_src+16u];
+        p_hair_pull=dna[ext_src+17u];
+        p_steal_sun=dna[ext_src+18u];
+        p_sleep=dna[ext_src+19u];
+        p_arm=dna[ext_src+20u];
+        p_arm_dir=dna[ext_src+21u];
+        p_nest_glue=dna[ext_src+22u];
+        p_bubbles=dna[ext_src+23u];
+        p_glow=dna[ext_src+24u];
+        p_disguise=dna[ext_src+25u];
+        p_disguise_genome=dna[ext_src+26u];
+        p_flags_packed=dna[ext_src+31u];
+
+        // Sample drifting GPU chemical scent puffs (Food=1, Danger=2, Home=3).
+        var food_tot=0.0;
+        var danger_tot=0.0;
+        var steer_bias=0.0;
+        let sb=scent_base(head_bank);
+        for(var si=0u;si<SCENT_COUNT;si+=1u) {
+            let at=sb+si*SCENT_WORDS;
+            let skind=dna[at+2u];
+            if skind==0 {continue;}
+            let sp=vec2f(bitcast<f32>(dna[at]),bitcast<f32>(dna[at+1u]));
+            let sstr=bitcast<f32>(dna[at+3u]);
+            let sd=displacement(actor.position,sp);
+            let sd2=dot(sd,sd);
+            if sd2>38.44 || sd2<0.0004 {continue;}
+            let sdist=sqrt(sd2);
+            let w=sstr*(1.0-sdist/6.2);
+            let side_val=clamp(dot(sd,right)/sdist,-1.0,1.0);
+            if skind==1 {
+                food_tot+=w;
+                steer_bias-=side_val*w*120.0;
+            } else if skind==2 {
+                danger_tot+=w;
+                steer_bias+=side_val*w*140.0;
+            }
+        }
+        smell_food=i32(clamp(food_tot*250.0,0.0,1000.0));
+        smell_danger=i32(clamp(danger_tot*250.0,0.0,1000.0));
+        smell_turn=i32(clamp(steer_bias,-100.0,100.0));
+    }
+
+    let sensed=array<i32,33>(
         select(g.eye,0,unpublished),select(g.peer_eye,0,unpublished),my_eye,
         select(g.forward,0,unpublished),select(g.across,0,unpublished),actor.energy,
         actor.chloroplasts,select(0,32000,!unpublished&&lit(actor.position)),actor.waste,
         i32(min(actor.age,32000u)),
         peripheral.x,peripheral.y,peripheral.z,peripheral.w,
-        actor.food/10
+        actor.food/10,
+        cur_shell,cur_venom,cur_poison,cur_paralyzed,cur_poisoned,
+        select(0,1,cur_tie_partner>=0),select(0,cur_tie_port,cur_tie_partner>=0),select(0,1,cur_tie_partner>=0 && cur_tie_age>=20),
+        cur_virus_timer,
+        flag_count,smell_food,smell_danger,smell_turn,pack_count,p_sleep,p_hairs,p_bubbles,p_glow
     );
     var istack:array<i32,16>;
     var bstack:array<bool,16>;
@@ -684,6 +915,19 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     var store_body=0;
     var feed_body=0;
     var shoot_val=0;
+    var req_make_shell=0;
+    var req_make_venom=0;
+    var req_make_poison=0;
+    var req_tie_port=0;
+    var req_tielen=0;
+    var req_sharenrg=0;
+    var req_mkvirus_gene=0;
+    var req_vshoot_power=0;
+    var req_drop_scent=0;
+    var req_harpoon=0;
+    var req_harpoon_dir=0;
+    var req_share_gene=0;
+
     let program_base=select(u32(dna[local]),dna_row+2u,mutable_dna);
     let blocks=select(u32(dna[local+1u]),min(u32(max(dna[dna_row],0)),MUTABLE_DNA_MAX_BLOCKS),mutable_dna);
     for (var pc=0u;pc<blocks;pc+=1u) {
@@ -703,7 +947,7 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
         if !execute_block {continue;}
         switch op {
             case 1:{if ints<16u {istack[ints]=arg;ints+=1u;}}
-            case 2:{if ints<16u {istack[ints]=sensed[min(u32(max(arg,0)),14u)];ints+=1u;}}
+            case 2:{if ints<16u {istack[ints]=sensed[min(u32(max(arg,0)),32u)];ints+=1u;}}
             case 7:{if ints>=2u {ints-=1u;istack[ints-1u]=clamp(istack[ints-1u]+istack[ints],-1000000,1000000);}}
             case 8:{if ints>=1u {let bound=abs(istack[ints-1u]);istack[ints-1u]=i32(random(id,actor.generation,0xd1b54a35u,pc)%u32(bound+1));}}
             case 9,10,11,14:{
@@ -792,6 +1036,33 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
                         case 11:{outgoing=native_store_word(value);}
                         case 12:{shoot_val=native_store_word(value);}
                         case 13:{left_thrust=value;}
+                        case 14:{req_make_shell=max(0,value);}
+                        case 15:{req_make_venom=max(0,value);}
+                        case 16:{req_make_poison=max(0,value);}
+                        case 17:{if value!=0 {req_tie_port=clamp(abs(value),1,32000);}}
+                        case 18:{if value!=0 {req_tie_port=-1;}}
+                        case 19:{req_tielen=clamp(value,50,900);}
+                        case 20:{req_sharenrg=clamp(value,0,99);}
+                        case 21:{req_mkvirus_gene=clamp(value,0,32);}
+                        case 22:{req_vshoot_power=clamp(value,0,1000);}
+                        case 23:{flag_count=clamp(value,0,6);}
+                        case 24:{flag_angle=clamp(value,-628,628);}
+                        case 25:{flag_spread=clamp(value,0,628);}
+                        case 26:{flag_beat=clamp(value,0,50);}
+                        case 27:{p_hairs=clamp(value,0,3);}
+                        case 28:{p_hair_pull=select(0,1,value>0);}
+                        case 29:{req_drop_scent=clamp(value,0,3);}
+                        case 30:{p_steal_sun=select(0,1,value>0);}
+                        case 31:{p_sleep=select(0,1,value>0);}
+                        case 32:{req_harpoon=clamp(value,0,100);}
+                        case 33:{req_harpoon_dir=clamp(value,-628,628);}
+                        case 34:{p_arm=select(0,1,value>0);}
+                        case 35:{p_arm_dir=clamp(value,-628,628);}
+                        case 36:{p_nest_glue=select(0,1,value>0);}
+                        case 37:{p_bubbles=clamp(value,0,100);}
+                        case 38:{req_share_gene=clamp(value,0,12);}
+                        case 39:{p_glow=clamp(value,0,100);}
+                        case 40:{p_disguise=select(0,1,value>0);}
                         default:{if !mutable_dna {reject(1u);}}
                     }
                 }
@@ -802,9 +1073,18 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     let valid_info=(actuation_mode()&&a.shoot==1)
         || (virtual_mode()&&a.shoot>0&&virtual_sink(packet_kind(a.shoot)));
     if mutable_dna {
-        // Real GPU DNA mutations can evolve negative material requests or
-        // unimplemented shot types; clamp/ignore them instead of faulting.
-        if a.shoot!=0 && a.shoot!=-1 && !valid_info {a.shoot=0;}
+        // Venom paralysis or hibernation sleep suppresses voluntary motor/shot output.
+        if cur_paralyzed>0 || p_sleep>0 {
+            up=0; down=0; side=0; left_thrust=0; a.aim=0; turn_left=0; a.shoot=0;
+        }
+        // Virus firing when prepared virus timer has reached 1 (ready).
+        if req_vshoot_power>0 && cur_virus_timer==1 && cur_virus_gene>0 && cur_paralyzed==0 && p_sleep==0 {
+            a.shoot=-8;
+        }
+        // Allow -1 (feed), -3 (venom), -5 (poison), -8 (virus), and valid info shots.
+        if a.shoot!=0 && a.shoot!=-1 && a.shoot!=-3 && a.shoot!=-5 && a.shoot!=-8 && !valid_info {a.shoot=0;}
+        if a.shoot==-3 && cur_venom<=0 {a.shoot=0;}
+        if a.shoot==-5 && cur_poison<=0 {a.shoot=0;}
         a.make_chloroplasts=max(0,a.make_chloroplasts);
         a.make_slime=max(0,a.make_slime);
     } else if (a.shoot!=0 && a.shoot!=-1 && !valid_info)
@@ -832,7 +1112,204 @@ fn sense_compute(@builtin(global_invocation_id) invocation:vec3u) {
     }
     if peer {atomicStore(&fine[next_port],bitcast<u32>(outgoing));}
     a.aim-=turn_left;
-    a.force=(heading*f32(clamp(up-down,-90,90))+right*f32(clamp(side-left_thrust,-90,90)))*cfg.acceleration+g.repel+ambient;
+    var base_drive=(heading*f32(clamp(up-down,-90,90))+right*f32(clamp(side-left_thrust,-90,90)))*cfg.acceleration;
+    var extra_force=vec2f(0.);
+    var extra_aim=0.0;
+
+    if mutable_dna && traveling() {
+        // 1. Flagella hydrodynamics (matches flagella.rs)
+        if flag_count>0 && cur_paralyzed==0 && p_sleep==0 {
+            let spread_u=select(f32(flag_spread),110.0,flag_count>1 && flag_spread==0);
+            let half_f=f32(flag_count-1)*0.5;
+            let local_fwd=f32(clamp(up-down,-90,90));
+            let local_lat=f32(clamp(left_thrust-side,-90,90));
+            let cmd_mag=sqrt(local_fwd*local_fwd+local_lat*local_lat);
+            var align_sum=0.0;
+            var asym_sum=0.0;
+            var beat_fwd=0.0;
+            var beat_lat=0.0;
+            var beat_torque=0.0;
+            for(var fi=0;fi<flag_count;fi+=1) {
+                let off_u=f32(flag_angle)+(f32(fi)-half_f)*spread_u;
+                let mount=PI+off_u/200.0;
+                let pf=-cos(mount);
+                let pl=-sin(mount);
+                let lever=sin(mount-PI);
+                if cmd_mag>0.001 {
+                    let al=max(0.0,pf*(local_fwd/cmd_mag)+pl*(local_lat/cmd_mag));
+                    align_sum+=al;
+                    asym_sum+=lever*(0.45+0.55*al);
+                }
+                if flag_beat>0 {
+                    beat_fwd+=pf;
+                    beat_lat+=pl;
+                    beat_torque+=lever;
+                }
+            }
+            if cmd_mag>0.001 {
+                let boost=min(align_sum*0.18,0.55);
+                extra_force+=base_drive*boost;
+                extra_aim+=asym_sum*clamp(cmd_mag/30.0,0.0,2.0)*14.0;
+            }
+            if flag_beat>0 {
+                let cnt=f32(flag_count);
+                let bscale=f32(flag_beat)*(0.55+0.22*min(cnt,4.0))/max(cnt,1.0)*cfg.acceleration;
+                extra_force+=(heading*beat_fwd-right*beat_lat)*bscale;
+                extra_aim+=beat_torque*(f32(flag_beat)/25.0)*16.0;
+            }
+        }
+        // 2. Swim Hairs boost & Food Puller suction
+        if p_hairs>0 && cur_paralyzed==0 && p_sleep==0 {
+            extra_force+=base_drive*(0.12*f32(p_hairs));
+            if p_hair_pull>0 && a.prey!=NONE {
+                let prey_b=bodies[base+a.prey];
+                let dp=displacement(prey_b.position,actor.position);
+                let dp2=dot(dp,dp);
+                if dp2>0.01 && dp2<36.0 {
+                    add_mailbox_impulse(a.prey,(dp/sqrt(dp2))*(0.022*f32(p_hairs)));
+                }
+            }
+        }
+        // 3. Air Bubbles upward buoyancy (-Y in screen coordinates)
+        if p_bubbles>0 && p_sleep==0 {
+            extra_force.y-=f32(p_bubbles)*0.00065;
+        }
+        // 4. Chemical Scent emission
+        if req_drop_scent>0 && (atomicLoad(&control[TICK])%4u==0u) {
+            emit_gpu_scent(dst_bank,actor.position,req_drop_scent);
+        }
+        // 5. Sticky Harpoon yank toward hunter
+        var harpoon_flash=max(0,((p_flags_packed>>1)&7)-1);
+        if req_harpoon>0 && a.prey!=NONE && cur_paralyzed==0 && p_sleep==0 {
+            let prey_b=bodies[base+a.prey];
+            let dp=displacement(prey_b.position,actor.position);
+            let dp2=dot(dp,dp);
+            if dp2>0.04 && dp2<100.0 {
+                let pull=0.0018*f32(req_harpoon);
+                add_mailbox_impulse(a.prey,(dp/sqrt(dp2))*pull);
+                harpoon_flash=5;
+            }
+        }
+        // 6. Stretchy Arm grab
+        if p_arm>0 && a.prey!=NONE && cur_paralyzed==0 && p_sleep==0 {
+            let prey_b=bodies[base+a.prey];
+            let dp=displacement(prey_b.position,actor.position);
+            let dp2=dot(dp,dp);
+            if dp2>0.04 && dp2<25.0 {
+                add_mailbox_impulse(a.prey,(dp/sqrt(dp2))*0.04);
+            }
+        }
+        // 7. Glow Flash startle pulse pushing non-kin away
+        if p_glow>20 && a.prey!=NONE && (atomicLoad(&control[TICK])%6u==0u) {
+            let prey_b=bodies[base+a.prey];
+            if prey_b.genome!=actor.genome {
+                let dp=displacement(actor.position,prey_b.position);
+                let dp2=dot(dp,dp);
+                if dp2>0.01 && dp2<49.0 {
+                    add_mailbox_impulse(a.prey,(dp/sqrt(dp2))*(0.0022*f32(p_glow)));
+                }
+            }
+        }
+        // 8. Solar Thief: steal chloroplasts from nearby autotroph
+        var stolen_flag=(p_flags_packed&1);
+        if p_steal_sun>0 && a.prey!=NONE && cur_paralyzed==0 && p_sleep==0 {
+            let prey_b=bodies[base+a.prey];
+            if prey_b.chloroplasts>0 {
+                let dp=displacement(actor.position,prey_b.position);
+                if dot(dp,dp)<25.0 {
+                    let take=u32(min(prey_b.chloroplasts,250));
+                    if take>0u {
+                        atomicAdd(&fine[mailbox_offset(a.prey)+6u],take);
+                        a.make_chloroplasts+=i32(take);
+                        stolen_flag=1;
+                    }
+                }
+            }
+        }
+        // 9. Gene Buddy: friendly gene copy to nearby kin
+        var share_flash=max(0,((p_flags_packed>>4)&7)-1);
+        if req_share_gene>0 && a.prey!=NONE && (atomicLoad(&control[TICK])%10u==0u) {
+            let prey_b=bodies[base+a.prey];
+            if prey_b.genome==actor.genome {
+                let dp=displacement(actor.position,prey_b.position);
+                if dot(dp,dp)<25.0 {
+                    let packed=(id&0xffffu)|((u32(req_share_gene)&0xffu)<<16u)|(1u<<24u)|(1u<<31u);
+                    let mb=mailbox_offset(a.prey)+2u;
+                    if atomicCompareExchangeWeak(&fine[mb],0u,packed).exchanged {}
+                    share_flash=5;
+                }
+            }
+        }
+        // 10. Color Disguise: copy nearest visible organism's species
+        if p_disguise>0 && g.disguise_genome>=0 {
+            p_disguise_genome=g.disguise_genome;
+        } else if p_disguise==0 {
+            p_disguise_genome=-1;
+        }
+        // 11. Tie claim / break / energy-share signaling
+        if req_tie_port<0 && cur_tie_partner>=0 {
+            atomicOr(&fine[mailbox_offset(u32(cur_tie_partner))+7u],1u);
+        } else if req_tie_port>0 && cur_tie_partner<0 && a.prey!=NONE {
+            let prey_b=bodies[base+a.prey];
+            let dp=displacement(actor.position,prey_b.position);
+            if dot(dp,dp)<36.0 {
+                let claim=(id&0xffffu)|((u32(req_tie_port)&0x7fffu)<<16u)|(1u<<31u);
+                if atomicCompareExchangeWeak(&fine[mailbox_offset(a.prey)+3u],0u,claim).exchanged {}
+            }
+        }
+        if req_sharenrg>0 && cur_tie_partner>=0 {
+            atomicOr(&fine[mailbox_offset(u32(cur_tie_partner))+7u],2u);
+        }
+
+        let tc_prev=(p_flags_packed>>8)&255;
+        let infected_bit=(p_flags_packed>>16)&1;
+        p_flags_packed=(stolen_flag&1)|((harpoon_flash&7)<<1)|((share_flash&7)<<4)|((tc_prev&255)<<8)|(infected_bit<<16);
+
+        // Write updated persistent ext[0..32] + command scratch ext[32..40] into candidate bank.
+        dna[ext_dst+0u]=cur_shell;
+        dna[ext_dst+1u]=cur_venom;
+        dna[ext_dst+2u]=cur_poison;
+        dna[ext_dst+3u]=cur_paralyzed;
+        dna[ext_dst+4u]=cur_poisoned;
+        dna[ext_dst+5u]=cur_tie_partner;
+        dna[ext_dst+6u]=cur_tie_partner_gen;
+        dna[ext_dst+7u]=cur_tie_port;
+        dna[ext_dst+8u]=cur_tie_rest_len;
+        dna[ext_dst+9u]=cur_tie_age;
+        dna[ext_dst+10u]=cur_virus_timer;
+        dna[ext_dst+11u]=cur_virus_gene;
+        dna[ext_dst+12u]=flag_count;
+        dna[ext_dst+13u]=flag_angle;
+        dna[ext_dst+14u]=flag_spread;
+        dna[ext_dst+15u]=flag_beat;
+        dna[ext_dst+16u]=p_hairs;
+        dna[ext_dst+17u]=p_hair_pull;
+        dna[ext_dst+18u]=p_steal_sun;
+        dna[ext_dst+19u]=p_sleep;
+        dna[ext_dst+20u]=p_arm;
+        dna[ext_dst+21u]=p_arm_dir;
+        dna[ext_dst+22u]=p_nest_glue;
+        dna[ext_dst+23u]=p_bubbles;
+        dna[ext_dst+24u]=p_glow;
+        dna[ext_dst+25u]=p_disguise;
+        dna[ext_dst+26u]=p_disguise_genome;
+        dna[ext_dst+27u]=pack_count;
+        dna[ext_dst+28u]=smell_food;
+        dna[ext_dst+29u]=smell_danger;
+        dna[ext_dst+30u]=smell_turn;
+        dna[ext_dst+31u]=p_flags_packed;
+        dna[ext_dst+32u]=req_make_shell;
+        dna[ext_dst+33u]=req_make_venom;
+        dna[ext_dst+34u]=req_make_poison;
+        dna[ext_dst+35u]=req_tie_port;
+        dna[ext_dst+36u]=req_tielen;
+        dna[ext_dst+37u]=req_sharenrg;
+        dna[ext_dst+38u]=req_mkvirus_gene;
+        dna[ext_dst+39u]=req_vshoot_power;
+    }
+
+    a.aim+=i32(round(extra_aim));
+    a.force=base_drive+extra_force+g.repel+ambient;
     a.contact_shift=g.contact_shift;
     proposal[id]=a;
     count(0u,1u);
@@ -1123,6 +1600,39 @@ fn energy_flights(@builtin(global_invocation_id) invocation:vec3u) {
         write_flight(write_bank+slot,slot,f);
         return;
     }
+    if f.phase==VIRUS_PHASE || f.phase==VENOM_PHASE || f.phase==POISON_PHASE {
+        if !mutable_dna_mode() {reject(32u);return;}
+        if hit.target_id!=NONE {
+            let head=atomicLoad(&control[HEAD]);
+            let struck_actor=bodies[base+hit.target_id];
+            let target_ext=slot_ext_base(head,hit.target_id);
+            let target_shell=dna[target_ext+0u];
+            if f.phase==VIRUS_PHASE {
+                if struck_actor.slime_tenths<max(f.power,1)*200 {
+                    let packed=(f.owner&0xffffu)|((u32(max(1,f.payload))&0xffu)<<16u)|(1u<<31u);
+                    if atomicCompareExchangeWeak(&fine[mailbox_offset(hit.target_id)+2u],0u,packed).exchanged {}
+                }
+            } else if f.phase==VENOM_PHASE {
+                if target_shell<max(f.power,1)*4 {
+                    let dur=u32(clamp(f.power*2,8,80));
+                    atomicMax(&fine[mailbox_offset(hit.target_id)+0u],dur);
+                }
+            } else if f.phase==POISON_PHASE {
+                if target_shell<max(f.power,1)*4 {
+                    let dur=u32(clamp(f.power*2,8,80));
+                    atomicMax(&fine[mailbox_offset(hit.target_id)+1u],dur);
+                }
+            }
+            f.phase=0u;
+        } else if f.ticks_left==1u {
+            f.phase=0u;
+        } else {
+            f.position=wrap(f.position+f.velocity);
+            f.ticks_left-=1u;
+        }
+        write_flight(write_bank+slot,slot,f);
+        return;
+    }
     if hit.target_id!=NONE {
         if virtual_mode(){publish_taste(hit,base,f,select(-2,-1,f.phase==1u));}
         let native_return=(cfg.transport.w&2u)!=0u;
@@ -1134,8 +1644,23 @@ fn energy_flights(@builtin(global_invocation_id) invocation:vec3u) {
             count(2u,1u);
             flight_tally(2u,1u);
             let total=f.initial_ticks;
-            let requested=select(max(1,f.power*i32(f.ticks_left)/i32(total)),
+            var requested=select(max(1,f.power*i32(f.ticks_left)/i32(total)),
                 max(1,i32(round(f32(f.power)*decay*0.90))),native_dose);
+            if mutable_dna_mode() {
+                let target_ext=slot_ext_base(atomicLoad(&control[HEAD]),hit.target_id);
+                let target_shell=dna[target_ext+0u];
+                let target_poison=dna[target_ext+2u];
+                let target_sleep=dna[target_ext+19u];
+                if target_shell>0 {
+                    requested=max(1,requested-min(requested/2,target_shell));
+                }
+                if target_sleep>0 {
+                    requested=max(1,requested/2);
+                }
+                if target_poison>10 && f.owner<cfg.capacity {
+                    atomicOr(&fine[mailbox_offset(f.owner)+7u],4u);
+                }
+            }
             let taken=reserve_donor(hit.target_id,requested);
             if taken>0 {
                 flight_tally(3u,1u);
@@ -1180,9 +1705,11 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
     if b.alive==0u {
         atomicStore(&vacancies[id],1u);
         if mutable_dna_mode() {
-            let dst=slot_dna_base(1u-atomicLoad(&control[HEAD]),id);
+            let dst_bank=1u-atomicLoad(&control[HEAD]);
+            let dst=slot_dna_base(dst_bank,id);
             dna[dst]=0;
             dna[dst+1u]=0;
+            clear_slot_ext(dst_bank,id);
         }
         bodies[next+id]=b;
         return;
@@ -1214,7 +1741,9 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
     let gross=available_energy+incoming+light-plant_stock;
     let available=select(gross,min(gross,32000),private_mode());
     if private_mode() && gross>available {count(11u,u32(gross-available));}
-    let cost=min(available,cfg.upkeep);
+    let sleep_active=mutable_dna_mode() && dna[slot_ext_base(1u-atomicLoad(&control[HEAD]),id)+19u]>0;
+    let eff_upkeep=select(cfg.upkeep,cfg.upkeep/4,sleep_active);
+    let cost=min(available,eff_upkeep);
     b.energy=available-cost;
     let lethal=traveling() && (available_energy<=0 || b.food<=0);
     if b.energy>CELL_LIMIT || b.food<0 || b.food>CELL_LIMIT {reject(2u);return;}
@@ -1232,9 +1761,11 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
         clear_private(id);
         if peer_mode(){clear_peer_row(peer_offset(1u-atomicLoad(&control[HEAD]),id));}
         if mutable_dna_mode() {
-            let dst=slot_dna_base(1u-atomicLoad(&control[HEAD]),id);
+            let dst_bank=1u-atomicLoad(&control[HEAD]);
+            let dst=slot_dna_base(dst_bank,id);
             dna[dst]=0;
             dna[dst+1u]=0;
+            clear_slot_ext(dst_bank,id);
         }
         atomicStore(&vacancies[id],1u);
         count(7u,1u);
@@ -1342,11 +1873,214 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
             b.waste=min(32000,b.waste+i32(round(param.y*strength)));
         }
     }
+    var extra_aim_jitter=0;
+    var nest_anchor=false;
+    if mutable_dna_mode() && traveling() {
+        let head=atomicLoad(&control[HEAD]);
+        let dst_bank=1u-head;
+        let ext=slot_ext_base(dst_bank,id);
+        let mb=mailbox_offset(id);
+
+        // 1. Build shell, venom, and poison from energy reserves
+        var cur_shell=dna[ext+0u];
+        var cur_venom=dna[ext+1u];
+        var cur_poison=dna[ext+2u];
+        let req_shell=dna[ext+32u];
+        let req_venom=dna[ext+33u];
+        let req_poison=dna[ext+34u];
+        if req_shell>0 {
+            let add_s=min(min(req_shell,32000-cur_shell),max(b.energy-10,0));
+            cur_shell+=add_s;
+            b.energy-=add_s;
+        }
+        if req_venom>0 {
+            let add_v=min(min(req_venom,32000-cur_venom),max(b.energy-10,0));
+            cur_venom+=add_v;
+            b.energy-=add_v;
+        }
+        if req_poison>0 {
+            let add_p=min(min(req_poison,32000-cur_poison),max(b.energy-10,0));
+            cur_poison+=add_p;
+            b.energy-=add_p;
+        }
+        // Deduct ammo if venom (-3) or poison (-5) shot is firing this tick
+        if a.shoot==-3 && cur_venom>0 {cur_venom=max(0,cur_venom-min(cur_venom,40));}
+        if a.shoot==-5 && cur_poison>0 {cur_poison=max(0,cur_poison-min(cur_poison,40));}
+
+        // 2. Apply incoming venom paralysis & poison effects from atomic mailbox
+        let mb_flags=atomicLoad(&fine[mb+7u]);
+        var cur_para=max(0,dna[ext+3u]-1);
+        let in_para=i32(atomicLoad(&fine[mb+0u]));
+        if in_para>cur_para {cur_para=min(in_para,200);}
+
+        var cur_pois=max(0,dna[ext+4u]-1);
+        let in_pois=i32(atomicLoad(&fine[mb+1u]));
+        if in_pois>cur_pois {cur_pois=min(in_pois,200);}
+        if (mb_flags&4u)!=0u {cur_pois=max(cur_pois,25);} // reactive poison defense
+        if cur_pois>0 {
+            b.energy=max(1,b.energy-4);
+            extra_aim_jitter=i32(random(id,b.generation,0x51a7beefu,0u)%161u)-80;
+        }
+
+        // 3. Apply stolen chloroplasts (Solar Thief debit)
+        let stolen_chlr=i32(atomicLoad(&fine[mb+6u]));
+        if stolen_chlr>0 {
+            b.chloroplasts=max(0,b.chloroplasts-stolen_chlr);
+        }
+
+        // 4. Apply inter-organism physical impulses (Harpoon, Hair Pull, Arm, Glow)
+        let qx=bitcast<i32>(atomicLoad(&fine[mb+4u]));
+        let qy=bitcast<i32>(atomicLoad(&fine[mb+5u]));
+        if qx!=0 || qy!=0 {
+            force+=vec2f(f32(qx),f32(qy))/4096.0;
+        }
+
+        // 5. Sticky Slime Nest anchor when packcount >= 2
+        if dna[ext+22u]>0 && dna[ext+27u]>=2 {
+            nest_anchor=true;
+        }
+
+        // 6. Ties lifecycle, Hooke spring physics, and symmetric energy sharing
+        var t_partner=dna[ext+5u];
+        var t_gen=dna[ext+6u];
+        var t_port=dna[ext+7u];
+        var t_rest=dna[ext+8u];
+        var t_age=dna[ext+9u];
+        let req_tie=dna[ext+35u];
+        let req_tielen=dna[ext+36u];
+        let req_sharenrg=dna[ext+37u];
+
+        if req_tie<0 || (mb_flags&1u)!=0u {
+            t_partner=-1; t_gen=0; t_port=0; t_age=0;
+        }
+        if t_partner>=0 {
+            let pid=u32(t_partner);
+            if pid>=cfg.capacity || pid==id {
+                t_partner=-1; t_gen=0; t_port=0; t_age=0;
+            } else {
+                let partner=bodies[source()+pid];
+                if partner.alive==0u || i32(partner.generation)!=t_gen {
+                    t_partner=-1; t_gen=0; t_port=0; t_age=0;
+                } else {
+                    let dp=displacement(b.position,partner.position);
+                    let dist=length(dp);
+                    if dist>10.5 {
+                        // Overstretched tie snaps
+                        t_partner=-1; t_gen=0; t_port=0; t_age=0;
+                    } else {
+                        if req_tielen>0 {t_rest=req_tielen;}
+                        let rest_dev=max(0.5,f32(max(t_rest,100))/100.0);
+                        let k_spring=select(0.015,0.05,t_age>=20);
+                        if dist>0.001 {
+                            force+=(dp/dist)*((dist-rest_dev)*k_spring);
+                        }
+                        t_age=min(t_age+1,32000);
+                        // Symmetric energy sharing (conserves total energy using frozen source bank)
+                        if req_sharenrg>0 || (mb_flags&2u)!=0u {
+                            let my_src=bodies[source()+id].energy;
+                            let diff=partner.energy-my_src;
+                            let transfer=clamp(diff/10,-200,200);
+                            b.energy=clamp(b.energy+transfer,1,32000);
+                        }
+                    }
+                }
+            }
+        } else {
+            // Check incoming tie claim first, then outgoing tie claim
+            let in_claim=atomicLoad(&fine[mb+3u]);
+            if (in_claim&0x80000000u)!=0u {
+                let cid=in_claim&0xffffu;
+                let cport=i32((in_claim>>16u)&0x7fffu);
+                if cid<cfg.capacity && cid!=id {
+                    let cbody=bodies[source()+cid];
+                    if cbody.alive!=0u {
+                        t_partner=i32(cid);
+                        t_gen=i32(cbody.generation);
+                        t_port=max(1,cport);
+                        t_rest=i32(clamp(length(displacement(b.position,cbody.position))*100.0,100.0,600.0));
+                        t_age=0;
+                    }
+                }
+            } else if req_tie>0 && a.prey!=NONE && a.prey<cfg.capacity {
+                // Confirm we won the tie claim on prey
+                let prey_claim=atomicLoad(&fine[mailbox_offset(a.prey)+3u]);
+                if (prey_claim&0x80000000u)!=0u && (prey_claim&0xffffu)==id {
+                    let pbody=bodies[source()+a.prey];
+                    if pbody.alive!=0u {
+                        t_partner=i32(a.prey);
+                        t_gen=i32(pbody.generation);
+                        t_port=req_tie;
+                        t_rest=i32(clamp(length(displacement(b.position,pbody.position))*100.0,100.0,600.0));
+                        t_age=0;
+                    }
+                }
+            }
+        }
+
+        // 7. Virus build timer & firing reset
+        var v_timer=dna[ext+10u];
+        var v_gene=dna[ext+11u];
+        let req_mkvirus=dna[ext+38u];
+        if a.shoot==-8 {
+            // Fired virus this tick
+            v_timer=0;
+            v_gene=0;
+        } else if v_timer>1 {
+            v_timer-=1;
+        } else if v_timer==0 && req_mkvirus>0 {
+            v_gene=req_mkvirus;
+            v_timer=15;
+        }
+
+        dna[ext+0u]=cur_shell;
+        dna[ext+1u]=cur_venom;
+        dna[ext+2u]=cur_poison;
+        dna[ext+3u]=cur_para;
+        dna[ext+4u]=cur_pois;
+        dna[ext+5u]=t_partner;
+        dna[ext+6u]=t_gen;
+        dna[ext+7u]=t_port;
+        dna[ext+8u]=t_rest;
+        dna[ext+9u]=t_age;
+        dna[ext+10u]=v_timer;
+        dna[ext+11u]=v_gene;
+    }
     var v=b.velocity*(cfg.drag/biome_drag_mul)+force;
+    if nest_anchor {v*=0.15;}
     let speed=length(v);
     if speed>cfg.maximum_speed {v*=cfg.maximum_speed/speed;}
     let center=select(b.position,b.position+a.contact_shift,(cfg.native_phase_options&1u)!=0u);
     var p=wrap(center+v);
+    // 8. Local Teleporters (up to 16) with 20-tick anti-ping-pong cooldown
+    if mutable_dna_mode() && traveling() {
+        let ext=slot_ext_base(1u-atomicLoad(&control[HEAD]),id);
+        var fp=dna[ext+31u];
+        var tc=(fp>>8)&255;
+        if tc>0 {
+            tc-=1;
+        } else {
+            let tp_count=min(cfg.env_counts.z,16u);
+            for(var ti=0u;ti<tp_count;ti+=1u) {
+                let src_tp=cfg.teleporters_src[ti];
+                let r=src_tp.z;
+                if r<=0.0 {continue;}
+                let td=p-src_tp.xy;
+                if dot(td,td)<=r*r {
+                    let is_rand=src_tp.w>0.5;
+                    if is_rand {
+                        let rx=f32(random(id,b.generation,0x7e1e0001u,ti)>>8u)/16777216.0;
+                        let ry=f32(random(id,b.generation,0x7e1e0002u,ti)>>8u)/16777216.0;
+                        p=vec2f(rx*cfg.size.x,ry*cfg.size.y);
+                    } else {
+                        p=wrap(cfg.teleporters_dst[ti].xy);
+                    }
+                    tc=20;
+                    break;
+                }
+            }
+        }
+        dna[ext+31u]=bitcast<i32>((bitcast<u32>(fp)&0xffff00ffu)|((u32(tc)&255u)<<8u));
+    }
     let obs_count=min(cfg.env_counts.x,16u);
     for(var oi=0u;oi<obs_count;oi+=1u) {
         let ob=cfg.obstacles[oi];
@@ -1380,11 +2114,26 @@ fn apply_totals(@builtin(global_invocation_id) invocation:vec3u) {
     if any(p!=b.position) {count(5u,1u);}
     b.position=p;
     b.velocity=v;
-    let aimed=b.heading+f32(clamp(a.aim,-1256,1256))/200.;
+    let aimed=b.heading+f32(clamp(a.aim+extra_aim_jitter,-1256,1256))/200.;
     b.heading=aimed-floor(aimed/TAU)*TAU;
     if mutable_dna_mode() {
         let head=atomicLoad(&control[HEAD]);
-        copy_slot_dna(head,id,1u-head,id);
+        let dst_bank=1u-head;
+        copy_slot_dna(head,id,dst_bank,id);
+        if traveling() {
+            // Splice incoming Virus or Gene Buddy gene directly into target's GPU DNA!
+            let gene_msg=atomicLoad(&fine[mailbox_offset(id)+2u]);
+            if (gene_msg&0x80000000u)!=0u {
+                let donor_id=gene_msg&0xffffu;
+                let gidx=(gene_msg>>16u)&0xffu;
+                if splice_gene_from_slot(head,donor_id,dst_bank,id,gidx) {
+                    if b.mutations<NONE {b.mutations+=1u;}
+                    count(8u,1u);
+                    let ext=slot_ext_base(dst_bank,id);
+                    dna[ext+31u]=dna[ext+31u]|(1<<16);
+                }
+            }
+        }
     }
     bodies[next+id]=b;
     if a.reproduction>0 && b.energy>1 {
@@ -1398,7 +2147,8 @@ fn spawn_late_shots(@builtin(global_invocation_id) invocation:vec3u) {
     if actor>=cfg.capacity || failed() || (cfg.transport.w&8u)==0u {return;}
     let shoot=proposal[actor].shoot;
     let typed=(actuation_mode()&&shoot==1)||(virtual_mode()&&shoot>0&&virtual_sink(packet_kind(shoot)));
-    if shoot!=-1 && !typed {return;}
+    let turbo_special=mutable_dna_mode() && (shoot==-3 || shoot==-5 || shoot==-8);
+    if shoot!=-1 && !typed && !turbo_special {return;}
     let old=bodies[source()+actor];
     var moved=bodies[destination()+actor];
     if old.alive==0u || moved.alive==0u || old.generation!=moved.generation {return;}
@@ -1415,7 +2165,24 @@ fn spawn_late_shots(@builtin(global_invocation_id) invocation:vec3u) {
     // here; it first appears in the next committed source bank at full age.
     let origin=(moved.position-moved.velocity)+old.velocity;
     var flight=make_energy_launch(actor,moved,origin,old.velocity);
-    if typed {
+    if turbo_special {
+        let head=atomicLoad(&control[HEAD]);
+        let ext_src=slot_ext_base(head,actor);
+        if shoot==-8 {
+            flight.phase=VIRUS_PHASE;
+            flight.payload=max(1,dna[ext_src+11u]); // gene index
+            flight.power=clamp(dna[slot_ext_base(1u-head,actor)+39u],10,200);
+        } else if shoot==-3 {
+            flight.phase=VENOM_PHASE;
+            flight.power=clamp(dna[ext_src+1u],10,40);
+            flight.payload=flight.power;
+        } else {
+            flight.phase=POISON_PHASE;
+            flight.power=clamp(dna[ext_src+2u],10,40);
+            flight.payload=flight.power;
+        }
+        flight_tally(0u,1u);
+    } else if typed {
         flight.phase=ACTUATION_PHASE;
         flight.power=select(1,packet_kind(shoot),virtual_mode());
         flight.payload=bitcast<i32>(atomicLoad(&fine[actuation_offset(actor)+2u]));
@@ -1499,6 +2266,7 @@ fn births(@builtin(global_invocation_id) invocation:vec3u) {
         if mutable_dna_mode() {
             let head=atomicLoad(&control[HEAD]);
             let dst_bank=1u-head;
+            clear_slot_ext(dst_bank,child_id);
             copy_slot_dna(head,id,dst_bank,child_id);
             if random(child_id,child.generation,0xa341316cu,0u)%1000000u<cfg.mutation_per_million {
                 if mutate_slot_dna(dst_bank,child_id,child.generation) {
