@@ -5401,6 +5401,11 @@ public sealed partial class MainWindow : Window
         catch (Exception error) { _viewModel.Status = $"GRAPH ERROR · {error.Message}"; }
     }
 
+    private void GpuTurboPond_Click(object? sender, RoutedEventArgs e)
+    {
+        _toolWindows.ShowOrActivate("gpu-turbo-pond", () => new ResidentLabWindow(ResidentLabProfile.TurboPond));
+    }
+
     private void ContestResults_Click(object? sender, RoutedEventArgs e)
     {
         var result = ContestResultSnapshot.FromSnapshot(_session?.LatestSnapshot ?? EngineSnapshot.Empty);

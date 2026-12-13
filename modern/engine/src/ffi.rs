@@ -1,3 +1,6 @@
+#[path = "ffi_resident_lab.rs"]
+mod resident_lab;
+
 use crate::persistence::SaveFile;
 use crate::world::{CampaignScenario, FenAction, NativePostDnaMemorySample, NativeProcessCaches};
 use crate::{

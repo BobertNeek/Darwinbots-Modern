@@ -27,6 +27,7 @@ mod native_precision;
 mod native_random;
 pub(crate) mod native_skin;
 mod persistence;
+pub mod resident_world;
 mod physics;
 mod robot_state;
 mod robot_tools;

@@ -190,6 +190,7 @@ mod staged_evolution;
 
 #[path = "world/native_random_world.rs"]
 mod native_random_world;
+pub(crate) mod resident_starter;
 use native_random_world::NativeStartBoundary;
 #[path = "world/native_scene_palette.rs"]
 mod native_scene_palette;

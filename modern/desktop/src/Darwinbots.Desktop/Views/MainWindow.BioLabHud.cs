@@ -208,6 +208,9 @@ public sealed partial class MainWindow
         var hudMenuBtn = HudActionButton("Menu", "#36414A", "#576874", (_, _) => TogglePauseMenu());
         hudMenuBtn.Name = "BioLabMenuButton";
         ToolTip.SetTip(hudMenuBtn, "Open Pause / Game Menu (Esc)");
+        var gpuPondBtn = HudActionButton("GPU Pond", "#2D4B4F", "#66C3B7", (_, _) => GpuTurboPond_Click(null, new RoutedEventArgs()));
+        gpuPondBtn.Name = "BioLabGpuTurboPondButton";
+        ToolTip.SetTip(gpuPondBtn, "Launch GPU Turbo Pond (massive parallel GPU evolution with mutable DNA).");
         var hudSettingsBtn = HudActionButton("Settings", "#36414A", "#576874", (_, _) => OpenGameSettingsFromHud());
         hudSettingsBtn.Name = "BioLabSettingsButton";
         var exitHudBtn = HudActionButton("Classic Lab", "#36414A", "#576874", (_, _) => SetBioLabHudMode(false));
@@ -266,7 +269,7 @@ public sealed partial class MainWindow
                     {
                         Orientation = Orientation.Horizontal,
                         Spacing = 6,
-                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioFastModeToggle, _bioSpeedButton, _bioAutoDirectorToggle, telemetryChip, _bioAudioMuteToggle, hudSettingsBtn, exitHudBtn, hudMenuBtn },
+                        Children = { _bioLivePulseDot, playBtn, pauseBtn, stepBtn, _bioFastModeToggle, _bioSpeedButton, _bioAutoDirectorToggle, gpuPondBtn, telemetryChip, _bioAudioMuteToggle, hudSettingsBtn, exitHudBtn, hudMenuBtn },
                     },
                     _bioDirectorBadge,
                 },

@@ -74,6 +74,9 @@ public sealed partial class App : Application
 
     private static Window CreateStartupWindowCore(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow, bool openInBioLabHud, bool honorSavedBioLabDefault = false)
     {
+        if (arguments is ["--gpu-turbo-pond"]) return new ResidentLabWindow(ResidentLabProfile.TurboPond);
+        if (arguments is ["--resident-lab"]) return new ResidentLabWindow();
+        if (arguments is ["--resident-lab-physics"]) return new ResidentLabWindow(ResidentLabProfile.PlantPhysicsTrial);
         bool ShouldOpenBioLabHud() => honorSavedBioLabDefault ? GamePreferences.Graphics.BioLabHudByDefault : openInBioLabHud;
         if (CreateSafeModeBackupWindow(arguments, storage) is { } viewer) return viewer;
 
