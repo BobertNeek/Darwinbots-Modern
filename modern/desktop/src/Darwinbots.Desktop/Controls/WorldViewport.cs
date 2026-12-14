@@ -39,6 +39,7 @@ public sealed partial class WorldViewport : Control
     private const int RetainedPigments = 128;
     private readonly Dictionary<uint, ImmutableSolidColorBrush> _pigments = [];
     private readonly MicroscopePlate.SurfaceCache _precomposedSurfaces = new();
+    private readonly OrganicCellRenderer.OverviewCache _cellBodies = new();
     private readonly AquariumBackdrop _aquarium = new();
     private Bitmap? _backgroundImage;
     // Reused scratch for foreground optical flashes; native impacts always draw even
@@ -409,6 +410,7 @@ public sealed partial class WorldViewport : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _precomposedSurfaces.Clear();
+        _cellBodies.Clear();
         _aquarium.Clear();
         _ripples.Clear();
         _rippleFramePending = false;
@@ -459,6 +461,7 @@ public sealed partial class WorldViewport : Control
         _lowLightPlate = !(overlay.HasBackgroundImage && _backgroundImage is not null)
             && MicroscopePlate.IsLowLight(underwater ? _aquarium.Deepwater : Color.FromUInt32(arenaArgb));
         _precomposedSurfaces.BeginFrame(_lowLightPlate);
+        _cellBodies.BeginFrame(_objectiveDpi);
         DrawBiomeZones(context);
         DrawScentPuffs(context);
         DrawWorldFeatures(context, overlay);
@@ -614,7 +617,8 @@ public sealed partial class WorldViewport : Control
                 speedNorm,
                 drawOrganelles: details,
                 flagella: organism?.Flagella,
-                powers: organism?.Powers);
+                powers: organism?.Powers,
+                cache: !selected && _snapshot.RenderInstances.Count >= 128 ? _cellBodies : null);
             if (_highContrastMode && !spent)
                 context.DrawEllipse(null, new Pen(Brushes.White, Math.Clamp(radius * 0.10, 1.4, 2.4)), center, radius + 1.0, radius + 1.0);
             if (organism?.Powers?.HarpoonTarget is { Length: 2 } harpoonPt)

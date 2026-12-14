@@ -11,7 +11,7 @@ namespace Darwinbots.Desktop.Controls;
 /// chloroplasts for autotrophs, nutrient vacuoles driven by energy, undulating flagellum/cilia,
 /// anterior photoreceptor eyespot, mucilage slime capsule, and calcified shell plates.
 /// </summary>
-internal static class OrganicCellRenderer
+internal static partial class OrganicCellRenderer
 {
     private static readonly RadialGradientBrush MembraneLight = new()
     {
@@ -116,7 +116,8 @@ internal static class OrganicCellRenderer
         double speedNorm,
         bool drawOrganelles = true,
         IReadOnlyList<FlagellumSnapshot>? flagella = null,
-        CellPowersSnapshot? powers = null)
+        CellPowersSnapshot? powers = null,
+        OverviewCache? cache = null)
     {
         if (radius < 1.5) return;
 
@@ -164,8 +165,14 @@ internal static class OrganicCellRenderer
             context.DrawGeometry(MucilageFill, MucilageRim, slimeGeo);
         }
 
+        var elongation = isVegetable ? 1.03 + seed % 4 * .025
+            : flagella is { Count: > 0 } ? 1.38 : powers is { Hairs: > 0 } ? 1.18 : 1.25;
+
+        var body = isCorpse || !drawOrganelles || powers is { Bubbles: > 5 } or { StolenSolar: true }
+            ? null : cache?.Get(radius, bioColor, isVegetable, seed, energyNorm, wasteNorm, elongation);
+
         // 2. Gentle phase-contrast optical halo
-        if (radius >= 4.5)
+        if (body is null && radius >= 4.5)
         {
             var haloR = radius * 1.64;
             if (!isCorpse) context.DrawEllipse(MembraneLight, null, center, haloR, haloR);
@@ -223,10 +230,25 @@ internal static class OrganicCellRenderer
             }
         }
 
-        // 4. Organic flexible plasma membrane contour
-        // Motile cells are slightly elongated along their heading; algae are gently turgid & fuller
-        var elongation = isVegetable ? 1.03 + seed % 4 * .025
-            : flagella is { Count: > 0 } ? 1.38 : powers is { Hairs: > 0 } ? 1.18 : 1.25;
+        // 4. Membrane and organelles rotate as one with the cell's heading.
+        if (body is not null) OverviewCache.Draw(context, body, center, radius, headingRad, breathe);
+        else
+        {
+            DrawBody(context, center, radius, headingRad, bioColor, isVegetable, isCorpse, tick, seed,
+                energyNorm, wasteNorm, elongation, breathe, drawOrganelles, powers);
+        }
+
+        // 6. Calcified / chitinous .shell armor plates hugging the outer membrane
+        if (!isCorpse && shellNorm > 0.01 && radius >= 5.5)
+        {
+            DrawShellPlates(context, center, radius * 1.03, headingRad, shellNorm);
+        }
+    }
+
+    private static void DrawBody(DrawingContext context, Point center, double radius, double headingRad,
+        Color bioColor, bool isVegetable, bool isCorpse, ulong tick, uint seed, double energyNorm,
+        double wasteNorm, double elongation, double breathe, bool drawOrganelles, CellPowersSnapshot? powers)
+    {
         var wobbleAmp = isCorpse ? 0.065 : isVegetable ? 0.028 : 0.042;
         var contour = BuildOrganicContour(center, radius, headingRad, seed, isVegetable, tick * 0.075, wobbleAmp, elongation);
 
@@ -344,12 +366,6 @@ internal static class OrganicCellRenderer
                 context.DrawEllipse(SpecularMeniscus, null, specCenter, radius * 0.25, radius * 0.14);
                 context.DrawEllipse(SpecularPinpoint, null, new Point(center.X - radius * 0.36, center.Y - radius * 0.35), radius * 0.08, radius * 0.06);
             }
-        }
-
-        // 6. Calcified / chitinous .shell armor plates hugging the outer membrane
-        if (!isCorpse && shellNorm > 0.01 && radius >= 5.5)
-        {
-            DrawShellPlates(context, center, radius * 1.03, headingRad, shellNorm);
         }
     }
 
