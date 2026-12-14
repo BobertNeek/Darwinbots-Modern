@@ -252,6 +252,7 @@ public sealed partial class MainWindow
         }
         CampaignReviseButton.Content = refit ? "Refit for this stage" : "Revise draft";
         PresentFenControls(progress);
+        CampaignProgressOverlay.Width = progress.Fen is { Phase: "cultivate" } ? 320 : 282;
         CampaignProgressOverlay.HorizontalAlignment = progress.Fen is { Phase: "cultivate" }
             ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Right;
         CampaignProgressOverlay.VerticalAlignment = progress.Fen is { Phase: "crossing" or "station" or "final_reach" or "arrival", Route: "south" }

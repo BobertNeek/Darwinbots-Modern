@@ -62,11 +62,15 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                 await Click(workshop, "ReleaseButton");
                 await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen?.Phase == "source" && !workshop.IsVisible);
 
-                var timed = Environment.GetEnvironmentVariable("DARWINBOTS_TIMED_FEN") == "1";
+                var speed = Environment.GetEnvironmentVariable("DARWINBOTS_TIMED_FEN");
+                var timed = speed == "1";
+                var live = timed || speed is "5" or "20";
                 var clock = Stopwatch.StartNew();
                 await WaitFor(() => window.Hud.PlayLabel.Text == "Pause");
                 var seen = new HashSet<string>();
-                if (!timed) RenderedSliderInput.Click(window, window.Hud.PlayPause);
+                if (!live) RenderedSliderInput.Click(window, window.Hud.PlayPause);
+                if (speed is "5" or "20") RenderedSliderInput.Click(window, window.Hud.BioLabSpeedButton);
+                if (speed == "20") RenderedSliderInput.Click(window, window.Hud.BioLabSpeedButton);
                 var actions = 0;
                 double? previousDistance = null;
                 var lastLampChange = 0UL;
@@ -103,7 +107,21 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
 
                     async Task Act(string name)
                     {
-                        await Click(window, name);
+                        try
+                        {
+                            await Click(window, name);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            var button = Named<Button>(window, name);
+                            var point = new Rect(RenderedSliderInput.LayoutOrigin(window, button), button.Bounds.Size).Center;
+                            var hit = window.InputHitTest(point) as Visual;
+                            var path = hit?.GetSelfAndVisualAncestors().OfType<Control>().Select(c => c.Name ?? c.GetType().Name) ?? [];
+                            PondPlayRenderedTests.Capture(window, $"16-fen-{route}-blocked");
+                            Assert.Fail($"At {snapshot.Tick}, {name} ({button.Content}) visible={button.IsEffectivelyVisible} "
+                                + $"enabled={button.IsEffectivelyEnabled} at {point} hit {string.Join("/", path)}. "
+                                + $"{model.Status} · {window.Hud.Notice.Text} · {session.LatestSnapshot.CampaignProgress}");
+                        }
                         actions++;
                     }
 
@@ -194,7 +212,7 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                     }
 
                     var before = session.LatestSnapshot.Tick;
-                    if (timed)
+                    if (live)
                     {
                         await WaitFor(() => session.LatestSnapshot.Tick >= before + 40
                             || session.LatestSnapshot.CampaignProgress is { Status: not "running" }, TimeSpan.FromSeconds(24));
@@ -229,6 +247,7 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return false;
             point = new Rect(RenderedSliderInput.LayoutOrigin(window, button), button.Bounds.Size).Center;
+            window.MouseMove(point, RawInputModifiers.None);
             return window.InputHitTest(point) is Visual hit
                 && (ReferenceEquals(button, hit) || button.IsVisualAncestorOf(hit));
         });

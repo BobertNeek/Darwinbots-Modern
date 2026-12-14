@@ -364,9 +364,9 @@
               <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
               <Button x:Name="FenSecondaryButton" Click="FenSecondary_Click"/>
               <Button x:Name="FenTreatButton" Click="FenTreat_Click"
-                      ToolTip.Tip="Restore the lit bank’s pigment so its cells can collect more light."/>
+                      AutomationProperties.HelpText="Restore the lit bank’s pigment so its cells can collect more light."/>
               <Button x:Name="FenExportButton" Click="FenExport_Click"
-                      ToolTip.Tip="Transfer energy from the lit bank into its next sample. Leave enough for the colony."/>
+                      AutomationProperties.HelpText="Transfer energy from the lit bank into its next sample. Leave enough for the colony."/>
             </StackPanel>
             <Button x:Name="MissionReturnButton" IsVisible="False" Content="Return to pond" Click="CampaignPond_Click"/>
             <Button x:Name="CampaignListButton" IsVisible="False" Content="Choose mission" Click="Campaign_Click"/>

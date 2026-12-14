@@ -51,7 +51,7 @@ public sealed partial class MainWindow
             var remaining = fen.TreatmentLimit - (east ? fen.EastTreatments : fen.WestTreatments);
             FenTreatButton.IsEnabled = remaining > 0;
             FenTreatButton.Content = remaining > 0
-                ? $"Treat · {fen.TreatmentCost:N0} E · {remaining} left"
+                ? $"Restore pigment · {fen.TreatmentCost:N0} E · {remaining} left"
                 : "No treatments left here";
 
             var draw = east ? fen.EastDrawSize : fen.WestDrawSize;
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
             FenExportButton.Content = draw == 0 ? "Both samples shipped"
                 : needsPair ? "Raise a pair on the east bank"
                 : charge < draw ? $"Collecting · {charge:N0} / {draw:N0} E"
-                : $"Draw {draw:N0} E";
+                : $"Draw {draw:N0} E for sample";
         }
     }
 
@@ -100,8 +100,8 @@ public sealed partial class MainWindow
                 "arrival" => "Open the marsh to treat both banks for 600 E each. Then manage the lamp and renew pigment as it fades.",
                 "cultivate" => $"West {fen.WestLiving} cells · {fen.WestReserve:N0} E · {fen.WestCrates}/{fen.CratesPerBank} shipped\n"
                     + $"East {fen.EastLiving} cells · {fen.EastReserve:N0} E · {fen.EastCrates}/{fen.CratesPerBank} shipped\n"
-                    + $"{(fen.LampEast ? "East" : "West")} collector {(fen.LampEast ? fen.EastCharge : fen.WestCharge):N0}/{(fen.LampEast ? fen.EastDrawSize : fen.WestDrawSize):N0} E\n"
-                    + $"Packed {(fen.LampEast ? fen.EastPacked : fen.WestPacked):N0}/{fen.CrateEnergy:N0} E · {(fen.LampEast ? fen.EastPigment : fen.WestPigment):N0} pigment"
+                    + $"{(fen.LampEast ? "East" : "West")} bank · {(fen.LampEast ? fen.EastPigment : fen.WestPigment):N0} pigment\n"
+                    + $"Sample · {(fen.LampEast ? fen.EastPacked : fen.WestPacked):N0} / {fen.CrateEnergy:N0} E packed"
                     + (fen.LocalBirth ? "" : "\nEast needs a locally born daughter."),
                 _ when progress.Objectives?.LightEntryTick is null => "Swim east into the moving light before the first division.",
                 _ => $"Grow the source colony · {fen.WestLiving}/4 relatives.",
