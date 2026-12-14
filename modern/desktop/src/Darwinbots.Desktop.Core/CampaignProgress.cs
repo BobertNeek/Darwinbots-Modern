@@ -69,7 +69,9 @@ public sealed record DividedFenProgress(
     [property: JsonPropertyName("west_edge")] float WestEdge = 0,
     [property: JsonPropertyName("station_x")] float StationX = 0,
     [property: JsonPropertyName("east_edge")] float EastEdge = 0,
-    [property: JsonPropertyName("route")] string? Route = null);
+    [property: JsonPropertyName("route")] string? Route = null,
+    [property: JsonPropertyName("west_available")] ulong WestAvailable = 0,
+    [property: JsonPropertyName("east_available")] ulong EastAvailable = 0);
 
 public sealed record DividedFenAction(
     [property: JsonPropertyName("kind")] string Kind,

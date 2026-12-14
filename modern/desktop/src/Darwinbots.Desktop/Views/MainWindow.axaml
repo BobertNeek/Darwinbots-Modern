@@ -347,6 +347,11 @@
               <Setter Property="BorderBrush" Value="#3F6962"/>
               <Setter Property="CornerRadius" Value="6"/>
             </Style>
+            <Style Selector="Button.lampOn:disabled /template/ ContentPresenter">
+              <Setter Property="Background" Value="#373722"/>
+              <Setter Property="BorderBrush" Value="#A48650"/>
+              <Setter Property="Foreground" Value="#FFDA88"/>
+            </Style>
           </Border.Styles>
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="8">
@@ -361,8 +366,10 @@
             <StackPanel x:Name="FenActions" IsVisible="False" Spacing="3">
               <ComboBox x:Name="FenDonorSelector" IsVisible="False" HorizontalAlignment="Stretch"
                         AutomationProperties.Name="Choose an expedition daughter"/>
-              <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
-              <Button x:Name="FenSecondaryButton" Click="FenSecondary_Click"/>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
+                <Button x:Name="FenSecondaryButton" Grid.Column="1" Click="FenSecondary_Click"/>
+              </Grid>
               <Button x:Name="FenTreatButton" Click="FenTreat_Click"
                       AutomationProperties.HelpText="Restore the lit bank’s pigment so its cells can collect more light."/>
               <Button x:Name="FenExportButton" Click="FenExport_Click"

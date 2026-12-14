@@ -32,6 +32,14 @@ Drag open water to pan. Scroll to zoom. Double-click a swimmer to follow it. Use
 
 Change these bindings in **Settings**.
 
+### Reading the Fen station
+
+The moving dot tracks your daughter. North is shorter. South lets you draw extra energy from the source colony at the station. Use **Trim bearing** if she stops making progress toward the east bank.
+
+After you open the marsh, the gold label shows which bank has the lamp. The small bar below each pair of vials shows the charge available for the next draw. Draw when it fills. A full vial means one sample has shipped. Give both banks time in the light, and restore pigment before it runs out.
+
+Treatments and draws can only spend a cell’s energy above 240. Finish with two samples from each bank, at least three western cells and an eastern pair. If the east is down to one cell when the last sample ships, give it enough light to divide again.
+
 ## Simulation speed
 
 The speed button cycles through 1×, 5×, 20× and Max. Mission time at 1× advances five cycles per second. Pause and **Step** to see one decision at a time.

@@ -169,19 +169,21 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                             // shift Treat, even when a bank runs out of cartridges.
                             await WaitFor(() => window.FenActions.IsEffectivelyVisible);
                             window.UpdateLayout();
+                            Assert.Equal(fen.LampEast, window.FenPrimaryButton.IsEnabled);
+                            Assert.NotEqual(fen.LampEast, window.FenSecondaryButton.IsEnabled);
                             var position = RenderedSliderInput.LayoutOrigin(window, window.FenTreatButton);
                             if (treatmentPosition is { } original)
                                 Assert.Equal(original, position);
                             else
                                 treatmentPosition = position;
                             var charge = fen.LampEast ? fen.EastCharge : fen.WestCharge;
-                            var reserve = fen.LampEast ? fen.EastReserve : fen.WestReserve;
+                            var available = fen.LampEast ? fen.EastAvailable : fen.WestAvailable;
                             var living = fen.LampEast ? fen.EastLiving : fen.WestLiving;
                             var shipped = fen.LampEast ? fen.EastCrates : fen.WestCrates;
                             var draw = fen.LampEast ? fen.EastDrawSize : fen.WestDrawSize;
                             var pigment = fen.LampEast ? fen.EastPigment : fen.WestPigment;
                             var doses = fen.LampEast ? fen.EastTreatments : fen.WestTreatments;
-                            if (pigment < 280 && doses < fen.TreatmentLimit && reserve >= fen.TreatmentCost + (ulong)living * 240)
+                            if (pigment < 280 && doses < fen.TreatmentLimit && available >= fen.TreatmentCost)
                             {
                                 await Act("FenTreatButton");
                                 try
@@ -198,7 +200,7 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                                 break;
                             }
                             if (shipped < fen.CratesPerBank && draw > 0 && charge >= draw
-                                && reserve >= charge + (ulong)living * 240
+                                && available >= draw
                                 && (!fen.LampEast || fen.LocalBirth && living >= 2))
                             {
                                 await Act("FenExportButton");
