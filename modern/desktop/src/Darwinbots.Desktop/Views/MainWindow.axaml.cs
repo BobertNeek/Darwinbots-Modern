@@ -3751,7 +3751,7 @@ public sealed partial class MainWindow : Window
         double baseMs;
         if (_limitMode)
             baseMs = fpsLimit > 0 ? Math.Max(67.0, 1000.0 / fpsLimit) : 67.0;
-        else if (_turbo || _maximumSpeed)
+        else if (_turbo || _maximumSpeed || _session?.LatestSnapshot.GpuTurboActive == true)
             baseMs = 1.0;
         else
             baseMs = fpsLimit > 0 ? 1000.0 / fpsLimit : 16.0;
@@ -5440,6 +5440,7 @@ public sealed partial class MainWindow : Window
             if (_windowClosed || !ReferenceEquals(_session, session)) return;
             _gpuTurboBatch = 32;
             var snapshot = session.LatestSnapshot;
+            UpdateRunTimerInterval();
             UpdateGpuTurboButtons(snapshot);
             _viewModel.PresentComputeBackend(snapshot);
             _viewModel.Status = snapshot.GpuTurboActive

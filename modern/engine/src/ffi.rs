@@ -1068,6 +1068,7 @@ fn db_engine_command_batch_impl(
             matches!(
                 command,
                 EngineCommand::Tick { .. }
+                    | EngineCommand::SetNativeRestartSeed { .. }
                     | EngineCommand::NativeRedraw { .. }
                     | EngineCommand::SetPlayerBotPointer { .. }
                     | EngineCommand::SetPlayerBotTargets { .. }
@@ -1078,8 +1079,28 @@ fn db_engine_command_batch_impl(
         let mut results = Vec::with_capacity(batch.commands.len());
         for command in &batch.commands {
             let value = match command {
-                EngineCommand::Tick { count, .. } => engine
-                    .tick_gpu_turbo(*count)
+                EngineCommand::Tick {
+                    count,
+                    capture_deaths,
+                    capture_graph_samples,
+                    console_focuses,
+                    ..
+                } => engine.tick_gpu_turbo(*count).map(|_| {
+                    if *capture_deaths || *capture_graph_samples || !console_focuses.is_empty() {
+                        serde_json::json!({
+                            "death_records": [],
+                            "graph_samples": [],
+                            "console_activations": [],
+                        })
+                    } else {
+                        serde_json::Value::Null
+                    }
+                }),
+                EngineCommand::SetNativeRestartSeed {
+                    seed,
+                    skin_timer_seconds,
+                } => engine
+                    .set_native_restart_inputs(*seed, *skin_timer_seconds)
                     .map(|_| serde_json::Value::Null),
                 EngineCommand::NativeRedraw { .. } => Ok(serde_json::Value::Null),
                 EngineCommand::SetPlayerBotPointer { .. }
@@ -5119,5 +5140,61 @@ mod tests {
                 assert_eq!(SaveFile::encode(&engine).unwrap(), before);
             }
         }
+    }
+
+    #[test]
+    fn gpu_turbo_tick_batch_with_restart_seed_stays_on_fast_path() {
+        let mut engine = Engine::new(EngineConfig::default()).unwrap();
+        let dna = LegacyDna::parse("cond *.nrg 1000 > start 10 .up store stop end").unwrap();
+        for _ in 0..12 {
+            engine.spawn(dna.clone()).unwrap();
+        }
+        let (status, _) = classic_test_batch(
+            &mut engine,
+            serde_json::json!([{"type":"set_gpu_turbo_mode","enabled":true}]),
+        );
+        assert_eq!(status, DbStatus::Ok);
+        assert!(engine.is_gpu_turbo_active());
+
+        // Warm one batch, then verify the exact Desktop FFI batch shape
+        // ([set_native_restart_seed, tick]) stays on the in-place GPU fast path
+        // without tearing down and recompiling the Vulkan pipeline.
+        let (status, payload) = classic_test_batch(
+            &mut engine,
+            serde_json::json!([
+                {"type":"set_native_restart_seed","seed":12345},
+                {"type":"tick","count":64}
+            ]),
+        );
+        assert_eq!(status, DbStatus::Ok);
+        let parsed: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(parsed["backend"], "GpuTurbo");
+        assert_eq!(parsed["tick"], 64);
+
+        let started = std::time::Instant::now();
+        for step in 0..4u64 {
+            let (status, payload) = classic_test_batch(
+                &mut engine,
+                serde_json::json!([
+                    {"type":"set_native_restart_seed","seed":12346 + step},
+                    {"type":"tick","count":64}
+                ]),
+            );
+            assert_eq!(status, DbStatus::Ok);
+            let parsed: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(parsed["backend"], "GpuTurbo");
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(engine.snapshot().tick, 64 * 5);
+        assert!(
+            elapsed.as_secs_f64() < 3.0,
+            "256 GPU ticks across 4 FFI batches took {:.3}s (expected in-place fast path, not pipeline rebuild)",
+            elapsed.as_secs_f64()
+        );
+        eprintln!(
+            "FFI GPU Turbo fast path: 256 ticks (4x64 with set_native_restart_seed) in {:.3}s ({:.1} TPS)",
+            elapsed.as_secs_f64(),
+            256.0 / elapsed.as_secs_f64().max(1e-6)
+        );
     }
 }
