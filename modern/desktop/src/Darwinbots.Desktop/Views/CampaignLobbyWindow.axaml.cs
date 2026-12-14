@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
@@ -16,7 +17,7 @@ public sealed partial class CampaignLobbyWindow : Window
         using var stream = AssetLoader.Open(new Uri("avares://Darwinbots.Desktop/Assets/Microscopy/missions.png"));
         return new Bitmap(stream);
     });
-    private bool _fromHome;
+    private string _contextHint = "Your pond waits here while you play. Return from the mission menu.";
 
     internal CampaignLobbyWindow(IReadOnlyList<CampaignMission> missions, Size ownerSize)
     {
@@ -63,19 +64,36 @@ public sealed partial class CampaignLobbyWindow : Window
         };
     }
 
-    internal void ShowProgress(MissionJournal journal, bool fromHome = false)
+    internal void ShowProgress(MissionJournal journal, bool fromHome = false, CampaignProgress? attempt = null)
     {
-        _fromHome = fromHome;
-        if (fromHome) BackToPond.Content = "Back";
+        if (fromHome)
+        {
+            BackToPond.Content = "Back";
+            _contextHint = "Choose your founder’s traits before the first cycle.";
+        }
+        else if (attempt is not null)
+        {
+            BackToPond.Content = attempt.IsFinished ? "Back to results" : "Back to mission";
+            _contextHint = attempt.IsFinished
+                ? "Choose another mission, or return to the results to try a different design."
+                : "Starting a mission replaces the current attempt.";
+        }
         var count = 0;
-        var next = -1;
+        int? current = null;
+        int? firstOpen = null;
+        int? nextOpen = null;
         for (var i = 0; i < MissionList.ItemCount; i++)
         {
             if (MissionList.Items[i] is not ListBoxItem { Tag: CampaignMission mission, Content: StackPanel content } item)
                 continue;
+            if (mission.Id == attempt?.Scenario) current = i;
             if (!journal.HasCleared(mission))
             {
-                if (next < 0 && mission.CanStart) next = i;
+                if (mission.CanStart)
+                {
+                    firstOpen ??= i;
+                    if (current is not null && i > current) nextOpen ??= i;
+                }
                 continue;
             }
             count++;
@@ -85,7 +103,10 @@ public sealed partial class CampaignLobbyWindow : Window
             AutomationProperties.SetName(item, $"{mission.Title}, {state.Text}");
         }
         ProgressText.Text = $"{count} / {MissionList.ItemCount} cleared";
-        if (next >= 0) MissionList.SelectedIndex = next;
+        // Continue forward after a win, wrapping to any earlier mission still open.
+        MissionList.SelectedIndex = attempt?.Status == "won"
+            ? nextOpen ?? firstOpen ?? current ?? 0
+            : current ?? firstOpen ?? 0;
         MissionList_SelectionChangedCore();
         if (journal.Error is { } error) MissionStatus.Text = error;
     }
@@ -114,9 +135,7 @@ public sealed partial class CampaignLobbyWindow : Window
         MissionObjective.Text = mission.Objective;
         RestrictionsHeading.IsVisible = RestrictionsText.IsVisible = mission.Restrictions is not null;
         RestrictionsText.Text = mission.Restrictions;
-        MissionStatus.Text = mission.UnavailableReason ?? (_fromHome
-            ? "Choose your founder’s traits before the first cycle."
-            : "Your pond waits here while you play. Return from the mission menu.");
+        MissionStatus.Text = mission.UnavailableReason ?? _contextHint;
         StartMission.IsEnabled = mission.CanStart;
     }
 

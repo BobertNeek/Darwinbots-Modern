@@ -110,16 +110,18 @@ public sealed partial class WorldViewport
         if (run.Fen is { StationX: > 0 } fen)
         {
             Mark(fen.WestEdge, "West bank", false);
-            if (fen.Phase is "crossing" or "station") Mark(fen.StationX, "Field station", true);
+            if (fen.Phase is "crossing" or "station")
+                Mark(fen.StationX, "Field station", true, fen.Route);
             Mark(fen.EastEdge, "East bank", fen.Phase is "final_reach" or "arrival");
         }
 
-        void Mark(double worldX, string text, bool goal)
+        void Mark(double worldX, string text, bool goal, string? passage = null)
         {
             var x = worldX * ScaleX * _zoom + _pan.X;
             if (x < 0 || x > Bounds.Width) return;
-            context.DrawLine(goal ? LampEdge : MarkerLight, new Point(x, 0), new Point(x, Bounds.Height));
-            var y = run.Fen is { Route: "south" } && !goal ? Bounds.Height * .48 : Bounds.Height * .30;
+            var y = Bounds.Height * (passage == "south" ? .72 : run.Fen is { Route: "south" } && !goal ? .48 : .30);
+            context.DrawLine(goal ? LampEdge : MarkerLight, new Point(x, passage == "south" ? y : 0),
+                new Point(x, passage == "north" ? y : Bounds.Height));
             MissionCaption(context, text, goal ? MissionGold : MissionMint, new Point(x, y));
         }
     }
@@ -205,7 +207,7 @@ public sealed partial class WorldViewport
         }
     }
 
-    private Rect MissionCaption(DrawingContext context, string value, IBrush color, Point target)
+    private FormattedText MissionText(string value, IBrush color)
     {
         if (!_missionText.TryGetValue((value, color), out var text))
         {
@@ -213,6 +215,12 @@ public sealed partial class WorldViewport
                 new Typeface(DesktopFonts.Body, FontStyle.Normal, FontWeight.SemiBold), 12.5, color);
             _missionText[(value, color)] = text;
         }
+        return text;
+    }
+
+    private Rect MissionCaption(DrawingContext context, string value, IBrush color, Point target)
+    {
+        var text = MissionText(value, color);
         var width = text.Width + 18;
         var x = Math.Clamp(target.X - width * .5, 6, Math.Max(6, Bounds.Width - width - 6));
         var y = Math.Clamp(target.Y - 12, 7, Math.Max(7, Bounds.Height - 32));

@@ -105,6 +105,7 @@ public sealed class PondPlayRenderedTests
             {
                 Click(home, home.MissionsButton);
                 var lobby = Assert.Single(home.OwnedWindows.OfType<CampaignLobbyWindow>());
+                Assert.Equal("Back", lobby.BackToPond.Content);
                 for (var i = 0; i < index; i++) RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.True(lobby.StartMission.IsEnabled);
                 Capture(lobby, $"09-{id}-brief");
@@ -177,9 +178,13 @@ public sealed class PondPlayRenderedTests
                 Click(pond, pond.CampaignListButton);
                 var next = Assert.Single(pond.OwnedWindows.OfType<CampaignLobbyWindow>());
                 Assert.StartsWith("1 / 6", next.ProgressText.Text);
-                Assert.NotEqual(index, next.MissionList.SelectedIndex);
+                Assert.Equal(index + 1, next.MissionList.SelectedIndex);
+                Assert.Equal("Back to results", next.BackToPond.Content);
                 Capture(next, $"13-{id}-cleared");
                 Click(next, next.BackToPond);
+                Assert.True(pond.CampaignListButton.IsEffectivelyVisible);
+                Assert.Equal(id, Progress().Scenario);
+                Assert.Equal("won", Progress().Status);
                 if (id == "pandemic")
                 {
                     Assert.True(pond.MissionReturnButton.IsEffectivelyVisible);

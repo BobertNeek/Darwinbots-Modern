@@ -649,6 +649,13 @@ public sealed partial class WorldViewport
         var shadowRect = new RoundedRect(new Rect(rect.X + 2.5, rect.Y + 3.0, rect.Width, rect.Height), corner);
         context.DrawRectangle(BarrierShadowBrush, null, shadowRect);
 
+        if (_snapshot.CampaignProgress?.Fen is { StationX: > 0 } fen
+            && obstacle.Minimum[0] < fen.StationX && obstacle.Maximum[0] > fen.StationX)
+        {
+            DrawFenStation(context, rounded, fen, selected);
+            return;
+        }
+
         // Frosted mineral-glass gradient body
         var alpha = isTransparentGlass
             ? (byte)Math.Clamp(obstacle.Opacity * 95f, 38f, 110f)

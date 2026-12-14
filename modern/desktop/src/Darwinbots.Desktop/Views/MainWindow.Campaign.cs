@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         var resumeOnCancel = _bioLabHudActive && _runTimer.IsEnabled;
         if (resumeOnCancel) Pause_Click(this, new RoutedEventArgs());
         var lobby = new CampaignLobbyWindow(missions, ClientSize);
-        lobby.ShowProgress(Journal);
+        lobby.ShowProgress(Journal, attempt: owner.LatestSnapshot.CampaignProgress);
         try
         {
             if (await lobby.ShowDialog<CampaignMission?>(this) is not { } mission) return;

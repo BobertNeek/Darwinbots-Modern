@@ -44,6 +44,7 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                 RenderedSliderInput.Click(window, window.Hud.BioLabMenuButton);
                 RenderedSliderInput.Click(window, window.Hud.Missions);
                 var lobby = Assert.Single(window.OwnedWindows.OfType<CampaignLobbyWindow>());
+                Assert.Equal("Back to pond", lobby.BackToPond.Content);
                 for (var item = 1; item < Named<ListBox>(lobby, "MissionList").ItemCount; item++)
                     RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Divided Fen", Named<TextBlock>(lobby, "MissionTitle").Text);
@@ -82,6 +83,8 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                     var fen = Assert.IsType<DividedFenProgress>(progress.Fen);
                     if (seen.Add(fen.Phase))
                         PondPlayRenderedTests.Capture(window, $"16-fen-{route}-{fen.Phase}");
+                    if (fen.Phase == "cultivate" && fen.WestCrates + fen.EastCrates > 0 && seen.Add("shipped"))
+                        PondPlayRenderedTests.Capture(window, $"16-fen-{route}-shipped");
                     if (fen.Phase is "crossing" or "station" or "final_reach")
                     {
                         Assert.Equal(route, fen.Route);
@@ -102,6 +105,12 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                             File.WriteAllText(Path.Combine(folder, $"timed-fen-{route}.txt"),
                                 $"{route} cleared in {snapshot.Tick} cycles with {actions} field controls, {clock.Elapsed.TotalSeconds:F1}s.");
                         if (timed) Assert.InRange(clock.Elapsed, TimeSpan.FromMinutes(10), TimeSpan.FromHours(1));
+                        await Click(window, "CampaignListButton");
+                        var next = Assert.Single(window.OwnedWindows.OfType<CampaignLobbyWindow>());
+                        Assert.Equal("Back to results", next.BackToPond.Content);
+                        Assert.Equal("The Nursery", next.MissionTitle.Text);
+                        await Click(next, "BackToPond");
+                        Assert.True(window.CampaignListButton.IsEffectivelyVisible);
                         return;
                     }
 
