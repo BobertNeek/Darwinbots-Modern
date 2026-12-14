@@ -37,6 +37,9 @@ use std::f32::consts::{PI, TAU};
 const UNITS: f32 = 100.0;
 const FALLBACK_DNA: &str = "start\nstop\nend";
 const MAX_HISTORY_SAMPLES: usize = 2_000;
+// A single long Metal command buffer with thousands of compute passes can
+// exhaust the virtual GPU before it can allocate the next display buffer.
+const METAL_TICKS_PER_SUBMISSION: u32 = 32;
 
 #[derive(Clone)]
 struct GpuSlotOrigin {
@@ -53,6 +56,7 @@ struct GpuSlotOrigin {
 
 pub(crate) struct GpuTurboSession {
     world: ResidentWorld,
+    ticks_per_submission: u32,
     species_map: Vec<SpeciesId>,
     slot_origins: Vec<Option<GpuSlotOrigin>>,
     cpu_to_gpu_slot: HashMap<OrganismId, (u32, u32)>,
@@ -228,9 +232,14 @@ impl Engine {
         };
         let mut remaining = count;
         while remaining > 0 {
-            let batch = remaining.min(BATCH_LIMIT);
+            let batch = remaining.min(session.ticks_per_submission);
             session.world.submit_ticks(batch)?;
             remaining -= batch;
+            if remaining > 0 && session.ticks_per_submission < BATCH_LIMIT {
+                // Let Metal retire the preceding commands. Only the completed
+                // frame below reads data back or publishes to the desktop.
+                session.world.synchronize()?;
+            }
         }
         self.publish_gpu_turbo_snapshot()
     }
@@ -704,6 +713,11 @@ impl Engine {
         let adapter_label = format!("{} ({})", receipt.name, receipt.backend);
 
         Ok(GpuTurboSession {
+            ticks_per_submission: if receipt.backend == "Metal" {
+                METAL_TICKS_PER_SUBMISSION
+            } else {
+                BATCH_LIMIT
+            },
             world,
             species_map,
             slot_origins,
@@ -1664,7 +1678,7 @@ end
         assert_eq!(engine.snapshot().obstacles.len(), 1);
         assert_eq!(engine.snapshot().biomes.len(), 1);
 
-        // Run 256 ticks on GPU in one batch!
+        // Run one 256-cycle frame, including the bounded path on Metal.
         let started = std::time::Instant::now();
         engine.tick_many(256).unwrap();
         let elapsed = started.elapsed();
@@ -1734,6 +1748,25 @@ end
         let saved = SaveFile::encode(&engine).unwrap();
         let restored = SaveFile::decode(&saved).unwrap();
         assert_eq!(restored.snapshot().tick, gpu_snap.tick + 10);
+    }
+
+    #[test]
+    fn bounded_gpu_submissions_publish_one_complete_frame_including_the_tail() {
+        let mut engine = make_live_pond();
+        engine.set_gpu_turbo_mode(true).unwrap();
+        let session = engine.gpu_turbo.as_mut().unwrap();
+        // Exercise the Metal schedule on every adapter, including Vulkan CI.
+        session.ticks_per_submission = METAL_TICKS_PER_SUBMISSION;
+        let before = session.world.io();
+        let ticks = 2 * METAL_TICKS_PER_SUBMISSION + 1;
+        engine.tick_many(ticks).unwrap();
+        let after = engine.gpu_turbo.as_ref().unwrap().world.io();
+        assert_eq!(engine.snapshot().tick, u64::from(ticks));
+        assert_eq!(after.submitted_tick_requests - before.submitted_tick_requests, u64::from(ticks));
+        assert_eq!(after.simulation_submissions - before.simulation_submissions, 3);
+        assert_eq!(after.frame_reads - before.frame_reads, 1);
+        assert_eq!(after.maps - before.maps, 1);
+        assert_eq!(after.waits - before.waits, 3);
     }
 
     #[test]

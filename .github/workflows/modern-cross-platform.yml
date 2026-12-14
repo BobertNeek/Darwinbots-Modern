@@ -57,8 +57,9 @@ jobs:
           DARWINBOTS_GPU_FFI_TRACE: ${{ runner.os == 'Windows' && '1' || '0' }}
         shell: pwsh
         run: |
-          # The Windows hosted adapter can crash when several FFI tests initialize it at once.
-          if ($IsWindows) { $env:RUST_TEST_THREADS = '1' }
+          # The hosted graphics adapters share a small resource budget. Each
+          # GPU test owns a device, including those using software Vulkan.
+          $env:RUST_TEST_THREADS = '1'
           cargo test --release --workspace --no-fail-fast
           exit $LASTEXITCODE
       - name: Diagnose Windows GPU FFI test failures

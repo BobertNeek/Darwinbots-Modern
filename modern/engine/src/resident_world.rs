@@ -771,6 +771,14 @@ impl ResidentWorld {
                 }
             }));
         }
+        {
+            let sink = Arc::clone(&uncaptured_error);
+            device.set_device_lost_callback(move |reason, message| {
+                if let Ok(mut guard) = sink.lock() {
+                    guard.get_or_insert_with(|| format!("resident device lost ({reason:?}): {message}"));
+                }
+            });
+        }
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let both: Vec<_> = bodies.iter().chain(&bodies).copied().collect();
         let bodies = init(
