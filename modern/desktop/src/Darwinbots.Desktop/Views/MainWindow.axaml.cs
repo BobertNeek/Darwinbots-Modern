@@ -4943,24 +4943,26 @@ public sealed partial class MainWindow : Window
         // A recovered pending checkpoint already contains the completed cycle.
         if (session.LatestSnapshot.OrdinaryRestartPending)
             await session.FinishOrdinaryRestartAsync();
-        var requiresOriginalSource = session.LatestSnapshot.NativeCycle.HasValue
+        var requiresOriginalSource = !session.LatestSnapshot.GpuTurboActive
+            && session.LatestSnapshot.NativeCycle.HasValue
             && await session.HasUnresolvedNativeRepopulationSourcesAsync();
         while (count > 0 && !_simulationFileCommandInFlight && !_graphResetModalInFlight)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var before = session.LatestSnapshot;
-            if (before.GpuTurboActive)
-            {
-                var gpuBatch = Math.Min(count, 512u);
-                await session.StepAsync(gpuBatch, cancellationToken);
-                count -= gpuBatch;
-                continue;
-            }
             if (_lastAutomaticSaveTick is { } savedTick && before.Tick < savedTick)
                 _lastAutomaticSaveTick = null;
             var interval = _liveEnvironment.Recording?.AutosaveInterval ?? 0;
             var checkpointBoundary = CycleAutosavePolicy.LimitBatch(before.Tick, uint.MaxValue, _safemodeBackup,
                 interval, before.LocalMode, before.NativeCycle);
+            if (before.GpuTurboActive)
+            {
+                var gpuBatch = Math.Min(Math.Min(count, 512u), checkpointBoundary);
+                await session.StepAsync(gpuBatch, cancellationToken);
+                count -= gpuBatch;
+                await SaveScheduledCheckpointAsync(session, interval);
+                continue;
+            }
             // With restart enabled, let the host retain the completed cycle
             // before another engine tick can consume the pending restart.
             var observesOrdinaryRestart = before.OrdinaryRestartAvailable && before.OrdinaryRestartOnExtinction;
@@ -5029,10 +5031,8 @@ public sealed partial class MainWindow : Window
             var after = session.LatestSnapshot;
             if (recordConsole)
                 _nativeConsoleObservers.RemoveWhere(window => !window.RecordNativeCycle(after, before.Tick, terminalFrames));
-            if (!deferRedraw && _lastAutomaticSaveTick != after.Tick
-                && (CycleAutosavePolicy.IsDue(after.Tick, _safemodeBackup, interval, after.LocalMode, after.NativeCycle)
-                    || IsTimedAutosaveDue(DateTimeOffset.UtcNow)))
-                await SaveAutomaticCheckpointAsync();
+            if (!deferRedraw)
+                await SaveScheduledCheckpointAsync(session, interval);
             if (deferGraphFeed && after.Tick != tickBeforeBoundary && _toolWindows.WantsNativeGraphSamples
                 && await session.FeedNativeGraphSampleAsync(_toolWindows.GraphSampling, dueOnly: true,
                     cancellationToken: cancellationToken) is { } boundarySample)
@@ -5483,10 +5483,29 @@ public sealed partial class MainWindow : Window
         try
         {
             if (_windowClosed || !ReferenceEquals(_session, session)) return;
-            await session.SetGpuTurboModeAsync(targetEnabled);
+            var selected = _viewModel.SelectedKey;
+            var following = Viewport.IsFollowing;
+            var keys = new List<OrganismKey>();
+            if (selected is { } primary) keys.Add(primary);
+            keys.AddRange(_playerBotHighlights);
+            var mapped = await session.SwitchTurboAndTrackAsync(targetEnabled, keys);
             if (_windowClosed || !ReferenceEquals(_session, session)) return;
             _gpuTurboBatch = 32;
             var snapshot = session.LatestSnapshot;
+            if (keys.Count > 0)
+            {
+                var focus = selected.HasValue ? mapped[0] : null;
+                _playerBotHighlights.Clear();
+                foreach (var key in mapped.Skip(selected.HasValue ? 1 : 0))
+                    if (key is { } highlight) _playerBotHighlights.Add(highlight);
+                _viewModel.Update(snapshot, _runtimeClock.Elapsed, _activeCostMultiplier);
+                Viewport.SetSnapshot(snapshot);
+                if (focus is { } target) _viewModel.Select(target);
+                else _viewModel.ClearSelection();
+                Viewport.SelectKeys(_playerBotHighlights, focus);
+                if (following) Viewport.FollowKey(focus);
+                PresentSelection();
+            }
             UpdateRunTimerInterval();
             UpdatePondPlayback(snapshot);
             _viewModel.PresentComputeBackend(snapshot);

@@ -4944,7 +4944,12 @@ impl Engine {
         // never a newly born occupant of a reused slot.
         self.player_bot.focus = focus.filter(|id| self.slots.get(*id).is_ok());
         self.player_bot_input.highlights = highlights;
-        self.publish_snapshot();
+        if self.is_gpu_turbo_active() {
+            // The live GPU frame owns the positions and ids until the next tick.
+            self.snapshot.player_bot.focus = self.player_bot.focus.and_then(|id| self.live_display_id(id));
+        } else {
+            self.publish_snapshot();
+        }
     }
 
     fn transfer_player_bot_focus_after_death(&mut self, id: OrganismId) {

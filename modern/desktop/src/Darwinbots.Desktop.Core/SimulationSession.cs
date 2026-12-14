@@ -600,6 +600,18 @@ public sealed class SimulationSession : IAsyncDisposable
             _capabilitiesBackend = null;
         }, cancellationToken);
 
+    public Task<OrganismKey?[]> SwitchTurboAndTrackAsync(bool enabled, IReadOnlyList<OrganismKey> track,
+        CancellationToken cancellationToken = default)
+    {
+        var keys = track.ToArray();
+        return EnqueueValue(engine =>
+        {
+            var translated = engine.SetGpuTurboModeAndTrack(enabled, keys);
+            _capabilitiesBackend = null;
+            return translated;
+        }, cancellationToken);
+    }
+
     public Task AddObstacleAsync(ObstacleSnapshot obstacle, CancellationToken cancellationToken = default) =>
         Enqueue(engine => engine.AddObstacle(obstacle), cancellationToken);
 

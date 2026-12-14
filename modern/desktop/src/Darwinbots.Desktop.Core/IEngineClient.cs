@@ -128,6 +128,11 @@ public interface IEngineClient : IDisposable
     void SwitchBackend(string backend);
     void SetGpuTurboMode(bool enabled) =>
         throw new NotSupportedException("Live GPU Turbo Mode is unavailable in this engine client.");
+    OrganismKey?[] SetGpuTurboModeAndTrack(bool enabled, IReadOnlyList<OrganismKey> track)
+    {
+        SetGpuTurboMode(enabled);
+        return track.Select(key => (OrganismKey?)key).ToArray();
+    }
     void SyncGpuTurbo() { }
     void AddObstacle(ObstacleSnapshot obstacle);
     (int Added, Db2ShapeDriftOptions Drift)? AddNativePolarIce() => null;

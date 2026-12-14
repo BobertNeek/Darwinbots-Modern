@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 using Darwinbots.Desktop.Services;
+using Darwinbots.Desktop.ViewModels;
 using Darwinbots.Desktop.Views;
 using Xunit;
 
@@ -744,8 +745,17 @@ public sealed class PondPlayRenderedTests
                     await Until(() => !session.LatestSnapshot.GpuTurboActive && hud.BioLabGpuTurboPondButton.IsEnabled,
                         () => hud.Notice.Text, 50);
                     Assert.Equal(cut.Population + 1, session.LatestSnapshot.Population);
-                    Assert.Contains("17", await session.ExportDnaAsync(clone.Slot, clone.Generation));
+                    var model = Assert.IsType<MainWindowViewModel>(pond.DataContext);
+                    var onCpu = Assert.IsType<OrganismKey>(model.SelectedKey);
+                    Assert.True(pond.Viewport.IsFollowing);
+                    Assert.Contains("17", await session.ExportDnaAsync(onCpu.Slot, onCpu.Generation));
                     Assert.Equal(cut.Tick, session.LatestSnapshot.Tick);
+                    Click(pond, hud.BioLabGpuTurboPondButton);
+                    await Until(() => session.LatestSnapshot.GpuTurboActive && hud.BioLabGpuTurboPondButton.IsEnabled,
+                        () => hud.Notice.Text, 50);
+                    var backOnGpu = Assert.IsType<OrganismKey>(model.SelectedKey);
+                    Assert.True(pond.Viewport.IsFollowing);
+                    Assert.Contains("17", await session.ExportDnaAsync(backOnGpu.Slot, backOnGpu.Generation));
                 }
                 Click(pond, hud.Step);
                 await Until(() => session.LatestSnapshot.Tick == cut.Tick + 1, () => hud.Notice.Text);

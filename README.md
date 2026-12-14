@@ -36,7 +36,11 @@ Change these bindings in **Settings**.
 
 The speed button cycles through 1×, 5×, 20× and Max. Mission time at 1× advances five cycles per second. Pause and **Step** to see one decision at a time.
 
-**GPU Turbo** switches a live sandbox to the parallel simulation. Switch it off to continue on CPU. The two simulations can produce different outcomes. Small populations may run faster on CPU. The game shows measured cycles per second during play. Scored missions use the CPU rules. The GPU simulation supports up to 64 living species and 16 of each kind of world feature (barriers, habitat zones and teleporters). A switch that exceeds those limits leaves your pond on CPU.
+**GPU Turbo** runs the sandbox at Max. You can switch it on or off while following a swimmer. The camera stays with that cell as long as it lives. Pause and use **Step** for a closer look.
+
+Check the cycles per second (TPS) beside the population count. Small ponds can run faster on CPU. GPU Turbo runs cells in parallel, so outcomes can differ. Scored missions use the CPU rules.
+
+Turbo supports up to 64 living species, 16 barriers, 16 habitat zones and 16 teleporters. If a pond exceeds those limits, it stays on CPU.
 
 ## Compatibility
 

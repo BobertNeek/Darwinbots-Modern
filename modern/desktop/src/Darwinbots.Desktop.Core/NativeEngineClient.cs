@@ -631,12 +631,18 @@ public sealed partial class NativeEngineClient : IEngineClient
         ExecuteBatch(new { version = 1, commands = new[] { new { type = "switch_backend", backend } } }, "switch backend");
     }
 
-    public void SetGpuTurboMode(bool enabled)
+    public void SetGpuTurboMode(bool enabled) => SetGpuTurboModeAndTrack(enabled, []);
+
+    public OrganismKey?[] SetGpuTurboModeAndTrack(bool enabled, IReadOnlyList<OrganismKey> track)
     {
         EnsureAlive();
-        ExecuteBatch(
-            new { version = 1, commands = new[] { new { type = "set_gpu_turbo_mode", enabled } } },
-            enabled ? "enable GPU Turbo Mode" : "disable GPU Turbo Mode");
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "set_gpu_turbo_mode", enabled, track = track.Select(key => OrganismPayload(key)) } },
+        }, enabled ? "enable GPU Turbo Mode" : "disable GPU Turbo Mode");
+        return result.GetProperty("results")[0].GetProperty("tracked").EnumerateArray()
+            .Select(key => key.ValueKind == JsonValueKind.Null ? (OrganismKey?)null : ReadKey(key)).ToArray();
     }
 
     public void SyncGpuTurbo()

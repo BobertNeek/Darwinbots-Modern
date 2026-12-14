@@ -55,6 +55,10 @@ pub(crate) struct GpuTurboSession {
     world: ResidentWorld,
     species_map: Vec<SpeciesId>,
     slot_origins: Vec<Option<GpuSlotOrigin>>,
+    cpu_to_gpu_slot: HashMap<OrganismId, (u32, u32)>,
+    // Includes vacant slots, so removing an actor and uploading a new one
+    // cannot give the replacement a key still held by the viewport.
+    checkpoint_generations: Vec<u32>,
     base_engine_tick: u64,
     base_native_cycle: Option<i32>,
     base_births: u64,
@@ -65,6 +69,11 @@ pub(crate) struct GpuTurboSession {
 }
 
 impl GpuTurboSession {
+    fn display_id(&self, id: OrganismId) -> Option<OrganismId> {
+        let &(slot, generation) = self.cpu_to_gpu_slot.get(&id)?;
+        Some(OrganismId::new(slot, generation))
+    }
+
     pub(crate) fn adapter_label(&self) -> &str {
         &self.adapter_label
     }
@@ -115,26 +124,41 @@ impl Engine {
     /// - `false`: downloads the latest GPU state including mutated DNA, reconciles
     ///   it back into CPU `Engine` slots, and resumes full CPU simulation.
     pub fn set_gpu_turbo_mode(&mut self, enabled: bool) -> Result<(), EngineError> {
-        if enabled {
-            if self.gpu_turbo.is_some() {
-                return Ok(());
-            }
-            let session = self.build_gpu_turbo_session()?;
-            self.gpu_turbo = Some(session);
-            if let Err(error) = self.publish_gpu_turbo_snapshot() {
-                self.gpu_turbo = None;
-                return Err(error);
-            }
-            Ok(())
-        } else {
-            if self.gpu_turbo.is_none() {
-                return Ok(());
-            }
-            self.sync_gpu_turbo_to_cpu()?;
-            self.gpu_turbo = None;
-            self.publish_snapshot();
-            Ok(())
+        self.switch_turbo_and_track(enabled, &[]).map(|_| ())
+    }
+
+    /// Carry selections through the switch while both allocators are known.
+    /// Dead targets become empty, even if another cell has reused their slot.
+    pub(crate) fn switch_turbo_and_track(
+        &mut self,
+        enabled: bool,
+        tracked: &[OrganismId],
+    ) -> Result<Vec<Option<OrganismId>>, EngineError> {
+        if enabled == self.is_gpu_turbo_active() {
+            return Ok(tracked.iter().copied().map(Some).collect());
         }
+        if enabled {
+            self.start_gpu_turbo(None)?;
+            return Ok(tracked.iter().map(|&id| self.live_display_id(id)).collect());
+        }
+        self.sync_gpu_turbo_to_cpu()?;
+        let selected = tracked.iter().map(|&id| self.live_cpu_id(id).ok()).collect();
+        self.gpu_turbo = None;
+        self.publish_snapshot();
+        Ok(selected)
+    }
+
+    pub(crate) fn start_gpu_turbo(&mut self, previous: Option<&Engine>) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            return Ok(());
+        }
+        let prior = previous.and_then(|engine| engine.gpu_turbo.as_ref());
+        self.gpu_turbo = Some(self.build_gpu_turbo_session(prior)?);
+        if let Err(error) = self.publish_gpu_turbo_snapshot() {
+            self.gpu_turbo = None;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Sync live GPU Turbo state back into CPU `Engine` storage without leaving
@@ -146,6 +170,14 @@ impl Engine {
         let result = (|| {
             let read = session.world.checkpoint()?;
             let next_origins = self.reconcile_gpu_checkpoint(&session, &read)?;
+            session.checkpoint_generations.clear();
+            session.checkpoint_generations.extend(read.checkpoint.bodies.iter().map(|b| b.generation));
+            session.cpu_to_gpu_slot.clear();
+            for (slot, origin) in next_origins.iter().enumerate() {
+                if let Some(origin) = origin {
+                    session.cpu_to_gpu_slot.insert(origin.cpu_id, (slot as u32, origin.gpu_generation));
+                }
+            }
             session.slot_origins = next_origins;
             Ok(())
         })();
@@ -166,6 +198,15 @@ impl Engine {
             .filter(|origin| origin.gpu_generation == id.generation())
             .map(|origin| origin.cpu_id)
             .ok_or(EngineError::StaleOrganismId)
+    }
+
+    pub(crate) fn live_display_id(&self, id: OrganismId) -> Option<OrganismId> {
+        self.gpu_turbo.as_ref().map_or(Some(id), |session| session.display_id(id))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn turbo_session_start_tick(&self) -> Option<u64> {
+        self.gpu_turbo.as_ref().map(|session| session.base_engine_tick)
     }
 
     pub(crate) fn read_robot_dna_live(
@@ -194,7 +235,7 @@ impl Engine {
         self.publish_gpu_turbo_snapshot()
     }
 
-    fn build_gpu_turbo_session(&self) -> Result<GpuTurboSession, EngineError> {
+    fn build_gpu_turbo_session(&self, prior: Option<&GpuTurboSession>) -> Result<GpuTurboSession, EngineError> {
         for (kind, count) in [
             ("barriers", self.obstacles.len()),
             ("habitats", self.biomes.len()),
@@ -284,7 +325,8 @@ impl Engine {
         };
 
         // The GPU must never grow past the slots available on return to CPU.
-        let capacity = capacity.min(self.config.organism_capacity.max(live_entries.len()).max(1));
+        let capacity = capacity.max(prior.map_or(0, |session| session.capacity))
+            .min(self.config.organism_capacity.max(live_entries.len()).max(1));
 
         let extent = [
             (self.config.world_width / UNITS).clamp(32.0, 1000.0),
@@ -294,6 +336,14 @@ impl Engine {
         let max_radius = max_contact_diameter * 0.5;
 
         let mut bodies = vec![ResidentBody::default(); capacity];
+        if let Some(previous) = prior {
+            // Place survivors in their existing GPU slots before allocating
+            // room for new cells, even if CPU reconciliation compacted them.
+            live_entries.sort_by_key(|(id, _)| !previous.cpu_to_gpu_slot.contains_key(id));
+            for (body, &generation) in bodies.iter_mut().zip(&previous.checkpoint_generations) {
+                body.generation = generation;
+            }
+        }
         let mut slot_dna = vec![0i32; capacity * MUTABLE_DNA_STRIDE];
         let mut slot_ext = vec![0i32; capacity * EXT_STRIDE];
         for row in slot_ext.chunks_exact_mut(EXT_STRIDE) {
@@ -305,7 +355,8 @@ impl Engine {
         let mut next_free = 0usize;
 
         for (cpu_id, robot) in live_entries {
-            let preferred = cpu_id.slot() as usize;
+            let survivor = prior.and_then(|session| session.display_id(cpu_id));
+            let preferred = survivor.unwrap_or(cpu_id).slot() as usize;
             let gpu_slot = if preferred < capacity && bodies[preferred].alive == 0 {
                 preferred
             } else {
@@ -322,7 +373,11 @@ impl Engine {
                 .get(&robot.identity.species)
                 .copied()
                 .unwrap_or(0);
-            let gpu_gen = cpu_id.generation().max(1);
+            let gpu_gen = match survivor {
+                Some(id) if id.slot() as usize == gpu_slot => id.generation(),
+                _ if prior.is_some() => bodies[gpu_slot].generation.wrapping_add(1).max(1),
+                _ => cpu_id.generation().max(1),
+            };
             let lineage_mutations = robot
                 .program
                 .mutation_metadata
@@ -652,6 +707,8 @@ impl Engine {
             world,
             species_map,
             slot_origins,
+            cpu_to_gpu_slot,
+            checkpoint_generations: Vec::new(),
             base_engine_tick: self.tick,
             base_native_cycle: self.native_cycle,
             base_births: self.stats.births,
@@ -828,7 +885,9 @@ impl Engine {
                 species: species_id,
                 founder_name,
                 vegetable,
-                parents: origin.map_or([None, None], |o| o.parents),
+                parents: origin.map_or([None, None], |o| {
+                    o.parents.map(|id| id.and_then(|id| session.display_id(id)))
+                }),
                 parent_absolute_id: origin.map_or(0, |o| o.parent_absolute_id),
                 body,
                 mass: (body as f32 * 0.001 + cell.chloroplasts as f32 * 0.99).max(1.0),
@@ -972,6 +1031,9 @@ impl Engine {
             }
         }
 
+        let mut player_bot = self.player_bot.clone();
+        player_bot.focus = player_bot.focus.and_then(|id| session.display_id(id))
+            .filter(|id| live_cell_gen.get(&id.slot()) == Some(&id.generation()));
         let adapter_label = session.adapter_label.clone();
 
         self.snapshot = Snapshot {
@@ -1003,7 +1065,7 @@ impl Engine {
             ties_enabled: self.ties_enabled,
             robot_fixing_allowed: self.robot_fixing_allowed,
             asexual_reproduction_allowed: self.asexual_reproduction_allowed,
-            player_bot: self.player_bot.clone(),
+            player_bot,
             restriction_options: self.restriction_options.clone(),
             obstacles: self.obstacles.clone(),
             biomes: self.biomes.clone(),
@@ -1638,6 +1700,7 @@ end
         assert!(!live_dna.trim().is_empty());
         for displayed in &gpu_snap.organisms {
             let id = engine.live_cpu_id(displayed.id).unwrap();
+            assert_eq!(engine.live_display_id(id), Some(displayed.id));
             let reconciled = engine.robot_state(id).unwrap();
             assert_eq!(displayed.age, reconciled.counters.age);
             assert_eq!(displayed.phenotype.lineage_id, reconciled.phenotype.lineage_id);
