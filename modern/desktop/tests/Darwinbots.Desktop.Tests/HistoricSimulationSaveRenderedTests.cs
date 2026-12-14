@@ -712,6 +712,11 @@ public sealed class HistoricSimulationSaveRenderedTests
         typeof(TopLevel).GetField("_storageProvider", WindowFields)!.SetValue(window, provider);
         window.Show();
         var timer = WindowField<DispatcherTimer>(window, "_runTimer");
+        // Opening and dismissing a picker reapplies the foreground/background FPS limit.
+        // Keep the timer enabled for pause/resume assertions, but step only on request.
+        void HoldAutomaticSteps(object? sender, EventArgs args) => timer.Interval = TimeSpan.FromHours(1);
+        window.Activated += HoldAutomaticSteps;
+        window.Deactivated += HoldAutomaticSteps;
         timer.Interval = TimeSpan.FromHours(1);
         timer.Start();
         return window;

@@ -1112,7 +1112,7 @@ public sealed class CommercialRoadmapTests
     [Fact]
     public async Task MainWindowKeybindsHudResizeFpsAutosaveLeagueSyncContestAndDaytimeWork()
     {
-        await DesktopTestApplication.Session.Dispatch(() =>
+        await DesktopTestApplication.Session.Dispatch(async () =>
         {
             var prevDoc = GamePreferences.Snapshot;
             try
@@ -1148,6 +1148,7 @@ public sealed class CommercialRoadmapTests
                 // 3. MainWindow runtime fixes
                 var setup = new WorldSetupOptions
                 {
+                    Backend = "Cpu",
                     PreferPondView = true,
                     Species =
                     [
@@ -1157,13 +1158,17 @@ public sealed class CommercialRoadmapTests
                 };
                 var main = new MainWindow([], setup, NativeEngineClientFactory.Instance, new AuditStorageService(), null)
                 {
+                    WindowState = WindowState.Normal,
                     Width = 1280,
                     Height = 820,
                 };
                 try
                 {
                     main.Show();
-                    Dispatcher.UIThread.RunJobs();
+                    var model = Assert.IsType<MainWindowViewModel>(main.DataContext);
+                    for (var i = 0; i < 400 && !model.Status.StartsWith("WORLD READY", StringComparison.Ordinal); i++)
+                        await Task.Delay(15);
+                    Assert.StartsWith("WORLD READY", model.Status);
 
                     // High FPS caps (120 / 144 FPS) are not clamped down to 16ms / 60 FPS
                     GamePreferences.UpdateDisplay(GamePreferences.Display with { GameplayFpsLimit = 120, BackgroundFpsLimit = 120 }, persist: false);
@@ -1192,7 +1197,10 @@ public sealed class CommercialRoadmapTests
                     // HUD mode preserves hidden classic panels on resize & ignores unrelated audio changes
                     main.EnterPond(_ => { });
                     main.Width = 1400;
-                    Dispatcher.UIThread.RunJobs();
+                    for (var i = 0; i < 100 && main.ClientSize.Width != main.Width; i++)
+                        await Task.Delay(10);
+                    Assert.Equal(main.Width, main.ClientSize.Width);
+                    main.UpdateLayout();
                     Assert.False(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
                     Assert.False(main.FindControl<Border>("OrganismPanel")!.IsVisible);
 
