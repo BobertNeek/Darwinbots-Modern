@@ -665,8 +665,8 @@ public sealed class TeleporterRenderedTests
                 Assert.True(editor.FindControl<NumericUpDown>("Capacity")!.IsVisible);
                 Assert.True(mode.IsVisible);
                 Assert.Equal("Inbound file", ((ComboBoxItem)mode.SelectedItem!).Content);
-                Assert.Equal("APPLY", editor.FindControl<Button>("ApplyButton")!.Content);
-                Assert.Equal("CANCEL", editor.FindControl<Button>("CancelButton")!.Content);
+                Assert.Equal("Apply", editor.FindControl<Button>("ApplyButton")!.Content);
+                Assert.Equal("Cancel", editor.FindControl<Button>("CancelButton")!.Content);
 
                 CaptureReceipt(editor, "db24832-world08-teleporter-editor.png");
                 Click(editor, editor.FindControl<Button>("ApplyButton")!);

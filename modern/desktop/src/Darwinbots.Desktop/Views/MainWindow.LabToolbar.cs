@@ -17,7 +17,8 @@ public sealed partial class MainWindow
             || e.Delta.X != 0 || e.Delta.Y == 0) return;
         var current = LegacyToolbarScroller.Offset;
         var maximum = Math.Max(0, LegacyToolbarScroller.Extent.Width - LegacyToolbarScroller.Viewport.Width);
-        var next = Math.Clamp(current.X - e.Delta.Y * 50, 0, maximum);
+        var stride = Math.Max(64, Math.Max(ResetButton.Bounds.Width, SunButton.Bounds.Width) + LegacyToolbar.Spacing);
+        var next = Math.Clamp(current.X - e.Delta.Y * stride, 0, maximum);
         if (next == current.X) return;
         LegacyToolbarScroller.Offset = new Vector(next, current.Y);
         e.Handled = true;

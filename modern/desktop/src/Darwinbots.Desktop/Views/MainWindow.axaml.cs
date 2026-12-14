@@ -47,7 +47,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (e.Source is not TextBox
+        if (!_bioLabHudActive && e.Source is not TextBox
             && HistoricMenuBar.FindCommandItem(LegacyCommandId.HelpAbout)?.InputGesture?.Matches(e) == true)
         {
             e.Handled = true;
@@ -65,6 +65,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if ((_bioLabHudActive || InMission) && e.Key is not (Key.F6 or Key.F7 or Key.F9)) return;
         if (e.Key == Key.F6) Pause_Click(sender, routed);
         else if (e.Key == Key.F7) Step_Click(sender, routed);
         else if (e.Key == Key.F9)
@@ -102,11 +103,13 @@ public sealed partial class MainWindow : Window
         if (FocusManager?.GetFocusedElement() is TextBox) return false;
         if (GamePreferences.Matches("game_menu", e))
         {
-            TogglePauseMenu();
+            if (Hud.LabPanel.IsVisible) Hud.ShowLab(false);
+            else if (Viewport.ActiveDishTool != DishToolMode.None) SetDishTool(DishToolMode.None);
+            else TogglePauseMenu();
             return true;
         }
         if (IsPauseMenuOpen) return false;
-        if (GamePreferences.Matches("fast_mode", e))
+        if (!InMission && GamePreferences.Matches("fast_mode", e))
         {
             ToolbarFast_Click(this, routed);
             return true;
@@ -128,36 +131,30 @@ public sealed partial class MainWindow : Window
             }
             return false;
         }
-        if (GamePreferences.Matches("play_pause", e))
-        {
-            if (_runTimer.IsEnabled)
-            {
-                BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPause);
-                Pause_Click(this, routed);
-            }
-            else if (_session is not null)
-            {
-                BioLabAudioEngine.Shared.PlaySfx(BioLabSfxKind.TransportPlay);
-                Run_Click(this, routed);
-            }
-            return true;
-        }
+        if (GamePreferences.Matches("play_pause", e)) { TogglePlayback(); return true; }
         if (GamePreferences.Matches("step_tick", e)) { Step_Click(this, routed); return true; }
         if (GamePreferences.Matches("follow_toggle", e)) { Follow_Click(this, routed); return true; }
-        if (GamePreferences.Matches("fit_world", e)) { Viewport.FitWorld(); _viewModel.Status = "FIT WORLD"; return true; }
+        if (GamePreferences.Matches("fit_world", e)) { FitPond(); _viewModel.Status = "FIT WORLD"; return true; }
         if (GamePreferences.Matches("zoom_in", e)) { ZoomIn_Click(this, routed); return true; }
         if (GamePreferences.Matches("zoom_out", e)) { ZoomOut_Click(this, routed); return true; }
-        if (GamePreferences.Matches("toggle_hud", e)) { SetBioLabHudMode(!_bioLabHudActive); return true; }
-        if (GamePreferences.Matches("auto_director", e) && _bioAutoDirectorToggle is not null)
+        if (GamePreferences.Matches("toggle_hud", e)) { Hud.ToggleControls(); return true; }
+        if (GamePreferences.Matches("auto_director", e))
         {
-            _bioAutoDirectorToggle.IsChecked = !(_bioAutoDirectorToggle.IsChecked == true);
+            Hud.BioLabAutoDirectorToggle.IsChecked = !(Hud.BioLabAutoDirectorToggle.IsChecked == true);
             return true;
         }
-        if (GamePreferences.Matches("mute_audio", e) && _bioAudioMuteToggle is not null)
+        if (GamePreferences.Matches("mute_audio", e))
         {
-            _bioAudioMuteToggle.IsChecked = !(_bioAudioMuteToggle.IsChecked == true);
+            Hud.BioLabAudioMuteToggle.IsChecked = !(Hud.BioLabAudioMuteToggle.IsChecked == true);
             return true;
         }
+        if (_bioLabHudActive && GamePreferences.Matches("field_guide", e))
+        {
+            if (InMission) Hud.Notify("Your mission objective is on the pond. Open Menu to return to free play.");
+            else BeginFieldGuide();
+            return true;
+        }
+        if (GamePreferences.Matches("tool_habitat", e)) { SetDishTool(DishToolMode.Habitat); return true; }
         if (GamePreferences.Matches("tool_select", e)) { SetDishTool(DishToolMode.None); return true; }
         if (GamePreferences.Matches("tool_nutrients", e)) { SetDishTool(DishToolMode.NutrientDropper); return true; }
         if (GamePreferences.Matches("tool_mutagen", e)) { SetDishTool(DishToolMode.MutagenBrush); return true; }
@@ -169,7 +166,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_KeyUp(object? sender, KeyEventArgs e)
     {
-        if (IsPauseMenuOpen) return;
+        if (_bioLabHudActive || IsPauseMenuOpen) return;
         if (HistoricMenuBar.FindCommandItem(LegacyCommandId.FilePauseSimulation)?.InputGesture?.Matches(e) != true)
             return;
 
@@ -358,7 +355,7 @@ public sealed partial class MainWindow : Window
             UpdateLocalModeLimitMinimums(kind);
         }
         UiPreferencesController.Register(this);
-        ButtonLabelSettings.Bind(this, _storage);
+        ButtonLabelSettings.Bind(this, _storage, () => !_bioLabHudActive);
         HistoricMenuBar.AddInterfaceSettings(() => ButtonLabelSettings.OpenAsync(this, _storage));
         var numericCultureAppliedAfterExpansion = false;
         EnergyExpander.LayoutUpdated += (_, _) =>
@@ -431,19 +428,27 @@ public sealed partial class MainWindow : Window
                 _playerBotHighlights.Clear();
             _viewModel.Select(key);
             Viewport.SelectKeys(_playerBotHighlights, key);
+            PresentSelection();
             RefreshLegacyMenuStates();
             await SynchronizePlayerBotTargetsAsync();
         };
         Viewport.ContextMenu = BuildViewportContextMenu();
         Viewport.OrganismContextRequested += (key, _) =>
         {
+            if (_bioLabHudActive) return;
             _viewModel.Select(key);
             Viewport.SelectKeys(_playerBotHighlights, key);
+            PresentSelection();
             RefreshLegacyMenuStates();
             Viewport.ContextMenu?.Open(Viewport);
         };
         Viewport.OrganismDoubleClicked += async key =>
         {
+            if (_bioLabHudActive)
+            {
+                FollowEvolutionCell(key, "Following cell");
+                return;
+            }
             _viewModel.Select(key);
             Viewport.SelectKeys(_playerBotHighlights, key);
             var result = await _legacyCommands.ExecuteAsync(LegacyCommandId.RobotShowInfo);
@@ -777,13 +782,7 @@ public sealed partial class MainWindow : Window
         ToolbarSlot10.Content = _fastMode ? "FAST ON" : "FAST OFF";
         AutomationProperties.SetName(ToolbarSlot10, _fastMode ? "FAST MODE ON" : "FAST MODE OFF");
         _viewModel.Status = _fastMode ? "FAST MODE ON" : "FAST MODE OFF";
-        if (_bioFastModeToggle is not null)
-        {
-            _bioFastModeToggle.IsChecked = _fastMode;
-            _bioFastModeToggle.Content = _fastMode ? "Fast On" : "Fast";
-            _bioFastModeToggle.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(_fastMode ? "#5C492E" : "#3D4952"));
-            _bioFastModeToggle.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(_fastMode ? "#DFA255" : "#5D6E7B"));
-        }
+        Hud.BioLabFastModeToggle.IsChecked = _fastMode;
     }
 
     private void ToolbarFlicker_Click(object? sender, RoutedEventArgs e)
@@ -1205,6 +1204,7 @@ public sealed partial class MainWindow : Window
 
     private void RefreshLegacyMenuStates()
     {
+        if (_bioLabHudActive) return;
         HistoricMenuBar.RefreshStates(_legacyCommands.GetState);
         InspectCellButton.IsEnabled = _legacyCommands.GetState(LegacyCommandId.RobotShowInfo).Enabled;
     }
@@ -1393,12 +1393,13 @@ public sealed partial class MainWindow : Window
                         _mazeDimensions = mazeDimensions,
                         _nativeMenuLoadSeed = this._nativeMenuLoadSeed,
                     };
+                    if (_present is not null) replacement.EnterPond(_present);
                     replacement.RestoreBackgroundPicture(backgroundPicture);
-                    SetApplicationMainWindow(replacement);
+                    (_present ?? SetApplicationMainWindow)(replacement);
                     replacement.Show();
                     setupWindow.Close();
                 };
-                SetApplicationMainWindow(setupWindow);
+                (_present ?? SetApplicationMainWindow)(setupWindow);
                 setupWindow.Show();
             }
             else
@@ -1409,8 +1410,9 @@ public sealed partial class MainWindow : Window
                     _mazeDimensions = mazeDimensions,
                     _nativeMenuLoadSeed = this._nativeMenuLoadSeed,
                 };
+                if (_present is not null) replacement.EnterPond(_present, guide: editedSetup?.PreferPondView == true);
                 replacement.RestoreBackgroundPicture(backgroundPicture);
-                SetApplicationMainWindow(replacement);
+                (_present ?? SetApplicationMainWindow)(replacement);
                 replacement.Show();
             }
             _skipLastExitCheckpoint = true;
@@ -1437,7 +1439,10 @@ public sealed partial class MainWindow : Window
     private LegacyCommandResult OpenLeagueTab()
     {
         if (_bioLabHudActive)
-            SetBioLabHudMode(false);
+        {
+            OpenLeagueArena();
+            return LegacyCommandResult.Success("LEAGUE ARENA OPEN");
+        }
         if (_setup.PreferPondView && LabDetailsToggle.IsChecked != true)
         {
             LabDetailsToggle.IsChecked = true;
@@ -2265,8 +2270,14 @@ public sealed partial class MainWindow : Window
             Evolution: { Phase: "evolving", FitnessWeight: { } weight } })
             settings = settings with { Main = settings.Main with { FindBestWeight = weight } };
         var dialog = new GlobalSettingsWindow(settings, nativeWorld: _session?.LatestSnapshot is not { NativeCycle: null });
+        if (_bioLabHudActive) dialog.ForPond(ClientSize);
         await dialog.ShowDialog(this);
         if (!dialog.Accepted) return LegacyCommandResult.Cancel();
+        if (_bioLabHudActive)
+        {
+            ApplyLiveGraphicsPreferences();
+            return LegacyCommandResult.Success("Game settings saved.");
+        }
         _globalSettings = dialog.Settings;
         SynchronizeSafemodePreference(_globalSettings.Main.SafeMode);
         Viewport.FixedRatio = _globalSettings.Main.FixedRatio;
@@ -3411,6 +3422,7 @@ public sealed partial class MainWindow : Window
             if (_lastStartRecipeUnavailable) _viewModel.Status += " · LAST START SETTINGS COULD NOT BE UPDATED";
             SetIgnoreErrors(!_safemodeBackup);
             _startupComplete = true;
+            if (_bioLabHudActive) await StartPlayerSessionAsync();
             UpdateCompactPlaybackAvailability(IsPondView(ClientSize.Width < CompactRuntimeWidth));
             if (_setup.ResumeRestartMode)
             {
@@ -3586,7 +3598,8 @@ public sealed partial class MainWindow : Window
     private async void Step_Click(object? sender, RoutedEventArgs e)
     {
         _recordNativeConsolePlay = false;
-        if (_session is null) return;
+        if (_session is null || _session.LatestSnapshot.CampaignProgress is { IsBetweenTrials: true } or { IsFinished: true }) return;
+        if (_bioLabHudActive && _runTimer.IsEnabled) Pause_Click(this, e);
         try
         {
             await AdvanceSimulationCoreAsync(1, redrawNative: true);
@@ -3699,15 +3712,21 @@ public sealed partial class MainWindow : Window
     private async void EditDna_Click(object? sender, RoutedEventArgs e)
     {
         if (_session is null || _viewModel.SelectedOrganism is not { } organism) return;
+        if (_bioLabHudActive)
+        {
+            OpenFieldLab(session => new DnaEditorWindow(session, organism, _storage) { ReturnAfterEdit = true });
+            return;
+        }
         await new DnaEditorWindow(_session, organism, _storage).ShowDialog(this);
     }
 
     private void Run_Click(object? sender, RoutedEventArgs e)
     {
-        if (_savingLastExit || _simulationFileCommandInFlight || _graphResetModalInFlight) return;
+        if (_savingLastExit || _simulationFileCommandInFlight || _graphResetModalInFlight || IsPauseMenuOpen) return;
         var campaign = _session?.LatestSnapshot.CampaignProgress;
         if (campaign?.IsBetweenTrials == true)
         {
+            if (_bioLabHudActive) return;
             _ = ContinueCampaignAsync();
             return;
         }
@@ -3734,6 +3753,7 @@ public sealed partial class MainWindow : Window
         _maximumSpeed = DesktopControlRules.IsMaximumSpeed(RuntimeSpeed.SelectedIndex);
         if (_maximumSpeed) _maximumBatch = _ticksPerUpdate;
         UpdateRunTimerInterval();
+        if (_session is not null) UpdatePondPlayback(_session.LatestSnapshot);
         _viewModel.Status = _maximumSpeed ? "THROTTLE · MAXIMUM" : $"THROTTLE · {_ticksPerUpdate} TICKS/UPDATE";
     }
 
@@ -3742,7 +3762,15 @@ public sealed partial class MainWindow : Window
         if (_runTimer is null) return;
         if (_session?.LatestSnapshot.CampaignProgress is not null)
         {
-            _runTimer.Interval = CampaignCycleInterval;
+            // Normal play exposes every cycle. Accelerated play batches updates
+            // without skipping any of the native mission scoring steps.
+            _runTimer.Interval = RuntimeSpeed.SelectedIndex switch
+            {
+                1 => CampaignCycleInterval / 5,
+                2 => CampaignCycleInterval / (_bioLabHudActive ? 5 : 20),
+                3 => TimeSpan.FromMilliseconds(1),
+                _ => CampaignCycleInterval,
+            };
             return;
         }
         var fpsLimit = IsActive
@@ -4428,6 +4456,8 @@ public sealed partial class MainWindow : Window
 
     private async void BuildFounder_Click(object? sender, RoutedEventArgs e)
     {
+        if (InMission) { Hud.Notify("Use the mission’s draft to change your founder."); return; }
+        SetDishTool(DishToolMode.None);
         if (_session is null || _loadingSimulation || _safeModeRecoveryWorld || RecoveryPanel.IsVisible)
         {
             _viewModel.Status = "Open a working pond before releasing a founder.";
@@ -4450,7 +4480,8 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException("That name is already in the pond. Pick a different name.");
                     var existing = snapshot.Organisms
                         .Select(cell => new OrganismKey(cell.Slot, cell.Generation)).ToHashSet();
-                    var report = await session.ImportSpeciesAsync(draft);
+                    var release = _bioLabHudActive ? draft with { Placement = FounderPlacement.Find(snapshot) } : draft;
+                    var report = await session.ImportSpeciesAsync(release);
                     RegisterInsertionSpecies(draft);
                     var released = session.LatestSnapshot;
                     var founder = released.Organisms.FirstOrDefault(cell =>
@@ -4466,6 +4497,8 @@ public sealed partial class MainWindow : Window
                             _playerBotHighlights.Clear();
                             _viewModel.Select(key);
                             Viewport.SelectKeys([], key);
+                            PresentSelection();
+                            GuideReleased(founder);
                         }
                     }
                     return report.CompatibilityWarnings.Count == 0
@@ -4474,6 +4507,13 @@ public sealed partial class MainWindow : Window
                 }
                 finally { _advanceGate.Release(); }
             }, startingRecipe);
+            if (_showGuide && _lesson is Lesson.Design or Lesson.Extinct)
+            {
+                var name = "Sunburst";
+                for (var i = 2; session.LatestSnapshot.Species.Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++)
+                    name = $"Sunburst {i}";
+                workshop.ApplyRecipe(OpeningPond.BloomStarter(name), name);
+            }
             workshop.UseDraftLibrary(_storage);
             return await workshop.ShowDialog<bool>(this)
                 ? LegacyCommandResult.Success(workshop.ResultMessage)
@@ -4565,7 +4605,8 @@ public sealed partial class MainWindow : Window
         var campaign = session.LatestSnapshot.CampaignProgress is not null;
         var gpuTurbo = session.LatestSnapshot.GpuTurboActive;
         var adaptive = !campaign && !_limitMode && (_turbo || _maximumSpeed);
-        var batch = campaign || _limitMode ? 1u
+        var batch = campaign && _bioLabHudActive ? _missionPace.Batch(RuntimeSpeed.SelectedIndex)
+            : campaign || _limitMode ? 1u
             : gpuTurbo ? Math.Max(_gpuTurboBatch, _ticksPerUpdate)
             : adaptive ? _maximumBatch : _ticksPerUpdate;
         var started = Stopwatch.GetTimestamp();
@@ -4805,6 +4846,7 @@ public sealed partial class MainWindow : Window
             _shapeDimensions = ShapeCreationDimensions.Default;
             _shapesWindow?.SetDimensions(_shapeDimensions);
             _worldLoadGeneration++;
+            ResetPondTools();
             _toolWindows.Close(RetinalInspectorKey);
             _nativeConsoleObservers.Clear();
             _recordNativeConsolePlay = false;
@@ -4838,6 +4880,7 @@ public sealed partial class MainWindow : Window
                 var loaded = session.LatestSnapshot;
                 _viewModel.Update(loaded, _runtimeClock.Elapsed, _activeCostMultiplier);
                 PresentCampaignProgress(loaded.CampaignProgress);
+                if (_bioLabHudActive) UpdateBioLabHudSnapshot(loaded);
                 Viewport.SetSnapshot(loaded);
                 Viewport.SelectKeys(_playerBotHighlights, _viewModel.SelectedKey);
                 _nativeRobotInfoWindow?.SetFollowedSnapshot(loaded, refreshDna: true);
@@ -4999,6 +5042,7 @@ public sealed partial class MainWindow : Window
                 _toolWindows.PublishNativeGraphSamples(graphSamples, recordingGeneration);
             if (after.OrdinaryRestartPending)
                 await session.FinishOrdinaryRestartAsync();
+            if (after.CampaignProgress is { IsFinished: true } or { IsBetweenTrials: true }) break;
             if (recordConsole && !consoleStep && !_runTimer.IsEnabled) break;
             if (count > 0 && requiresOriginalSource)
                 requiresOriginalSource = await session.HasUnresolvedNativeRepopulationSourcesAsync();
@@ -5429,7 +5473,10 @@ public sealed partial class MainWindow : Window
     public async Task ToggleGpuTurboModeAsync()
     {
         if (_session is not { } session || _gpuTurboToggleInFlight || _windowClosed) return;
+        if (InMission) { Hud.Notify("Missions use the CPU for scoring."); return; }
         _gpuTurboToggleInFlight = true;
+        RefreshTransport();
+        UpdatePondPlayback(session.LatestSnapshot);
         var targetEnabled = !session.LatestSnapshot.GpuTurboActive;
         _viewModel.Status = targetEnabled ? "SWITCHING TO GPU TURBO..." : "SYNCING GPU TURBO BACK TO CPU...";
         await _advanceGate.WaitAsync();
@@ -5441,11 +5488,11 @@ public sealed partial class MainWindow : Window
             _gpuTurboBatch = 32;
             var snapshot = session.LatestSnapshot;
             UpdateRunTimerInterval();
-            UpdateGpuTurboButtons(snapshot);
+            UpdatePondPlayback(snapshot);
             _viewModel.PresentComputeBackend(snapshot);
             _viewModel.Status = snapshot.GpuTurboActive
                 ? $"GPU TURBO ON · {snapshot.GpuTurboAdapter ?? "GPU"}"
-                : "GPU TURBO OFF · CLASSIC CPU";
+                : "GPU TURBO OFF · CPU";
         }
         catch (Exception error)
         {
@@ -5455,31 +5502,15 @@ public sealed partial class MainWindow : Window
         {
             _advanceGate.Release();
             _gpuTurboToggleInFlight = false;
+            if (!_windowClosed) { RefreshTransport(); UpdatePondPlayback(session.LatestSnapshot); }
         }
     }
 
-    private void UpdateGpuTurboButtons(EngineSnapshot snapshot)
+    private void UpdatePondPlayback(EngineSnapshot snapshot)
     {
-        var active = snapshot.GpuTurboActive;
-        var adapterHint = string.IsNullOrWhiteSpace(snapshot.GpuTurboAdapter)
-            ? "Switch this live game back and forth between CPU and GPU Turbo Mode."
-            : $"GPU Turbo Mode active on {snapshot.GpuTurboAdapter}. Click to sync back to Classic CPU.";
-        if (GpuTurboPondButton is not null)
-        {
-            GpuTurboPondButton.Content = active ? "GPU TURBO ON" : "GPU TURBO";
-            GpuTurboPondButton.Background = active
-                ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1E7A5F"))
-                : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2D4B4F"));
-            GpuTurboPondButton.Foreground = Avalonia.Media.Brushes.White;
-            ToolTip.SetTip(GpuTurboPondButton, adapterHint);
-        }
-        if (_bioGpuTurboButton is not null)
-        {
-            _bioGpuTurboButton.Content = active ? "GPU Turbo ON" : "GPU Turbo";
-            _bioGpuTurboButton.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#1E7A5F" : "#2D4B4F"));
-            _bioGpuTurboButton.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#6EE7B7" : "#66C3B7"));
-            ToolTip.SetTip(_bioGpuTurboButton, adapterHint);
-        }
+        if (!_bioLabHudActive) return;
+        var speed = RuntimeSpeed.SelectedIndex switch { 1 => "5×", 2 => "20×", 3 => "Max", _ => "1×" };
+        Hud.Present(snapshot, speed, _gpuTurboToggleInFlight);
     }
 
     private void ContestResults_Click(object? sender, RoutedEventArgs e)

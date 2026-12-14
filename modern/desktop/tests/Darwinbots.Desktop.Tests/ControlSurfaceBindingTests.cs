@@ -19,15 +19,15 @@ public sealed class ControlSurfaceBindingTests
     {
         var surfaces = new[]
         {
-            // Includes finding the Workshop founder, comparing its offspring DNA, Divided Fen, and Bio-Lab HUD toggle.
+            new Surface("PondHomeWindow.axaml", typeof(PondHomeWindow), 6),
             new Surface("MainWindow.axaml", typeof(MainWindow), 78),
             // Compact setup + General tab audio/graphics/controls routes.
-            new Surface("SetupWindow.axaml", typeof(SetupWindow), 29),
+            new Surface("SetupWindow.axaml", typeof(SetupWindow), 30),
             new Surface("AdvancedSettingsWindow.axaml", typeof(AdvancedSettingsWindow), 4),
             new Surface("GlobalSettingsWindow.axaml", typeof(GlobalSettingsWindow), 12),
-            new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 3),
+            new Surface("DnaEditorWindow.axaml", typeof(DnaEditorWindow), 4),
             // Includes selecting the starting recipe, saving/loading a draft, and syncing raw RPN from Snap-In Genes.
-            new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 8),
+            new Surface("BotWorkshopWindow.axaml", typeof(BotWorkshopWindow), 12),
             new Surface("CampaignLobbyWindow.axaml", typeof(CampaignLobbyWindow), 3),
         };
 
@@ -52,7 +52,7 @@ public sealed class ControlSurfaceBindingTests
             // Compact Setup tabs are a mutually-exclusive checked-state pair. All older command
             // buttons still need a Click route; accepting an arbitrary event for all would hide dead controls.
             var tabs = new HashSet<string>(StringComparer.Ordinal) { "CompactCulture", "CompactWorld" };
-            foreach (Match control in Regex.Matches(xaml, "<(?<kind>Button|RadioButton)\\b(?<attributes>[^>]*)>"))
+            foreach (Match control in Regex.Matches(xaml, "<(?<kind>Button|RadioButton)\\s(?<attributes>[^>]*)>"))
             {
                 var attributes = control.Groups["attributes"].Value;
                 var name = Regex.Match(attributes, "x:Name=\"(?<name>[^\"]+)\"").Groups["name"].Value;

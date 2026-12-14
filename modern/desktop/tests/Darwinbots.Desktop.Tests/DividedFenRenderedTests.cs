@@ -18,8 +18,10 @@ namespace Darwinbots.Desktop.Tests;
 
 public sealed class DividedFenRenderedTests(ITestOutputHelper output)
 {
-    [Fact]
-    public async Task SouthRouteExportsFourSamplesFromTwoLivingColonies()
+    [Theory]
+    [InlineData("south")]
+    [InlineData("north")]
+    public async Task RouteExportsFourSamplesFromTwoLivingColonies(string route)
     {
         await DesktopTestApplication.Session.Dispatch(async () =>
         {
@@ -33,24 +35,28 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
             };
             try
             {
+                window.EnterPond(_ => { });
                 window.Show();
                 var model = Assert.IsType<MainWindowViewModel>(window.DataContext);
                 await WaitFor(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal));
                 var session = Assert.IsType<SimulationSession>(typeof(MainWindow)
                     .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window));
-                await Click(window, "CampaignPondButton");
+                RenderedSliderInput.Click(window, window.Hud.BioLabMenuButton);
+                RenderedSliderInput.Click(window, window.Hud.Missions);
                 var lobby = Assert.Single(window.OwnedWindows.OfType<CampaignLobbyWindow>());
-                for (var item = 0; item < 3; item++)
+                for (var item = 1; item < Named<ListBox>(lobby, "MissionList").ItemCount; item++)
                     RenderedSliderInput.Press(lobby, Key.Down, PhysicalKey.ArrowDown);
                 Assert.Equal("The Divided Fen", Named<TextBlock>(lobby, "MissionTitle").Text);
                 await Click(lobby, "StartMission");
                 await WaitFor(() => window.OwnedWindows.OfType<BotWorkshopWindow>().Any(w => w.IsVisible));
                 var workshop = Assert.Single(window.OwnedWindows.OfType<BotWorkshopWindow>(), w => w.IsVisible);
+                RenderedSliderInput.Click(workshop, workshop.RightTactic);
+                Assert.Contains("chosen", workshop.RightTactic.Classes);
                 Named<ComboBox>(workshop, "StyleSelector").SelectedIndex = (int)FounderStyle.Roamer;
                 Named<Slider>(workshop, "SplitSlider").Value = 4650;
                 Named<Slider>(workshop, "OffspringShareSlider").Value = 15;
-                RenderedSliderInput.Click(workshop, Assert.Single(
-                    workshop.GetVisualDescendants().OfType<CheckBox>(), item => item.Name == "CruiseInclude"));
+                Assert.True(Assert.Single(workshop.GetVisualDescendants().OfType<CheckBox>(),
+                    item => item.Name == "CruiseInclude").IsChecked);
                 Assert.Single(workshop.GetVisualDescendants().OfType<SettingSlider>(),
                     item => item.Name == "CruiseThrust").Value = 30;
                 await Click(workshop, "ReleaseButton");
@@ -58,15 +64,26 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
 
                 var timed = Environment.GetEnvironmentVariable("DARWINBOTS_TIMED_FEN") == "1";
                 var clock = Stopwatch.StartNew();
-                if (timed) await Click(window, "RunButton");
+                await WaitFor(() => window.Hud.PlayLabel.Text == "Pause");
+                var seen = new HashSet<string>();
+                if (!timed) RenderedSliderInput.Click(window, window.Hud.PlayPause);
                 var actions = 0;
                 double? previousDistance = null;
                 var lastLampChange = 0UL;
+                Point? treatmentPosition = null;
                 for (var sample = 0; sample < 440; sample++)
                 {
                     var snapshot = session.LatestSnapshot;
                     var progress = Assert.IsType<CampaignProgress>(snapshot.CampaignProgress);
                     var fen = Assert.IsType<DividedFenProgress>(progress.Fen);
+                    if (seen.Add(fen.Phase))
+                        PondPlayRenderedTests.Capture(window, $"16-fen-{route}-{fen.Phase}");
+                    if (fen.Phase is "crossing" or "station" or "final_reach")
+                    {
+                        Assert.Equal(route, fen.Route);
+                        Assert.InRange(fen.StationX, fen.WestEdge + 1, fen.EastEdge - 1);
+                        Assert.Contains(snapshot.Organisms, c => c.Slot == fen.MigrantSlot && c.Generation == fen.MigrantGeneration);
+                    }
                     if (progress.IsFinished)
                     {
                         Assert.True(progress.Status == "won", $"{fen.Phase} at {snapshot.Tick}: {progress.Reason}");
@@ -75,8 +92,11 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                         Assert.True(fen.WestLiving >= 3 && fen.EastLiving >= 2 && fen.LocalBirth);
                         Assert.InRange(snapshot.Tick, 3000UL, 18000UL);
                         Assert.True(actions >= 10);
-                        output.WriteLine($"South cleared in {snapshot.Tick} cycles with {actions} field controls."
+                        output.WriteLine($"{route} cleared in {snapshot.Tick} cycles with {actions} field controls."
                             + (timed ? $" Normal play time {clock.Elapsed.TotalSeconds:0.0}s." : ""));
+                        if (timed && Environment.GetEnvironmentVariable("DARWINBOTS_SHOWCASE_DIR") is { Length: > 0 } folder)
+                            File.WriteAllText(Path.Combine(folder, $"timed-fen-{route}.txt"),
+                                $"{route} cleared in {snapshot.Tick} cycles with {actions} field controls, {clock.Elapsed.TotalSeconds:F1}s.");
                         if (timed) Assert.InRange(clock.Elapsed, TimeSpan.FromMinutes(10), TimeSpan.FromHours(1));
                         return;
                     }
@@ -91,13 +111,16 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                     {
                         case "launch":
                             await WaitFor(() => Named<ComboBox>(window, "FenDonorSelector").ItemCount >= 2);
-                            await Act("FenSecondaryButton");
+                            await Act(route == "south" ? "FenSecondaryButton" : "FenPrimaryButton");
                             await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen?.Phase == "crossing");
                             previousDistance = null;
                             break;
                         case "station":
-                            await Act("FenPrimaryButton");
-                            await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen?.RefuelAvailable == false);
+                            if (fen.RefuelAvailable)
+                            {
+                                await Act("FenPrimaryButton");
+                                await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen?.RefuelAvailable == false);
+                            }
                             await Act("CampaignContinueButton");
                             await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen?.Phase == "final_reach");
                             previousDistance = null;
@@ -115,6 +138,15 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                             previousDistance = fen.Distance;
                             break;
                         case "cultivate":
+                            // The collector fills while players are aiming. Its state must never
+                            // shift Treat, even when a bank runs out of cartridges.
+                            await WaitFor(() => window.FenActions.IsEffectivelyVisible);
+                            window.UpdateLayout();
+                            var position = RenderedSliderInput.LayoutOrigin(window, window.FenTreatButton);
+                            if (treatmentPosition is { } original)
+                                Assert.Equal(original, position);
+                            else
+                                treatmentPosition = position;
                             var charge = fen.LampEast ? fen.EastCharge : fen.WestCharge;
                             var reserve = fen.LampEast ? fen.EastReserve : fen.WestReserve;
                             var living = fen.LampEast ? fen.EastLiving : fen.WestLiving;
@@ -125,8 +157,17 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                             if (pigment < 280 && doses < fen.TreatmentLimit && reserve >= fen.TreatmentCost + (ulong)living * 240)
                             {
                                 await Act("FenTreatButton");
-                                await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen is { } updated
-                                    && (updated.WestTreatments > fen.WestTreatments || updated.EastTreatments > fen.EastTreatments));
+                                try
+                                {
+                                    await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Fen is { } updated
+                                        && (fen.LampEast ? updated.EastTreatments > fen.EastTreatments
+                                            : updated.WestTreatments > fen.WestTreatments));
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                    Assert.Fail($"Treatment at {snapshot.Tick} on {(fen.LampEast ? "east" : "west")} failed. "
+                                        + $"{window.Hud.Notice.Text} · {model.Status} · {session.LatestSnapshot.CampaignProgress}");
+                                }
                                 break;
                             }
                             if (shipped < fen.CratesPerBank && draw > 0 && charge >= draw
@@ -160,8 +201,8 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
                     }
                     else
                     {
-                        if (session.LatestSnapshot.CampaignProgress?.Status == "running" && sample > 7)
-                            await Click(window, "PauseButton");
+                        if (window.Hud.PlayLabel.Text == "Pause" && window.Hud.PlayPause.IsEnabled)
+                            RenderedSliderInput.Click(window, window.Hud.PlayPause);
                         await session.StepAsync(40);
                     }
                 }
@@ -186,7 +227,7 @@ public sealed class DividedFenRenderedTests(ITestOutputHelper output)
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            if (!button.IsEffectivelyVisible) return false;
+            if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return false;
             point = new Rect(RenderedSliderInput.LayoutOrigin(window, button), button.Bounds.Size).Center;
             return window.InputHitTest(point) is Visual hit
                 && (ReferenceEquals(button, hit) || button.IsVisualAncestorOf(hit));

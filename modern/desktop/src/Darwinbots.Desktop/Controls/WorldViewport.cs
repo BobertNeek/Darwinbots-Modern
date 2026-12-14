@@ -16,6 +16,8 @@ public enum DishToolMode
     NutrientDropper,
     MutagenBrush,
     QuarantineBarrier,
+    Habitat,
+    Portal,
 }
 
 public sealed partial class WorldViewport : Control
@@ -105,28 +107,18 @@ public sealed partial class WorldViewport : Control
     private bool _fixedRatio;
     private bool _oldColors;
     private bool _darkFieldBackdrop;
-    private static readonly RadialGradientBrush DarkFieldLensGlow = new()
+    private static readonly Lazy<Bitmap> PondWater = new(() =>
     {
-        Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-        GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-        RadiusX = new RelativeScalar(0.72, RelativeUnit.Relative),
-        RadiusY = new RelativeScalar(0.72, RelativeUnit.Relative),
-        GradientStops =
-        [
-            new GradientStop(Color.Parse("#2E3D46"), 0.0),
-            new GradientStop(Color.Parse("#25333B"), 0.60),
-            new GradientStop(Color.Parse("#1E2930"), 1.0),
-        ],
-    };
-    private static readonly Pen DarkFieldObjectiveRing = new(new SolidColorBrush(Color.Parse("#1CD8E8EE")), 1.0);
-    private static readonly Pen DarkFieldCrosshair = new(new SolidColorBrush(Color.Parse("#18D8E8EE")), 0.85);
+        using var stream = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Darwinbots.Desktop/Assets/Microscopy/pond-water.png"));
+        return new Bitmap(stream);
+    });
     private bool _showDeathPoffs = true;
     private bool _showVignette = true;
     private bool _disableCellPulse;
     private bool _highContrastMode;
     private double _dishBrightness = 1.0;
     private Services.ColorblindModeOption _colorblindMode = Services.ColorblindModeOption.Off;
-    private static readonly SolidColorBrush DarkFieldFlatFill = new(Color.Parse("#25333B"));
+    private static readonly SolidColorBrush DarkFieldFlatFill = new(Color.Parse("#062326"));
     private static readonly SolidColorBrush HighContrastFlatFill = new(Color.Parse("#11171C"));
     private static readonly RadialGradientBrush HighContrastLensGlow = new()
     {
@@ -401,6 +393,12 @@ public sealed partial class WorldViewport : Control
         InvalidateVisual();
     }
 
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (_followKey is { } key && _organismsByKey.TryGetValue(key, out var cell)) CenterOn(cell);
+    }
+
     private void CenterOn(OrganismSnapshot organism)
     {
         _pan = ClampPan(new Vector(
@@ -412,6 +410,8 @@ public sealed partial class WorldViewport : Control
     {
         _precomposedSurfaces.Clear();
         _aquarium.Clear();
+        _ripples.Clear();
+        _rippleFramePending = false;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -447,6 +447,7 @@ public sealed partial class WorldViewport : Control
             _aquarium.EnsurePalette(arenaArgb);
             arenaArgb = _aquarium.Midwater.ToUInt32();
         }
+        _missionCaptions.Clear();
         DrawArenaBackdrop(context, overlay, arenaArgb, underwater);
         if (FlickerMode && (_flickerFrame = !_flickerFrame)) return;
         DrawEnergyGrid(context);
@@ -461,15 +462,18 @@ public sealed partial class WorldViewport : Control
         DrawBiomeZones(context);
         DrawScentPuffs(context);
         DrawWorldFeatures(context, overlay);
+        if (_darkFieldBackdrop && _snapshot.CampaignProgress is { } stage) DrawMissionBands(context, stage);
         if (_snapshot.Organisms.Count == 0)
         {
             var message = new FormattedText(
-                "IMPORT A LEGACY BOT TO BEGIN",
+                _darkFieldBackdrop
+                    ? (_snapshot.Tick == 0 ? "Preparing the pond…" : "The pond is empty. Build a cell to start a new family.")
+                    : "IMPORT A LEGACY BOT TO BEGIN",
                 System.Globalization.CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 new Typeface(DesktopFonts.Heading),
                 16,
-                new SolidColorBrush(Color.Parse("#69716D")));
+                new SolidColorBrush(Color.Parse(_darkFieldBackdrop ? "#DAF5D5" : "#69716D")));
             context.DrawText(message, new Point((Bounds.Width - message.Width) / 2, (Bounds.Height - message.Height) / 2));
             return;
         }
@@ -488,20 +492,22 @@ public sealed partial class WorldViewport : Control
         if (UseWetLabVisuals)
             DrawShots(context, overlay, scaleX * _zoom, scaleY * _zoom);
 
+        if (_darkFieldBackdrop && _snapshot.CampaignProgress is { } mission) DrawMissionCells(context, mission);
+
         // Hold focus above overlapping bodies, but below functional inspection overlays.
         foreach (var rim in _selectionRims) DrawSelectionRim(context, rim);
         if (_focusRim is { } focus) DrawSelectionRim(context, focus);
         foreach (var contact in _frameContacts) contact.Draw(context);
-        if (_retinalInspectionActive || ShowSelectionDiagnostics)
+        if (_retinalInspectionActive || ShowSelectionDiagnostics || (_darkFieldBackdrop && _zoom >= 1.6))
             DrawSelectedVision(context, scaleX, scaleY);
-        if (ShowSelectionDiagnostics)
-        {
-            DrawMovementVectors(context, scaleX, scaleY, overlay);
+        if (ShowSelectionDiagnostics) DrawMovementVectors(context, scaleX, scaleY, overlay);
+        if (ShowSelectionDiagnostics || (_darkFieldBackdrop && _zoom >= 1.6))
             DrawResourceGauges(context, scaleX, scaleY, overlay);
-        }
         if (_rgbMemoryMonitor is { } monitor && monitorFrames is { Count: > 0 })
             DrawMonitorFrames(context, monitor, monitorFrames);
         DrawPhylogeny(context, scaleX * _zoom, scaleY * _zoom);
+        if (MarkedFamily is { } species) DrawFamilyMarks(context, species, scaleX, scaleY);
+        DrawToolRipples(context, scaleX * _zoom, scaleY * _zoom);
         DrawDishToolCursor(context, scaleX * _zoom, scaleY * _zoom);
     }
 
@@ -677,7 +683,7 @@ public sealed partial class WorldViewport : Control
     }
 
     private bool UseMicroscope(RenderInstanceSnapshot instance, double projectedRadius, bool selected) =>
-        RenderSkins && !OldColors && (instance.Color >> 24) == 255 && projectedRadius >= 6 &&
+        RenderSkins && (_darkFieldBackdrop || !OldColors) && (instance.Color >> 24) == 255 && projectedRadius >= 6 &&
         (selected || _snapshot.RenderInstances.Count <= 20_000 || _zoom >= 2);
 
     private double RenderedRadius(double projectedRadius, bool microscope) =>
@@ -926,6 +932,24 @@ public sealed partial class WorldViewport : Control
             return;
         }
         var selected = FindNearest(point.Position);
+        // In a scored trial pointer input can inspect and follow, never move a contestant.
+        if (_snapshot.CampaignProgress is not null)
+        {
+            if (selected is { } key)
+            {
+                SelectKey(key);
+                OrganismKeySelected?.Invoke(key);
+                if (e.ClickCount >= 2) FollowKey(key);
+            }
+            else if (point.Properties.IsLeftButtonPressed)
+            {
+                _panAnchor = point.Position;
+                _panAtPress = _pan;
+                e.Pointer.Capture(this);
+            }
+            e.Handled = true;
+            return;
+        }
         if (point.Properties.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.Shift
             && selected is { } highlight && highlight != _selectedKey && IsPlayerBotEnabled?.Invoke() == true)
         {
@@ -983,6 +1007,13 @@ public sealed partial class WorldViewport : Control
                 (float)Math.Clamp((point.Position.Y - _pan.Y) / (scaleY * _zoom), 0, _snapshot.WorldSize[1]),
             ]);
             if (e.ClickCount >= 2) EmptyWorldDoubleClicked?.Invoke();
+            if (_darkFieldBackdrop)
+            {
+                _panAnchor = point.Position;
+                _panAtPress = _pan;
+                e.Pointer.Capture(this);
+                e.Handled = true;
+            }
             return;
         }
         // A group uses the focus and marks from before the hit changes selection.
@@ -1393,21 +1424,15 @@ public sealed partial class WorldViewport : Control
         {
             if (_darkFieldBackdrop && !underwater)
             {
-                IBrush dishFill = _highContrastMode
-                    ? (_showVignette ? HighContrastLensGlow : HighContrastFlatFill)
-                    : (_showVignette ? DarkFieldLensGlow : DarkFieldFlatFill);
-                context.FillRectangle(dishFill, destination);
+                if (_highContrastMode)
+                    context.FillRectangle(_showVignette ? HighContrastLensGlow : HighContrastFlatFill, destination);
+                else if (_showVignette)
+                    context.DrawImage(PondWater.Value, destination);
+                else
+                    context.FillRectangle(DarkFieldFlatFill, destination);
                 ApplyDishBrightnessWash(context, destination);
-                var cx = destination.X + destination.Width * 0.5;
-                var cy = destination.Y + destination.Height * 0.5;
-                var minDim = Math.Min(destination.Width, destination.Height);
-                if (minDim > 120)
-                {
-                    context.DrawEllipse(null, DarkFieldObjectiveRing, new Point(cx, cy), minDim * 0.24, minDim * 0.24);
-                    context.DrawEllipse(null, DarkFieldObjectiveRing, new Point(cx, cy), minDim * 0.42, minDim * 0.42);
-                    context.DrawLine(DarkFieldCrosshair, new Point(cx - 24, cy), new Point(cx + 24, cy));
-                    context.DrawLine(DarkFieldCrosshair, new Point(cx, cy - 24), new Point(cx, cy + 24));
-                }
+                if (AmbientWaterMotion && !FlickerMode && !_highContrastMode)
+                    DrawDriftingMotes(context, destination, _snapshot.Tick);
                 return;
             }
             var baseInk = underwater ? _aquarium.Slate! : new SolidColorBrush(color);
@@ -1431,7 +1456,7 @@ public sealed partial class WorldViewport : Control
 
     private void DrawNativeDirectLight(DrawingContext context)
     {
-        if (OldColors || !RenderSkins || _snapshot.NativeSunOn != true
+        if ((!_darkFieldBackdrop && (OldColors || !RenderSkins)) || _snapshot.NativeSunOn != true
             || _snapshot.NativeLightField is not { } field || !_snapshot.NativeCycle.HasValue)
             return;
 
@@ -1455,8 +1480,18 @@ public sealed partial class WorldViewport : Control
     {
         var left = Math.Max(Bounds.Left, span.Left * scaleX + _pan.X);
         var right = Math.Min(Bounds.Right, span.Right * scaleX + _pan.X);
-        if (right > left)
-            context.FillRectangle(HabitatLight, new Rect(left, top, right - left, bottom - top));
+        if (right <= left) return;
+        var band = new Rect(left, top, right - left, bottom - top);
+        if (!_darkFieldBackdrop)
+        {
+            context.FillRectangle(HabitatLight, band);
+            return;
+        }
+        DrawSunlight(context, band);
+        context.DrawLine(LampEdge, band.TopLeft, band.BottomLeft);
+        context.DrawLine(LampEdge, band.TopRight, band.BottomRight);
+        if (band.Width >= 110 && _snapshot.CampaignProgress is not null)
+            MissionCaption(context, "Light", MissionGold, new Point(band.Center.X, top + band.Height * .18));
     }
 
     private void FillSlideMount(DrawingContext context, Rect chamber)
@@ -1475,7 +1510,8 @@ public sealed partial class WorldViewport : Control
     {
         const double spacing = 48;
         var bg = Color.FromUInt32(arenaArgb);
-        if (_darkFieldBackdrop || (!OldColors && RenderSkins))
+        if (_darkFieldBackdrop) return;
+        if (!OldColors && RenderSkins)
         {
             // Etched fiducials belong to the eyepiece, not the simulated world. Keep the
             // slide pigment intact between marks and never invent debris or organisms.
@@ -1783,11 +1819,10 @@ public sealed partial class WorldViewport : Control
         var barH = wetLab ? 4.0 : 3.5;
         var stackHeight = pitch * overlay.Gauges.Count + (wetLab ? 8 : 5);
         var top = center.Y - Math.Max(17.0, _focusBodyRadius + stackHeight + 4.0);
-        if (_focusBodyRadius > 28 || wetLab)
-        {
-            if (top < 4) top = center.Y + Math.Max(18.0, _focusBodyRadius) + 6;
-            top = Math.Clamp(top, 4, Math.Max(4, Bounds.Height - stackHeight - 4));
-        }
+        // In narrow windows the camera strip can cover an entire gauge stack.
+        var below = center.Y + Math.Max(10, _focusBodyRadius) + 6;
+        if (top < 4 || (top < 52 && below + stackHeight <= Bounds.Height - 4)) top = below;
+        top = Math.Clamp(top, 4, Math.Max(4, Bounds.Height - stackHeight - 4));
         var origin = new Point(center.X - width / 2, top);
         FormattedText[]? wetLabTexts = null;
         if (wetLab)

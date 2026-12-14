@@ -81,7 +81,7 @@ public sealed class LabCommandFinderTests
 
     [Theory]
     [InlineData(DesktopUiTheme.Light, "#FBF9F2", "#69716D")]
-    [InlineData(DesktopUiTheme.Dark, "#3A444C", "#BCC8D0")]
+    [InlineData(DesktopUiTheme.Dark, "#102D30", "#B4D0C6")]
     public async Task FinderUsesTheActiveSurfaceAndInkPalette(DesktopUiTheme theme, string surface, string ink)
     {
         await DesktopTestApplication.Session.Dispatch(() =>
@@ -120,7 +120,7 @@ public sealed class LabCommandFinderTests
                 if (window.FindControl<Border>("OnboardingPanel")!.IsVisible)
                     window.FindControl<Button>("OnboardingGotItButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.UpdateLayout();
-                var starters = window.FindControl<RadioButton>("StarterMode")!;
+                var starters = window.FindControl<RadioButton>("EvolutionMode")!;
                 var mixed = window.FindControl<RadioButton>("ZerobotVegetableMode")!;
                 Assert.True(starters.IsChecked);
                 Assert.Equal("Zerobots + vegetables", AutomationProperties.GetName(mixed));

@@ -2343,35 +2343,32 @@ fn apply_native_light(@builtin(global_invocation_id) invocation:vec3u){
         b.energy=clamp(b.energy,1,32000);
         b.food=clamp(b.food,1,320000);
     } else if b.age>1000000u || b.energy>32000 || b.food>320000 {reject(2u);return;}
-    var light_scale=1.0;
-    var has_light_zone=false;
-    var in_light_zone=0.0;
+    // A local habitat provides bonus light. Untouched water retains daylight.
+    var bonus_light=0.0;
     let biome_count=min(cfg.env_counts.y,16u);
     for(var bi=0u;bi<biome_count;bi+=1u) {
         let geo=cfg.biomes_geo[bi];
         let kind=u32(round(geo.w));
-        if kind==1u {
-            has_light_zone=true;
+        if kind==1u || kind==2u {
             let r=geo.z;
             if r>0.0 {
                 let d=b.position-geo.xy;
                 let d2=dot(d,d);
                 if d2<=r*r {
                     let s=clamp(1.0-0.65*sqrt(d2)/r,0.35,1.0);
-                    in_light_zone=max(in_light_zone,cfg.biomes_param[bi].x*s);
+                    bonus_light+=select(cfg.biomes_param[bi].x,0.75,kind==2u)*s;
                 }
             }
         }
     }
-    if has_light_zone {
-        light_scale=max(0.25,in_light_zone);
-    }
+    let light_scale=1.0+min(3.0,bonus_light);
     let cover=min(1.,f32(atomicLoad(&control[NATIVE_COVER_SCRATCH]))/COVER_SCALE);
     let available=1.-cover;
     let organelle=f32(b.chloroplasts);
     let self_shade=organelle/32000.;
-    let photons=(((available*available*5.)*(organelle/16000.)-self_shade*self_shade)
-        * (f32(cfg.photosynthesis)/3.5)*light_scale) - f32(min(b.age,1000000u))*organelle/1000000000.;
+    let daylight=(((available*available*5.)*(organelle/16000.)-self_shade*self_shade)
+        * (f32(cfg.photosynthesis)/3.5)) - f32(min(b.age,1000000u))*organelle/1000000000.;
+    let photons=daylight+max(0.,daylight)*(light_scale-1.0);
     let split=f32(cfg.plant_body_permille)/1000.;
     let e=issue_light(i32(round(photons*(1.-split)*f32(MATERIAL_SCALE))),
         signed16(b.radius_pad),b.energy,32000);

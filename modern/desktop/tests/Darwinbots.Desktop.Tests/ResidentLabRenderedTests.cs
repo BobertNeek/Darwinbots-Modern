@@ -129,23 +129,23 @@ public sealed class ResidentLabRenderedTests
             };
             try
             {
+                window.EnterPond(_ => { });
                 window.Show();
                 var model = Assert.IsType<Darwinbots.Desktop.ViewModels.MainWindowViewModel>(window.DataContext);
                 await Until(() => model.Status.StartsWith("WORLD READY", StringComparison.Ordinal), () => model.Status);
 
-                // Reveal the classic lab toolbar and verify both classic & Bio-Lab HUD buttons stay in sync.
-                RenderedSliderInput.ShowLabDetails(window);
-                var stepBtn = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "StepButton");
-                var gpuBtn = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GpuTurboPondButton");
-                Assert.Equal("GPU TURBO", gpuBtn.Content);
+                Assert.False(window.RuntimeToolbarShell.IsEffectivelyVisible);
+                var stepBtn = window.Hud.Step;
+                var gpuBtn = window.Hud.BioLabGpuTurboPondButton;
+                Assert.Equal("GPU Turbo", gpuBtn.Content);
                 RenderedSliderInput.Click(window, stepBtn);
                 await Until(() => model.Tick >= 1, () => $"tick={model.Tick} status={model.Status}");
 
-                // Click the actual GPU TURBO button on MainWindow -> switches live game onto RTX GPU!
+                // Enter Turbo from the same transport the player uses.
                 RenderedSliderInput.Click(window, gpuBtn);
-                await Until(() => Equals(gpuBtn.Content, "GPU TURBO ON") || model.Status.StartsWith("GPU TURBO FAILED"),
+                await Until(() => Equals(gpuBtn.Content, "GPU Turbo on") || model.Status.StartsWith("GPU TURBO FAILED"),
                     () => $"btn={gpuBtn.Content} status={model.Status}");
-                Assert.Equal("GPU TURBO ON", gpuBtn.Content);
+                Assert.Equal("GPU Turbo on", gpuBtn.Content);
                 Assert.StartsWith("GPU TURBO ON", model.Status);
 
                 // Step while running live in GPU Turbo Mode!
@@ -154,14 +154,14 @@ public sealed class ResidentLabRenderedTests
                 await Until(() => model.Tick > tickOnGpuStart, () => $"tick={model.Tick} status={model.Status}");
                 Assert.True(model.Population > 0);
 
-                // Click the GPU TURBO ON button again -> smoothly syncs the live pond back to Classic CPU!
+                // Restore the live world without resetting its clock.
                 var tickBeforeCpu = model.Tick;
                 RenderedSliderInput.Click(window, gpuBtn);
-                await Until(() => Equals(gpuBtn.Content, "GPU TURBO"), () => $"btn={gpuBtn.Content} status={model.Status}");
-                Assert.Equal("GPU TURBO", gpuBtn.Content);
-                Assert.Equal("GPU TURBO OFF · CLASSIC CPU", model.Status);
+                await Until(() => Equals(gpuBtn.Content, "GPU Turbo"), () => $"btn={gpuBtn.Content} status={model.Status}");
+                Assert.Equal("GPU Turbo", gpuBtn.Content);
+                Assert.Equal("GPU TURBO OFF · CPU", model.Status);
 
-                // Continue stepping cleanly on Classic CPU!
+                // The CPU should accept the next step.
                 RenderedSliderInput.Click(window, stepBtn);
                 await Until(() => model.Tick > tickBeforeCpu, () => $"tick={model.Tick} status={model.Status}");
                 Assert.True(model.Population > 0);

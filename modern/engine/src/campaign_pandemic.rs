@@ -12,6 +12,7 @@ pub const PANDEMIC_MAX_DNA_BLOCKS: usize = 250;
 pub const PANDEMIC_HOLD_TICKS: u64 = 180;
 pub const PANDEMIC_DEADLINE: u64 = 360;
 pub const PANDEMIC_MIN_SURVIVORS: usize = 2;
+pub const PANDEMIC_MIN_SLIME: i32 = 100;
 
 const PLAGUE_VECTOR_DNA: &str = "
 ' Plague Vector - Virulent -7 injector
@@ -83,6 +84,8 @@ pub struct PandemicObserver {
     elapsed: u64,
     player_species: u32,
     healthy_streak: u64,
+    protected: usize,
+    vectors: usize,
     viruses_observed: u64,
     max_slime_observed: i32,
     verdict: PandemicVerdict,
@@ -95,6 +98,8 @@ impl PandemicObserver {
             elapsed: 0,
             player_species,
             healthy_streak: 0,
+            protected: 0,
+            vectors: 0,
             viruses_observed: 0,
             max_slime_observed: 0,
             verdict: PandemicVerdict::InProgress,
@@ -113,6 +118,14 @@ impl PandemicObserver {
         self.healthy_streak
     }
 
+    pub fn protected(&self) -> usize {
+        self.protected
+    }
+
+    pub fn vectors(&self) -> usize {
+        self.vectors
+    }
+
     pub fn viruses_observed(&self) -> u64 {
         self.viruses_observed
     }
@@ -128,16 +141,18 @@ impl PandemicObserver {
         self.elapsed = snapshot.tick.saturating_sub(self.start_tick);
 
         let mut player_alive = 0usize;
-        let mut plague_alive = 0usize;
+        self.protected = 0;
+        self.vectors = 0;
         for org in &snapshot.organisms {
             if !org.flags.exists || org.flags.corpse || org.flags.hidden {
                 continue;
             }
             if org.species.0 == self.player_species {
                 player_alive += 1;
+                self.protected += usize::from(org.slime >= PANDEMIC_MIN_SLIME);
                 self.max_slime_observed = self.max_slime_observed.max(org.slime);
             } else if !org.vegetable {
-                plague_alive += 1;
+                self.vectors += 1;
             }
         }
         let active_viruses = snapshot
@@ -155,13 +170,15 @@ impl PandemicObserver {
             return;
         }
 
-        if player_alive >= PANDEMIC_MIN_SURVIVORS {
+        // The founders can survive the time limit without a single instruction.
+        // Count cells that are protected now, even after division or a lost coat.
+        if self.protected >= PANDEMIC_MIN_SURVIVORS {
             self.healthy_streak += 1;
         } else {
             self.healthy_streak = 0;
         }
 
-        if plague_alive == 0 && player_alive >= PANDEMIC_MIN_SURVIVORS {
+        if self.vectors == 0 && player_alive >= PANDEMIC_MIN_SURVIVORS {
             self.verdict = PandemicVerdict::Won {
                 tick: snapshot.tick,
                 survivors: player_alive,
@@ -337,7 +354,48 @@ mod tests {
             observer.max_slime_observed(),
             observer.healthy_streak()
         );
-        assert!(observer.max_slime_observed() > 0);
+        assert!(observer.max_slime_observed() >= PANDEMIC_MIN_SLIME);
+        assert!(observer.healthy_streak() >= PANDEMIC_HOLD_TICKS || observer.vectors() == 0);
+    }
+
+    #[test]
+    fn unattended_pond_cannot_win_by_waiting_out_the_outbreak() {
+        let checkpoint = build_pandemic_checkpoint().unwrap();
+        let (mut world, mut observer) =
+            load_pandemic_attempt(&checkpoint, "start stop end").unwrap();
+        for _ in 0..PANDEMIC_DEADLINE {
+            world.tick().unwrap();
+            observer.advance(world.snapshot());
+            if observer.verdict() != PandemicVerdict::InProgress {
+                break;
+            }
+        }
+        assert!(matches!(observer.verdict(), PandemicVerdict::Lost { .. }));
+        assert_eq!(observer.healthy_streak(), 0);
+        assert!(observer.viruses_observed() > 0);
+    }
+
+    #[test]
+    fn loss_of_a_protective_coat_resets_the_streak() {
+        let checkpoint = build_pandemic_checkpoint().unwrap();
+        let (world, mut observer) = load_pandemic_attempt(&checkpoint, "start stop end").unwrap();
+        let mut snapshot = world.snapshot().clone();
+        let mut founders = vec![];
+        for (slot, cell) in snapshot.organisms.iter_mut().enumerate() {
+            if cell.species.0 == observer.player_species {
+                cell.slime = PANDEMIC_MIN_SLIME;
+                founders.push(slot);
+            }
+        }
+        assert_eq!(founders.len(), PANDEMIC_MIN_SURVIVORS);
+        snapshot.tick += 1;
+        observer.advance(&snapshot);
+        assert_eq!(observer.healthy_streak(), 1);
+        snapshot.organisms[founders[0]].slime -= 1;
+        snapshot.tick += 1;
+        observer.advance(&snapshot);
+        assert_eq!(observer.healthy_streak(), 0);
+        assert_eq!(observer.protected(), 1);
     }
 
     #[test]

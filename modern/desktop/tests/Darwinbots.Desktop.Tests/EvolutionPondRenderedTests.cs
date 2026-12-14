@@ -55,7 +55,7 @@ public sealed class EvolutionPondRenderedTests
                         { Kind: LocalModeKind.Zerobot, Status: LocalModeStatus.Running, CurrentRound: 1, MaximumCycles: 15_000 }
                         || Named<Border>(pond, "RecoveryPanel").IsVisible, () => model.Status);
                 Assert.False(Named<Border>(pond, "RecoveryPanel").IsVisible, model.Status);
-                Assert.Equal(blank ? 100 : 48, session.LatestSnapshot.Population);
+                Assert.Equal(blank ? 100 : 43, session.LatestSnapshot.Population);
 
                 if (!blank)
                 {
@@ -74,7 +74,9 @@ public sealed class EvolutionPondRenderedTests
 
                 if (!blank)
                 {
-                    await Task.Delay(250);
+                    // One last batch can publish new children after the pause click.
+                    await Until(() => model.Status == "PAUSED" && model.Tick == session.LatestSnapshot.Tick,
+                        () => $"{model.Status} · displayed {model.Tick}, committed {session.LatestSnapshot.Tick}");
                     var current = session.LatestSnapshot;
                     model.ClearSelection();
                     var find = Named<Button>(pond, "FindOffspringButton");

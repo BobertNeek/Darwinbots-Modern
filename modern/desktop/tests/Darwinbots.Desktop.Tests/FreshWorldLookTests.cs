@@ -66,6 +66,8 @@ public sealed class FreshWorldLookTests
                     {
                         if (Control<Border>(setup, "OnboardingPanel").IsVisible)
                             RenderedSliderInput.Click(setup, Control<Button>(setup, "OnboardingGotItButton"));
+                        // Exercise the native reference pair for the look and import checks.
+                        RenderedSliderInput.Click(setup, Control<RadioButton>(setup, "StarterMode"));
                         if (route == "imported-recipe")
                         {
                             var recipe = Path.Combine(profile.FullName, "Original preset.json");

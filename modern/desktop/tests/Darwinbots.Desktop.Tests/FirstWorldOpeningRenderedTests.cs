@@ -33,36 +33,31 @@ public sealed class FirstWorldOpeningRenderedTests
                 var theme = DesktopUiPreferences.Theme;
                 DesktopUiPreferences.ApplyTheme(keyboard ? DesktopUiTheme.Dark : DesktopUiTheme.Light);
                 Window? main = null;
-                var setup = Assert.IsType<SetupWindow>(Start(storage, next => main = next));
+                var setup = StartPlayer(storage, next => main = next);
                 var modality = keyboard ? "keyboard-dark" : "pointer-light";
                 try
                 {
                     ShowCompact(setup);
                     Capture(setup, $"first-start-{modality}.png");
-                    var starter = Named<RadioButton>(setup, "StarterMode");
-                    var action = Named<Button>(setup, "CreateWorldButton");
-                    AssertHit(setup, starter);
-                    Assert.True(starter.IsChecked);
-                    Assert.Equal("Make a world", action.Content);
-                    Assert.Equal("Make a world", AutomationProperties.GetName(action));
+                    var action = setup.DiveButton;
+                    AssertHit(setup, action);
+                    Assert.Equal("Dive in", AutomationProperties.GetName(action));
                     if (keyboard)
                     {
                         Assert.Same(action, setup.FocusManager?.GetFocusedElement());
                         Press(setup, Key.Enter, PhysicalKey.Enter);
                     }
-                    else
-                    {
-                        // Directly reach the same card and button without dismissing help or scrolling.
-                        Click(setup, starter);
-                        Click(setup, action);
-                    }
+                    else Click(setup, action);
                     var world = Assert.IsType<MainWindow>(main);
-                    await Until(() => Ready(world, "WORLD READY", 400));
                     SetCompactSize(world);
-                    Assert.NotNull(storage.FindLastStart());
                     var model = Assert.IsType<MainWindowViewModel>(world.DataContext);
+                    await Until(() => world.Hud.PlayLabel.Text == "Pause" && model.Tick > 0);
+                    Assert.True(model.Population > 0);
+                    Assert.NotNull(model.NativeCycle);
+                    Assert.NotNull(storage.FindLastStart());
+                    Assert.True(world.Hud.Guide.IsEffectivelyVisible);
+                    Assert.False(world.HistoricMenuBar.IsEffectivelyVisible);
                     var initialTick = model.Tick;
-                    Click(world, Named<Button>(world, "RunButton"));
                     await Until(() => model.Tick > initialTick);
                     var tickBeforePause = model.Tick;
                     var tickInFlight = typeof(MainWindow).GetField("_tickInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -78,7 +73,7 @@ public sealed class FirstWorldOpeningRenderedTests
                             pauseEvents.Add((model.Status, model.Tick, BatchInFlight()));
                     };
 
-                    Click(world, Named<Button>(world, "PauseButton"));
+                    Click(world, world.Hud.PlayPause);
                     Assert.False(timer.IsEnabled);
                     if (BatchInFlight())
                         Assert.Equal("PAUSING…", model.Status);
@@ -93,17 +88,19 @@ public sealed class FirstWorldOpeningRenderedTests
                         Assert.True(settled.Tick > tickBeforePause, "The admitted playback batch must publish its final frame before PAUSED.");
                     Capture(world, $"first-world-{modality}.png");
 
-                    // Use the successful native startup receipt, not a mandatory 'Got it' file.
                     Assert.True(storage.IsFirstRun);
-                    var relaunch = Assert.IsType<SetupWindow>(Start(storage, _ => { }));
+                    var relaunch = StartPlayer(storage, _ => { });
                     try
                     {
                         ShowCompact(relaunch);
-                        Assert.False(Named<Border>(relaunch, "OnboardingPanel").IsEffectivelyVisible);
-                        Assert.Equal("Create world", Named<Button>(relaunch, "CreateWorldButton").Content);
-                        Click(relaunch, Named<RadioButton>(relaunch, "CompactWorld"));
-                        Assert.True(Named<TextBox>(relaunch, "Seed").IsEffectivelyVisible);
-                        Capture(relaunch, $"returned-world-settings-{modality}.png");
+                        Click(relaunch, relaunch.CustomButton);
+                        var custom = Assert.Single(relaunch.OwnedWindows.OfType<SetupWindow>());
+                        Assert.False(Named<Border>(custom, "OnboardingPanel").IsEffectivelyVisible);
+                        Assert.Equal("Launch pond", Named<Button>(custom, "CreateWorldButton").Content);
+                        Click(custom, Named<RadioButton>(custom, "CompactWorld"));
+                        Assert.True(Named<TextBox>(custom, "Seed").IsEffectivelyVisible);
+                        Capture(custom, $"returned-world-settings-{modality}.png");
+                        custom.Close();
                     }
                     finally { relaunch.Close(); }
                 }
@@ -195,7 +192,7 @@ public sealed class FirstWorldOpeningRenderedTests
                     TabTo(setup, name);
                     Press(setup, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
                     var world = await Until<MainWindow>(() => main as MainWindow);
-                    await Until(() => Ready(world, "WORLD READY", 400));
+                    await Until(() => Ready(world, "WORLD READY", 43));
                     Assert.NotNull(storage.FindLastStart());
                     Assert.True(storage.IsFirstRun); // No mandatory or accidental tip dismissal.
                 }
@@ -287,6 +284,10 @@ public sealed class FirstWorldOpeningRenderedTests
         }
         finally { profile.Delete(recursive: true); }
     }
+
+    private static PondHomeWindow StartPlayer(AvaloniaDesktopStorageService storage, Action<Window> setMain) =>
+        Assert.IsType<PondHomeWindow>(typeof(App).GetMethod("CreatePlayerWindow", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [Array.Empty<string>(), storage, setMain]));
 
     private static Window Start(AvaloniaDesktopStorageService storage, Action<Window> setMain) =>
         Assert.IsAssignableFrom<Window>(typeof(App).GetMethod("CreateStartupWindow", BindingFlags.Static | BindingFlags.NonPublic)!

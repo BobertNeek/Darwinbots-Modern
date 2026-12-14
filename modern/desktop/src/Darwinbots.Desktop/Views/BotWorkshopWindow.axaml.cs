@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Darwinbots.Desktop.Core;
@@ -9,6 +11,8 @@ namespace Darwinbots.Desktop.Views;
 public sealed partial class BotWorkshopWindow : Window
 {
     private bool _ready;
+    private MissionDesign? _missionDesign;
+    private string _baseDescription = "";
     private string _suggestedName = string.Empty;
     private readonly Func<SpeciesImport, WorkshopFounderRecipe, Task<string>>? _release;
     private readonly WorkshopFounderRecipe? _startingRecipe;
@@ -17,7 +21,16 @@ public sealed partial class BotWorkshopWindow : Window
     {
         InitializeComponent();
         SnapInGenes.RecipeChanged += (_, _) => { if (_ready) UpdatePreview(); };
+        TurnBeforeDivision.IsCheckedChanged += (_, _) => { if (_ready) UpdatePreview(); };
+        RawRpnEditor.TextChanged += (_, _) => UseCustomRawRpnToggle.IsChecked = true;
+        UseCustomRawRpnToggle.IsCheckedChanged += (_, _) => { if (_ready) UpdatePreview(); };
         _ready = true;
+        FounderName.TextChanged += (_, _) => PreviewName.Text = FounderName.Text?.Trim();
+        SizeChanged += (_, e) =>
+        {
+            SpecimenPanel.IsVisible = e.NewSize.Width >= 780 && e.NewSize.Height >= 540;
+            SnapInGenes.SetCompact(e.NewSize.Width < 610 || e.NewSize.Width is >= 780 and < 880);
+        };
         StyleSelector.SelectedIndex = 0;
         Closing += (_, args) => { if (_draftOperation) args.Cancel = true; };
     }
@@ -42,14 +55,67 @@ public sealed partial class BotWorkshopWindow : Window
 
     public string ResultMessage { get; private set; } = string.Empty;
 
-    internal void UseMissionStarter(string? restrictions, WorkshopFounderRecipe? retry = null, bool refit = false)
+    internal void UseMissionStarter(CampaignMission mission, WorkshopFounderRecipe? retry = null, bool refit = false)
     {
-        WorkshopTitle.Text = "Program the mission starter";
-        WorkshopBrief.Text = restrictions ?? "The starter keeps the pond’s opening energy and chloroplasts.";
-        StartingEnergyPanel.IsVisible = false;
-        SplitHint.IsVisible = false;
+        _missionDesign = MissionDesign.For(mission.Id, refit);
+        WorkshopTitle.Text = mission.Title;
+        WorkshopBrief.Text = _missionDesign.Hint;
+        StartingEnergyPanel.IsVisible = SplitHint.IsVisible = false;
         ReleaseButton.Content = refit ? "Deploy revised draft" : retry is null ? "Start mission" : "Retry with this draft";
-        if (retry is not null) ApplyRecipe(retry, retry.Name);
+        ExampleButton.Content = refit ? "Try refit" : "Load example";
+        Experiment.IsVisible = true;
+        Question.Text = _missionDesign.Question;
+        LeftTactic.Content = _missionDesign.Left;
+        RightTactic.Content = _missionDesign.Right;
+        ExampleButton.IsVisible = true;
+        ToolTip.SetTip(ExampleButton, "Load an editable design for this stage.");
+        var initial = retry ?? _missionDesign.Starter;
+        ApplyRecipe(initial, initial.Name);
+    }
+
+    private void Tactic_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_missionDesign is not { } design || UseCustomRawRpnToggle.IsChecked == true) return;
+        var recipe = design.Tune(ReadRecipe(FounderName.Text ?? ""), sender == RightTactic);
+        OffspringShareSlider.Value = recipe.OffspringSharePercent;
+        SnapInGenes.Restore(recipe.SnapInGenes);
+        UpdatePreview();
+    }
+
+    private void ShowExperiment(WorkshopFounderRecipe recipe, bool editedDna)
+    {
+        if (_missionDesign is not { } design) return;
+        LeftTactic.IsEnabled = RightTactic.IsEnabled = !editedDna;
+        var left = !editedDna && design.Tune(recipe, false) == recipe;
+        var right = !editedDna && design.Tune(recipe, true) == recipe;
+        LeftTactic.Classes.Set("chosen", left);
+        RightTactic.Classes.Set("chosen", right);
+        ExperimentHint.Text = editedDna ? "Your edited DNA is active. Restore generated DNA to try these choices."
+            : left || right ? "Applied to the draft. Adjust the genes below to refine it."
+            : "Pick an approach or test a design of your own.";
+    }
+
+    private void TryExample_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_missionDesign is not { } design) return;
+        ApplyRecipe(design.Example, design.Example.Name);
+        JumpTraits_Click(this, e);
+    }
+
+    private void JumpTraits_Click(object? sender, RoutedEventArgs e)
+    {
+        WorkshopModeTabs.SelectedIndex = 0;
+        WorkshopContentsScroll.Offset = default;
+    }
+
+    private void JumpGenes_Click(object? sender, RoutedEventArgs e)
+    {
+        WorkshopModeTabs.SelectedIndex = 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (SnapInGenes.TranslatePoint(default, WorkshopContentsScroll) is { } offset)
+                WorkshopContentsScroll.Offset += new Vector(0, offset.Y - 6);
+        }, DispatcherPriority.Loaded);
     }
 
     private FounderStyle Style => (FounderStyle)Math.Max(0, StyleSelector.SelectedIndex);
@@ -66,8 +132,9 @@ public sealed partial class BotWorkshopWindow : Window
         if (string.IsNullOrWhiteSpace(FounderName.Text) || FounderName.Text == _suggestedName)
             FounderName.Text = name;
         _suggestedName = name;
-        DescriptionText.Text = description;
+        _baseDescription = description;
         SplitSlider.Value = BotWorkshop.SplitThreshold(Style);
+        TurnBeforeDivision.IsChecked = Style == FounderStyle.SunCell;
         UpdatePreview();
     }
 
@@ -87,10 +154,55 @@ public sealed partial class BotWorkshopWindow : Window
             ? "It starts above this amount, so it can try to divide right away if there’s room."
             : "It can try to divide when its energy goes above this amount.";
         OffspringShareReadout.Text = $"Give to offspring: {OffspringShareSlider.Value:N0}%";
-        var generated = ReadRecipe("Preview", includeCustomRawRpn: false).Build().Dna;
+        var recipe = ReadRecipe("Preview", includeCustomRawRpn: false);
+        var draft = recipe.Build();
+        var generated = draft.Dna;
+        Specimen.Present(recipe, draft.Color);
+        var custom = UseCustomRawRpnToggle.IsChecked == true;
+        ShowExperiment(recipe, custom);
+        DescriptionText.Text = custom ? "Your edited DNA controls this cell. Open the DNA editor to restore these controls."
+            : rack.ReplacesPresetSwimmingAndFeeding ? "Equipped genes replace the base swimming and feeding behavior."
+            : _baseDescription;
+        PreviewTraits.Text = custom ? "Edited DNA" : PreviewSummary(recipe, draft);
+        PreviewSplit.Text = custom ? "The preview shows the base cell. Division follows your DNA."
+            : $"Divide above {recipe.SplitThreshold:N0} energy\n{100 - recipe.OffspringSharePercent}% parent   /   {recipe.OffspringSharePercent}% daughter";
         DnaPreview.Text = generated;
         if (UseCustomRawRpnToggle.IsChecked != true)
             RawRpnEditor.Text = generated;
+    }
+
+    private static string PreviewSummary(WorkshopFounderRecipe recipe, SpeciesImport draft)
+    {
+        var genes = recipe.SnapInGenes;
+        var traits = new List<string>();
+        if (draft.Vegetable) traits.Add("Photosynthesis");
+        if (genes?.ReplacesPresetSwimmingAndFeeding != true && !draft.Vegetable)
+            traits.Add(recipe.Style == FounderStyle.Grazer ? "Pursuit" : "Roaming");
+        if (genes?.Flagella is { } tails) traits.Add(tails.Count == 1 ? "1 tail" : $"{tails.Count} tails");
+        if (genes?.Cruise is not null) traits.Add("Cruising");
+        if (genes?.Family is not null) traits.Add("Kin recognition");
+        if (genes?.Hunt is not null) traits.Add("Hunting");
+        if (genes?.Tie is { } tie) traits.Add(tie.Mode == WorkshopTieMode.Drain ? "Drain" : "Sharing");
+        if (genes?.Armor is { SlimeTarget: > 0 }) traits.Add("Slime");
+        if (genes?.Armor is { ShellTarget: > 0 }) traits.Add("Shell");
+        if (genes?.SwimHairs is not null) traits.Add("Cilia");
+        if (genes?.TurnBeforeDivision == true) traits.Add("Spiral budding");
+        if (genes?.AirBubbles is not null) traits.Add("Buoyancy");
+        if (genes?.Flee is not null) traits.Add("Escape");
+        if (genes?.Harpoon is not null) traits.Add("Hook");
+        if (genes?.StretchyArm is not null) traits.Add("Grasp");
+        if (genes?.SolarThief is not null) traits.Add("Chloroplast theft");
+        if (genes?.Solar is not null) traits.Add("Chloroplast growth");
+        if (genes?.Hibernation is not null) traits.Add("Dormancy");
+        if (genes?.VenomPoison is not null) traits.Add("Toxins");
+        if (genes?.GlowDisguise is not null) traits.Add("Camouflage");
+        if (genes?.BodyStore is not null) traits.Add("Reserves");
+        if (genes?.WasteFlush is not null) traits.Add("Waste removal");
+        if (genes?.SmellTrails is not null) traits.Add("Scent");
+        if (genes?.PackNest is not null) traits.Add("Nest");
+        if (genes?.GeneBuddy is not null) traits.Add("Gene sharing");
+        if (genes?.Virus is not null) traits.Add("Viral transfer");
+        return string.Join("  ·  ", traits.Take(4)) + (traits.Count > 4 ? $"  +{traits.Count - 4}" : "");
     }
 
     private void SyncRawRpnClicked(object? sender, RoutedEventArgs e)
@@ -101,7 +213,7 @@ public sealed partial class BotWorkshopWindow : Window
 
     private WorkshopFounderRecipe ReadRecipe(string name, bool includeCustomRawRpn = true)
     {
-        var rack = SnapInGenes.Read();
+        var rack = SnapInGenes.Read() with { TurnBeforeDivision = TurnBeforeDivision.IsChecked == true };
         var customRaw = includeCustomRawRpn && UseCustomRawRpnToggle.IsChecked == true
             ? (RawRpnEditor.Text ?? string.Empty)
             : null;
@@ -116,7 +228,7 @@ public sealed partial class BotWorkshopWindow : Window
         ApplyRecipe(recipe, suggestion.Length <= 36 ? suggestion : string.Empty);
     }
 
-    private void ApplyRecipe(WorkshopFounderRecipe recipe, string name)
+    internal void ApplyRecipe(WorkshopFounderRecipe recipe, string name)
     {
         // StyleChanged sets a style default for division; restore the recorded knobs after it.
         UseCustomRawRpnToggle.IsChecked = recipe.CustomRawRpn is not null;
@@ -126,6 +238,7 @@ public sealed partial class BotWorkshopWindow : Window
         SplitSlider.Value = recipe.SplitThreshold;
         OffspringShareSlider.Value = recipe.OffspringSharePercent;
         SnapInGenes.Restore(recipe.SnapInGenes);
+        TurnBeforeDivision.IsChecked = recipe.SnapInGenes?.TurnBeforeDivision == true;
         FounderName.Text = name;
         if (recipe.CustomRawRpn is not null)
             RawRpnEditor.Text = recipe.CustomRawRpn;
@@ -146,7 +259,7 @@ public sealed partial class BotWorkshopWindow : Window
             ToolTip.SetTip(ErrorText, null);
             if (UseCustomRawRpnToggle.IsChecked == true && string.IsNullOrWhiteSpace(RawRpnEditor.Text))
             {
-                ErrorText.Text = "Custom Raw RPN is enabled, but the editor is empty. Enter DNA or uncheck Custom Raw RPN.";
+                ErrorText.Text = "Your DNA is empty. Add a gene or uncheck “Use my edited DNA”.";
                 return;
             }
             var recipe = ReadRecipe(FounderName.Text?.Trim() ?? "");

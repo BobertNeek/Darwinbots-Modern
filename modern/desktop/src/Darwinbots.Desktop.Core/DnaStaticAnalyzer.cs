@@ -349,7 +349,7 @@ public static class DnaStaticAnalyzer
                     if (!string.IsNullOrEmpty(name) && !int.TryParse(name, out _) && !Symbols.ContainsKey(name) && !customDefs.Contains(name))
                     {
                         diagnostics.Add(new(lineNumber, DnaDiagnosticSeverity.Warning, "UNKNOWN_SYSVAR",
-                            $"Unknown sysvar '{token}' (not in DB2 2.48 table or 'def' declarations)."));
+                            $"Unknown name '{token}'. Check the spelling or define it with def."));
                     }
                     intDepth++;
                     continue;
@@ -413,133 +413,143 @@ public static class DnaStaticAnalyzer
         return new DnaAnalysisReport(diagnostics, genes, basePairs, storeCount, usesTies, usesViruses, usesShots, usesRepro);
     }
 
+    private readonly record struct GeneRange(int Start, int End, int FirstLine, int LastLine);
+
+    // Exports can put an entire genome on one line. Match the simulation's flow
+    // boundaries, including the first start/else belonging to the preceding cond.
+    private static List<GeneRange> FindGenes(string source, out int terminator)
+    {
+        var ranges = new List<GeneRange>();
+        var start = -1;
+        var last = 0;
+        var firstLine = 0;
+        var lastLine = 0;
+        var note = -1;
+        var noteLine = 0;
+        var expectingBody = false;
+        terminator = -1;
+
+        void Finish()
+        {
+            if (start >= 0) ranges.Add(new(start, last, firstLine, lastLine));
+            start = -1;
+            expectingBody = false;
+        }
+
+        var line = 1;
+        for (int pos = 0, next; pos < source.Length; pos = next, line++)
+        {
+            var newline = source.IndexOf('\n', pos);
+            var end = newline < 0 ? source.Length : newline;
+            next = end + 1;
+            var comment = source.IndexOf('\'', pos, end - pos);
+            var limit = comment < 0 ? end : comment;
+            var i = pos;
+            while (i < limit && char.IsWhiteSpace(source[i])) i++;
+            if (i == limit)
+            {
+                // Generation, mutation and checksum headers describe the export, never a gene.
+                if (comment == -1 || source.AsSpan(comment + 1, end - comment - 1).TrimStart().StartsWith("#"))
+                    note = -1;
+                else if (start < 0 && note < 0)
+                    (note, noteLine) = (comment, line);
+                continue;
+            }
+            var first = i;
+            while (i < limit)
+            {
+                var token = i;
+                while (i < limit && !char.IsWhiteSpace(source[i])) i++;
+                var word = source.AsSpan(token, i - token);
+                if (token == first && word.Equals("def", StringComparison.OrdinalIgnoreCase))
+                {
+                    note = -1;
+                    break;
+                }
+                if (word.Equals("end", StringComparison.OrdinalIgnoreCase))
+                {
+                    Finish();
+                    terminator = token;
+                    return ranges;
+                }
+                var condition = word.Equals("cond", StringComparison.OrdinalIgnoreCase);
+                var branch = word.Equals("start", StringComparison.OrdinalIgnoreCase)
+                    || word.Equals("else", StringComparison.OrdinalIgnoreCase);
+                if (condition || branch && !expectingBody)
+                {
+                    Finish();
+                    (start, firstLine) = note < 0 ? (token, line) : (note, noteLine);
+                    expectingBody = condition;
+                }
+                else if (branch) expectingBody = false;
+                note = -1;
+                if (start >= 0) (last, lastLine) = (i, line);
+                if (word.Equals("stop", StringComparison.OrdinalIgnoreCase)
+                    || word.Equals("stopd", StringComparison.OrdinalIgnoreCase))
+                    Finish();
+                while (i < limit && char.IsWhiteSpace(source[i])) i++;
+            }
+        }
+        Finish();
+        return ranges;
+    }
+
     public static IReadOnlyList<DnaGeneBlock> ParseGenes(string? dna)
     {
-        var source = dna ?? string.Empty;
-        var lines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        var genes = new List<DnaGeneBlock>();
-
-        var currentLines = new List<string>();
-        var pendingComments = new List<string>();
-        var startLine = -1;
-        var inGene = false;
-
-        void Flush(int endLine)
+        var source = (dna ?? "").ReplaceLineEndings("\n");
+        return FindGenes(source, out _).Select((range, i) =>
         {
-            if (currentLines.Count == 0) return;
-            var raw = string.Join('\n', currentLines).Trim();
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                currentLines.Clear();
-                return;
-            }
-            var index = genes.Count + 1;
-            var title = InferGeneTitle(raw, index);
-            var summary = SummarizeGene(raw);
-            genes.Add(new DnaGeneBlock(index, startLine > 0 ? startLine : endLine, endLine, title, summary, raw));
-            currentLines.Clear();
-            startLine = -1;
-            inGene = false;
-        }
-
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var lineNo = i + 1;
-            var line = lines[i];
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith('\''))
-            {
-                if (inGene) currentLines.Add(line);
-                else pendingComments.Add(line);
-                continue;
-            }
-
-            var codeOnly = trimmed.Contains('\'') ? trimmed[..trimmed.IndexOf('\'')].Trim() : trimmed;
-            if (string.IsNullOrWhiteSpace(codeOnly))
-            {
-                if (inGene) currentLines.Add(line);
-                else pendingComments.Clear();
-                continue;
-            }
-
-            var tokens = codeOnly.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens[0].Equals("end", StringComparison.OrdinalIgnoreCase))
-            {
-                if (inGene) Flush(lineNo - 1);
-                break;
-            }
-            if (tokens[0].Equals("def", StringComparison.OrdinalIgnoreCase))
-            {
-                pendingComments.Clear();
-                continue;
-            }
-
-            var startsGene = tokens.Any(t => t.Equals("cond", StringComparison.OrdinalIgnoreCase)
-                || (!inGene && t.Equals("start", StringComparison.OrdinalIgnoreCase)));
-            var endsGene = tokens.Any(t => t.Equals("stop", StringComparison.OrdinalIgnoreCase)
-                || t.Equals("stopd", StringComparison.OrdinalIgnoreCase));
-
-            if (startsGene && inGene)
-            {
-                Flush(lineNo - 1);
-            }
-
-            if (!inGene && startsGene)
-            {
-                inGene = true;
-                startLine = pendingComments.Count > 0 ? lineNo - pendingComments.Count : lineNo;
-                currentLines.AddRange(pendingComments);
-                pendingComments.Clear();
-            }
-
-            if (inGene)
-            {
-                currentLines.Add(line);
-                if (endsGene) Flush(lineNo);
-            }
-        }
-
-        if (inGene) Flush(lines.Length);
-        return genes;
+            var raw = source[range.Start..range.End];
+            return new DnaGeneBlock(i + 1, range.FirstLine, range.LastLine,
+                InferGeneTitle(raw, i + 1), SummarizeGene(raw), raw);
+        }).ToArray();
     }
 
     public static string SpliceGene(string targetDna, DnaGeneBlock donorGene, int? insertBeforeGeneIndex = null)
     {
-        var source = (targetDna ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal);
-        var lines = source.Split('\n').ToList();
-        var donorBlock = $"' Spliced gene: {donorGene.Title}\n{donorGene.RawText.Trim()}";
+        var source = (targetDna ?? "").ReplaceLineEndings("\n");
+        var genes = FindGenes(source, out var end);
+        var at = insertBeforeGeneIndex is { } number && number >= 1 && number <= genes.Count
+            ? genes[number - 1].Start : end >= 0 ? end : source.Length;
+        var prefix = source[..at].TrimEnd();
+        var suffix = source[at..].TrimStart();
+        var donor = $"' Spliced gene: {donorGene.Title}\n{donorGene.RawText.Trim()}";
+        return $"{prefix}\n\n{donor}\n\n{suffix}".Trim() + (end < 0 ? "\nend\n" : "\n");
+    }
 
-        var endIndex = lines.FindIndex(l =>
+    // Only used for copies from the pond. Do not reflow hand-written editor text.
+    public static string FormatForSplicing(string dna)
+    {
+        var formatted = new StringBuilder();
+        foreach (var line in dna.ReplaceLineEndings("\n").Split('\n'))
         {
-            var code = l.Contains('\'') ? l[..l.IndexOf('\'')].Trim() : l.Trim();
-            return code.Equals("end", StringComparison.OrdinalIgnoreCase);
-        });
-
-        var targetGenes = ParseGenes(source);
-        int insertLineIndex;
-        if (insertBeforeGeneIndex is { } idx && idx >= 1 && idx <= targetGenes.Count)
-        {
-            insertLineIndex = Math.Clamp(targetGenes[idx - 1].StartLine - 1, 0, lines.Count);
+            var code = line.Split('\'', 2)[0].Trim();
+            if (code.Length == 0) continue;
+            if (code.StartsWith("def ", StringComparison.OrdinalIgnoreCase))
+            {
+                formatted.AppendLine(code);
+                continue;
+            }
+            foreach (var token in code.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var flow = token.ToLowerInvariant();
+                if (flow is "start" or "cond" or "else" or "stop" or "stopd" or "end")
+                {
+                    if (formatted.Length > 0 && formatted[^1] != '\n') formatted.AppendLine();
+                    formatted.AppendLine(token);
+                    if (flow == "end") return formatted.ToString();
+                    if (flow is "stop" or "stopd") formatted.AppendLine();
+                }
+                else
+                {
+                    if (formatted.Length == 0 || formatted[^1] == '\n') formatted.Append("  ");
+                    else formatted.Append(' ');
+                    formatted.Append(token);
+                    if (StoreOps.Contains(token)) formatted.AppendLine();
+                }
+            }
         }
-        else if (endIndex >= 0)
-        {
-            insertLineIndex = endIndex;
-        }
-        else
-        {
-            insertLineIndex = lines.Count;
-        }
-
-        lines.Insert(insertLineIndex, string.Empty);
-        lines.Insert(insertLineIndex + 1, donorBlock);
-        lines.Insert(insertLineIndex + 2, string.Empty);
-
-        var joined = string.Join('\n', lines).Trim();
-        if (endIndex < 0 && !joined.EndsWith("\nend", StringComparison.OrdinalIgnoreCase) && !joined.Equals("end", StringComparison.OrdinalIgnoreCase))
-        {
-            joined += "\nend";
-        }
-        return joined + "\n";
+        return formatted.ToString().TrimEnd() + "\n";
     }
 
     private static string InferGeneTitle(string raw, int index)
@@ -555,6 +565,9 @@ public static class DnaStaticAnalyzer
         }
 
         var lower = raw.ToLowerInvariant();
+        if (lower.Contains(".flag") || lower.Contains(".hair")) return "Propulsion";
+        if (lower.Contains(".out1")) return "Family signal";
+        if (lower.Contains(".mkshell") || lower.Contains(".mkslime")) return "Defense";
         if (lower.Contains(".repro") || lower.Contains(".mrepro") || lower.Contains(".sexrepro"))
             return $"Gene {index}: Reproduction";
         if (lower.Contains(".mkvirus") || lower.Contains(".vshoot"))
@@ -595,71 +608,82 @@ public static class DnaStaticAnalyzer
         void Add(string name, string category, int? address, string summary) =>
             map[name] = new DnaSymbolInfo(name, category, address, summary);
 
+        // Share the parser's address book. Aliases and undocumented names are
+        // still valid, and a tooltip must never point at the wrong register.
+        using var reader = new StreamReader(typeof(DnaStaticAnalyzer).Assembly.GetManifestResourceStream("Darwinbots.Sysvars")!);
+        var entries = reader.ReadToEnd().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var i = 0; i < entries.Length; i += 2)
+            Add(entries[i], "Memory", int.Parse(entries[i + 1], CultureInfo.InvariantCulture), "Cell memory register.");
+
+        void Describe(string name, string category, string summary) =>
+            Add(name, category, map[name].Address, summary);
+
+        Describe("setboy", "Buoyancy", "Set buoyancy. Higher values let the cell float upward.");
+        Describe("rdboy", "Buoyancy", "Read the cell’s current buoyancy.");
         // Movement
-        Add("up", "Movement", 1, "Forward thrust along heading. Higher values accelerate faster and cost energy.");
-        Add("dn", "Movement", 2, "Reverse thrust opposite heading.");
-        Add("sx", "Movement", 3, "Strafe left perpendicular to heading.");
-        Add("dx", "Movement", 4, "Strafe right perpendicular to heading.");
-        Add("aimdx", "Movement", 5, "Turn clockwise (right) by N/1256 of a full circle.");
-        Add("aimright", "Movement", 5, "Alias for .aimdx — turn clockwise.");
-        Add("aimsx", "Movement", 6, "Turn counter-clockwise (left) by N/1256 of a full circle.");
-        Add("aimleft", "Movement", 6, "Alias for .aimsx — turn counter-clockwise.");
-        Add("aim", "Movement", 18, "Current heading angle (0..1255).");
-        Add("setaim", "Movement", 19, "Directly set heading angle (0..1255).");
-        Add("vel", "Velocity", 200, "Forward velocity component (alias for .velup).");
-        Add("velup", "Velocity", 200, "Velocity along bot's forward axis.");
-        Add("veldn", "Velocity", 199, "Velocity along bot's backward axis.");
-        Add("veldx", "Velocity", 198, "Velocity to the bot's right.");
-        Add("velsx", "Velocity", 197, "Velocity to the bot's left.");
-        Add("velscalar", "Velocity", 196, "Total speed scalar.");
-        Add("fixpos", "Movement", 216, "Write non-zero to anchor/fix bot in place (resists currents).");
-        Add("fixed", "Movement", 215, "Non-zero if bot is currently anchored in place.");
+        Describe("up", "Movement", "Forward thrust along heading. Higher values accelerate faster and cost energy.");
+        Describe("dn", "Movement", "Reverse thrust opposite heading.");
+        Describe("sx", "Movement", "Strafe left perpendicular to heading.");
+        Describe("dx", "Movement", "Strafe right perpendicular to heading.");
+        Describe("aimdx", "Movement", "Turn clockwise (right) by N/1256 of a full circle.");
+        Describe("aimright", "Movement", "Alias for .aimdx — turn clockwise.");
+        Describe("aimsx", "Movement", "Turn counter-clockwise (left) by N/1256 of a full circle.");
+        Describe("aimleft", "Movement", "Alias for .aimsx — turn counter-clockwise.");
+        Describe("aim", "Movement", "Current heading angle (0..1255).");
+        Describe("setaim", "Movement", "Directly set heading angle (0..1255).");
+        Describe("vel", "Velocity", "Forward velocity component (alias for .velup).");
+        Describe("velup", "Velocity", "Velocity along bot's forward axis.");
+        Describe("veldn", "Velocity", "Velocity along bot's backward axis.");
+        Describe("veldx", "Velocity", "Velocity to the bot's right.");
+        Describe("velsx", "Velocity", "Velocity to the bot's left.");
+        Describe("velscalar", "Velocity", "Total speed scalar.");
+        Describe("fixpos", "Movement", "Write non-zero to anchor/fix bot in place (resists currents).");
+        Describe("fixed", "Movement", "Non-zero if bot is currently anchored in place.");
 
         // Combat & Shots
-        Add("shoot", "Combat", 7, "Fire shot: -1 energy feed, -6 body feed, -3 venom, -4 waste, -5 poison, -7 virus, >0 info shot.");
-        Add("shootval", "Combat", 8, "Modifies power/range of the next shot (higher values cost extra energy).");
-        Add("hit", "Combat", 201, "Non-zero if struck by a shot on the previous tick.");
-        Add("shflav", "Combat", 202, "Flavor/kind of the last shot that hit this bot (-1, -6, -3, -5, -7, etc.).");
-        Add("pain", "Combat", 203, "Energy lost during the previous cycle.");
-        Add("pleas", "Combat", 204, "Energy gained during the previous cycle.");
-        Add("kills", "Combat", 220, "Total kills scored by this bot.");
+        Describe("shoot", "Combat", "Fire shot: -1 energy feed, -6 body feed, -3 venom, -4 waste, -5 poison, -7 virus, >0 info shot.");
+        Describe("shootval", "Combat", "Modifies power/range of the next shot (higher values cost extra energy).");
+        Describe("hit", "Combat", "Non-zero if struck by a shot on the previous tick.");
+        Describe("shflav", "Combat", "Flavor/kind of the last shot that hit this bot (-1, -6, -3, -5, -7, etc.).");
+        Describe("pain", "Combat", "Energy lost during the previous cycle.");
+        Describe("pleas", "Combat", "Energy gained during the previous cycle.");
+        Describe("kills", "Combat", "Total kills scored by this bot.");
 
         // Reproduction & Metabolism
-        Add("repro", "Reproduction", 300, "Asexual division: value (1..99) is percent of energy & body given to offspring.");
-        Add("mrepro", "Reproduction", 301, "Asexual division with forced mutation rate.");
-        Add("sexrepro", "Reproduction", 302, "Sexual reproduction using stored fertilized sperm DNA.");
-        Add("nrg", "Resources", 310, "Current free energy reserve (0..32000). Reaches 0 => death.");
-        Add("body", "Resources", 311, "Structural body mass (grows radius & inertia; 1 body = 10 energy).");
-        Add("fdbody", "Resources", 312, "Convert body mass back into free energy.");
-        Add("strbody", "Resources", 313, "Convert free energy into structural body mass.");
-        Add("robage", "Lifecycle", 9, "Age of the bot in simulation cycles.");
-        Add("mass", "Physics", 10, "Current physical mass.");
-        Add("maxvel", "Physics", 11, "Maximum velocity limit.");
-        Add("timer", "Lifecycle", 12, "Global cycle timer.");
-        Add("xpos", "Position", 219, "Current X coordinate in world units.");
-        Add("ypos", "Position", 217, "Current Y coordinate (depth).");
-        Add("depth", "Position", 217, "Alias for .ypos (vertical depth in pond).");
-        Add("daytime", "Environment", 218, "Non-zero while sun/light is active.");
-        Add("sun", "Environment", 400, "Current sunlight intensity.");
+        Describe("repro", "Reproduction", "Asexual division: value (1..99) is percent of energy & body given to offspring.");
+        Describe("mrepro", "Reproduction", "Asexual division with forced mutation rate.");
+        Describe("sexrepro", "Reproduction", "Sexual reproduction using stored fertilized sperm DNA.");
+        Describe("nrg", "Resources", "Current free energy reserve (0..32000). Reaches 0 => death.");
+        Describe("body", "Resources", "Structural body mass (grows radius & inertia; 1 body = 10 energy).");
+        Describe("fdbody", "Resources", "Convert body mass back into free energy.");
+        Describe("strbody", "Resources", "Convert free energy into structural body mass.");
+        Describe("robage", "Lifecycle", "Age of the bot in simulation cycles.");
+        Describe("mass", "Physics", "Current physical mass.");
+        Describe("maxvel", "Physics", "Maximum velocity limit.");
+        Describe("timer", "Lifecycle", "Global cycle timer.");
+        Describe("xpos", "Position", "Current X coordinate in world units.");
+        Describe("ypos", "Position", "Current Y coordinate (depth).");
+        Describe("depth", "Position", "Alias for .ypos (vertical depth in pond).");
+        Describe("daytime", "Environment", "Non-zero while sun/light is active.");
+        Describe("sun", "Environment", "Current sunlight intensity.");
 
         // Defense & Waste
-        Add("shell", "Defense", 821, "Current chitinous shell armor (blocks -1 energy shots; weak to -6 body shots).");
-        Add("mkshell", "Defense", 822, "Spend energy to build chitinous .shell armor.");
-        Add("slime", "Defense", 820, "Current outer slime gel (defends against ties and -7 viral infection).");
-        Add("mkslime", "Defense", 823, "Spend energy to secrete protective .slime.");
-        Add("venom", "Defense", 825, "Stored venom ammo (injected via -3 .shoot to scramble enemy memory).");
-        Add("strvenom", "Defense", 824, "Synthesize .venom from energy.");
-        Add("vloc", "Combat", 830, "Target memory address overwritten when firing -3 venom.");
-        Add("venval", "Combat", 831, "Value written into enemy's .vloc by -3 venom.");
-        Add("poison", "Defense", 827, "Stored defensive poison (retaliates against -1 energy feeders).");
-        Add("strpoison", "Defense", 826, "Synthesize defensive .poison from energy.");
-        Add("ploc", "Defense", 832, "Memory address targeted by poison retaliation.");
-        Add("pval", "Defense", 833, "Value written by poison retaliation.");
-        Add("waste", "Metabolism", 828, "Temporary metabolic waste; excess triggers Alzheimer's random memory corruption.");
-        Add("pwaste", "Metabolism", 829, "Permanent accumulated waste.");
-        Add("chlr", "Photosynthesis", 920, "Chloroplast count (generates energy inside illuminated light zones).");
-        Add("chloroplasts", "Photosynthesis", 920, "Alias for .chlr — chloroplast count.");
-        Add("mkchlr", "Photosynthesis", 921, "Spend energy to synthesize chloroplasts.");
+        Describe("shell", "Defense", "Current chitinous shell armor (blocks -1 energy shots; weak to -6 body shots).");
+        Describe("mkshell", "Defense", "Spend energy to build chitinous .shell armor.");
+        Describe("slime", "Defense", "Current outer slime gel (defends against ties and -7 viral infection).");
+        Describe("mkslime", "Defense", "Spend energy to secrete protective .slime.");
+        Describe("venom", "Defense", "Stored venom ammo (injected via -3 .shoot to scramble enemy memory).");
+        Describe("strvenom", "Defense", "Synthesize .venom from energy.");
+        Describe("vloc", "Combat", "Target memory address overwritten when firing -3 venom.");
+        Describe("venval", "Combat", "Value written into enemy's .vloc by -3 venom.");
+        Describe("poison", "Defense", "Stored defensive poison (retaliates against -1 energy feeders).");
+        Describe("strpoison", "Defense", "Synthesize defensive .poison from energy.");
+        Describe("ploc", "Defense", "Memory address targeted by poison retaliation.");
+        Describe("pval", "Defense", "Value written by poison retaliation.");
+        Describe("waste", "Metabolism", "Temporary metabolic waste; excess triggers Alzheimer's random memory corruption.");
+        Describe("pwaste", "Metabolism", "Permanent accumulated waste.");
+        Describe("chlr", "Photosynthesis", "Chloroplast count (generates energy inside illuminated light zones).");
+        Describe("mkchlr", "Photosynthesis", "Spend energy to synthesize chloroplasts.");
         Add("flagella", "Propulsion", 930, "Number of biological flagella grown on the membrane (0-6).");
         Add("flagangle", "Propulsion", 931, "Primary flagellum mount offset from rear tail in DB2 aim units (0=rear, ±314=flanks, 628=front).");
         Add("flagspread", "Propulsion", 932, "Angular spacing between multiple flagella in DB2 aim units (0-628).");
@@ -682,7 +706,7 @@ public static class DnaStaticAnalyzer
         Add("sharegene", "Teamwork", 949, "Gene Buddy: gene slot (1-12) to kindly copy into touching family friends.");
         Add("glow", "Tricks", 950, "Flash bright light (0-100); 30+ startles and pushes back close predators.");
         Add("disguise", "Tricks", 951, "Set to 1 to disguise yourself by copying the color of the closest cell.");
-        Add("rmchlr", "Photosynthesis", 922, "Recycle chloroplasts back into energy.");
+        Describe("rmchlr", "Photosynthesis", "Recycle chloroplasts back into energy.");
 
         // Eyes & Conspec Recognition
         for (var i = 1; i <= 9; i++)
@@ -690,58 +714,57 @@ public static class DnaStaticAnalyzer
             var desc = i == 5
                 ? "Central forward retinal cone (0 = empty, higher = closer target)."
                 : $"Retinal cone #{i} ({(i < 5 ? "left" : "right")} peripheral vision; 0 = empty, higher = closer).";
-            Add($"eye{i}", "Vision", 500 + i, desc);
-            Add($"eye{i}dir", "Vision", 520 + i, $"Angular offset for eye{i}.");
-            Add($"eye{i}width", "Vision", 530 + i, $"Cone width adjustment for eye{i}.");
+            Describe($"eye{i}", "Vision", desc);
+            Describe($"eye{i}dir", "Vision", $"Angular offset for eye{i}.");
+            Describe($"eye{i}width", "Vision", $"Cone width adjustment for eye{i}.");
         }
-        Add("focuseye", "Vision", 511, "Selects which eye (-4..+4, 0 = eye5) fills .ref* target registers.");
-        Add("refeye", "Conspec", 695, "Number of eye references in the focused target's DNA (classic conspec check).");
-        Add("myeye", "Conspec", 711, "Number of eye references in this bot's own DNA.");
-        Add("refshoot", "Conspec", 696, "Number of .shoot references in focused target's DNA.");
-        Add("myshoot", "Conspec", 712, "Number of .shoot references in this bot's own DNA.");
-        Add("refbody", "Vision", 685, "Body size of the organism in the focused eye.");
-        Add("refnrg", "Vision", 664, "Energy reserve of the organism in the focused eye.");
-        Add("refage", "Vision", 665, "Age of the organism in the focused eye.");
-        Add("refvelup", "Vision", 699, "Target's velocity relative to your forward axis (for velocity matching).");
-        Add("refveldx", "Vision", 698, "Target's lateral velocity relative to your right axis.");
-        Add("refxpos", "Vision", 688, "X position of the organism in the focused eye.");
-        Add("refypos", "Vision", 689, "Y position of the organism in the focused eye.");
-        Add("refshell", "Vision", 683, "Shell armor of the organism in the focused eye.");
-        Add("refslime", "Vision", 682, "Slime coat of the organism in the focused eye.");
+        Describe("focuseye", "Vision", "Selects which eye (-4..+4, 0 = eye5) fills .ref* target registers.");
+        Describe("refeye", "Conspec", "Number of eye references in the focused target's DNA (classic conspec check).");
+        Describe("myeye", "Conspec", "Number of eye references in this bot's own DNA.");
+        Describe("refshoot", "Conspec", "Number of .shoot references in focused target's DNA.");
+        Describe("myshoot", "Conspec", "Number of .shoot references in this bot's own DNA.");
+        Describe("refbody", "Vision", "Body size of the organism in the focused eye.");
+        Describe("refnrg", "Vision", "Energy reserve of the organism in the focused eye.");
+        Describe("refage", "Vision", "Age of the organism in the focused eye.");
+        Describe("refvelup", "Vision", "Target's velocity relative to your forward axis (for velocity matching).");
+        Describe("refveldx", "Vision", "Target's lateral velocity relative to your right axis.");
+        Describe("refxpos", "Vision", "X position of the organism in the focused eye.");
+        Describe("refypos", "Vision", "Y position of the organism in the focused eye.");
+        Describe("refshell", "Vision", "Shell armor of the organism in the focused eye.");
         for (var i = 1; i <= 10; i++)
         {
-            Add($"out{i}", "Conspec", 800 + i - 1, $"Broadcast register #{i} readable by onlookers as .in{i} (conspeccing handshake).");
-            Add($"in{i}", "Conspec", 810 + i - 1, $"Reads the focused target's .out{i} broadcast register.");
-            Add($"tout{i}", "Ties", 410 + i - 1, $"Tie broadcast register #{i} sent across active tie.");
-            Add($"tin{i}", "Ties", 420 + i - 1, $"Reads tied partner's .tout{i} broadcast register.");
+            Describe($"out{i}", "Conspec", $"Broadcast register #{i} readable by onlookers as .in{i} (conspeccing handshake).");
+            Describe($"in{i}", "Conspec", $"Reads the focused target's .out{i} broadcast register.");
+            Describe($"tout{i}", "Ties", $"Tie broadcast register #{i} sent across active tie.");
+            Describe($"tin{i}", "Ties", $"Reads tied partner's .tout{i} broadcast register.");
         }
 
         // Ties & Multibots
-        Add("tie", "Ties", 330, "Fire a tie with numeric ID N at the bot in your focused eye (hardens after 20 cycles).");
-        Add("deltie", "Ties", 467, "Sever the tie with the given ID.");
-        Add("tienum", "Ties", 455, "Select which tie ID subsequent tie commands (.tieloc/.tieval/.fixlen) address.");
-        Add("tiepres", "Ties", 454, "ID of the most recently created or addressed tie.");
-        Add("tieloc", "Ties", 452, "Tie operation: -1 energy transfer, -6 body transfer, -4 waste, or memory address.");
-        Add("tieval", "Ties", 453, "Amount transferred via .tieloc (negative drains target, positive shares energy).");
-        Add("stifftie", "Ties", 331, "Stiffness of the selected hardened tie.");
-        Add("fixlen", "Ties", 469, "Target spring length for a hardened tie.");
-        Add("fixang", "Ties", 468, "Target relative angle for a hardened tie.");
-        Add("numties", "Ties", 466, "Number of active ties attached to this bot.");
-        Add("multi", "Ties", 470, "Non-zero when this bot belongs to a hardened multibot organism.");
-        Add("readtie", "Ties", 471, "Select tie ID to populate .tref* partner registers.");
-        Add("sharenrg", "Ties", 830, "Percent of energy shared equally across hardened multibot ties.");
-        Add("sharewaste", "Ties", 831, "Percent of waste shared across hardened multibot ties.");
-        Add("shareshell", "Ties", 832, "Percent of shell shared across hardened multibot ties.");
-        Add("shareslime", "Ties", 833, "Percent of slime shared across hardened multibot ties.");
+        Describe("tie", "Ties", "Fire a tie with numeric ID N at the bot in your focused eye (hardens after 20 cycles).");
+        Describe("deltie", "Ties", "Sever the tie with the given ID.");
+        Describe("tienum", "Ties", "Select which tie ID subsequent tie commands (.tieloc/.tieval/.fixlen) address.");
+        Describe("tiepres", "Ties", "ID of the most recently created or addressed tie.");
+        Describe("tieloc", "Ties", "Tie operation: -1 energy transfer, -6 body transfer, -4 waste, or memory address.");
+        Describe("tieval", "Ties", "Amount transferred via .tieloc (negative drains target, positive shares energy).");
+        Describe("stifftie", "Ties", "Stiffness of the selected hardened tie.");
+        Describe("fixlen", "Ties", "Target spring length for a hardened tie.");
+        Describe("fixang", "Ties", "Target relative angle for a hardened tie.");
+        Describe("numties", "Ties", "Number of active ties attached to this bot.");
+        Describe("multi", "Ties", "Non-zero when this bot belongs to a hardened multibot organism.");
+        Describe("readtie", "Ties", "Select tie ID to populate .tref* partner registers.");
+        Describe("sharenrg", "Ties", "Percent of energy shared equally across hardened multibot ties.");
+        Describe("sharewaste", "Ties", "Percent of waste shared across hardened multibot ties.");
+        Describe("shareshell", "Ties", "Percent of shell shared across hardened multibot ties.");
+        Describe("shareslime", "Ties", "Percent of slime shared across hardened multibot ties.");
 
         // Viruses
-        Add("mkvirus", "Viruses", 335, "Copy gene number N into viral assembly buffer (starts .vtimer countdown).");
-        Add("vtimer", "Viruses", 337, "Countdown ticks until assembled virus is ready to fire (1 = ready).");
-        Add("vshoot", "Viruses", 338, "Launch the assembled -7 virus packet with power/range N.");
-        Add("dnalen", "Genome", 336, "Total DNA length in base pairs.");
-        Add("genes", "Genome", 339, "Number of genes in this bot's genome.");
-        Add("delgene", "Genome", 340, "Delete gene number N from this bot's genome.");
-        Add("thisgene", "Genome", 341, "1-based index of the currently executing gene.");
+        Describe("mkvirus", "Viruses", "Copy gene number N into viral assembly buffer (starts .vtimer countdown).");
+        Describe("vtimer", "Viruses", "Countdown ticks until assembled virus is ready to fire (1 = ready).");
+        Describe("vshoot", "Viruses", "Launch the assembled -7 virus packet with power/range N.");
+        Describe("dnalen", "Genome", "Total DNA length in base pairs.");
+        Describe("genes", "Genome", "Number of genes in this bot's genome.");
+        Describe("delgene", "Genome", "Delete gene number N from this bot's genome.");
+        Describe("thisgene", "Genome", "1-based index of the currently executing gene.");
 
         // Flow & Core Operators
         Add("cond", "Flow", null, "Opens a gene condition block. Evaluates boolean expressions until 'start'.");

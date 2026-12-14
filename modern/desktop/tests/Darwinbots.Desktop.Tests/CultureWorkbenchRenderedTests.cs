@@ -42,9 +42,10 @@ public sealed class CultureWorkbenchRenderedTests
                 var settingsPanel = window.FindControl<Border>("WorldSettingsPanel")!;
                 var settings = Assert.Single(settingsPanel.GetVisualDescendants().OfType<ScrollViewer>(),
                     node => ReferenceEquals(node.Parent, settingsPanel));
-                var expected = Color.Parse(theme == DesktopUiTheme.Dark ? "#343D44" : "#FBF9F2");
+                var expected = Color.Parse(theme == DesktopUiTheme.Dark ? "#0A272A" : "#FBF9F2");
                 Assert.Equal(expected, Assert.IsAssignableFrom<ISolidColorBrush>(settingsPanel.Background).Color);
-                var selected = window.FindControl<RadioButton>("StarterMode")!;
+                var selected = window.FindControl<RadioButton>("EvolutionMode")!;
+                Assert.True(selected.IsChecked);
                 var plate = Assert.Single(selected.GetVisualDescendants().OfType<Border>(), node => node.Name == "Plate");
                 Assert.Equal(Color.Parse(theme == DesktopUiTheme.Dark ? "#364D4A" : "#E2EEDE"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(plate.Background).Color);

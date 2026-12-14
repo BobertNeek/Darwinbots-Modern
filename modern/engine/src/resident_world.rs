@@ -541,6 +541,10 @@ pub struct ResidentFrameCell {
     pub chloroplasts: i32,
     pub soil_or_body_stock: i32,
     pub lineage_mutations: u32,
+    pub age: u32,
+    pub velocity: [f32; 2],
+    pub waste: i32,
+    pub slime_tenths: i32,
 }
 
 #[derive(Debug)]
@@ -734,7 +738,7 @@ impl ResidentWorld {
             ..
         } = checkpoint;
         let capacity = bodies.len();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = crate::physics::compute_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -1438,6 +1442,10 @@ impl ResidentWorld {
                 chloroplasts: b.chloroplasts,
                 soil_or_body_stock: b.stock,
                 lineage_mutations: b.lineage_mutations,
+                age: b.age,
+                velocity: b.velocity.map(|v| v * scale),
+                waste: b.waste,
+                slime_tenths: b.slime_tenths,
             })
             .collect();
         ResidentFrame {

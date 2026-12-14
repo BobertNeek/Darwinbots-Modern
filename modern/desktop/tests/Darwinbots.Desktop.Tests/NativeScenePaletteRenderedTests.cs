@@ -220,7 +220,7 @@ public sealed class NativeScenePaletteRenderedTests
                     Assert.Equal(Color.Parse("#F4F1E8"), Assert.IsAssignableFrom<ISolidColorBrush>(plot.Background).Color);
                     var expectedWindowColor = DesktopUiPreferences.Theme == DesktopUiTheme.Light
                         ? Color.Parse("#F3F0E8")
-                        : Color.Parse("#2C343A");
+                        : Color.Parse("#081E21");
                     Assert.Equal(expectedWindowColor, await RenderedColor(graph, new Point(4, 4)));
 
                     async Task AssertNativeChart(uint argb)

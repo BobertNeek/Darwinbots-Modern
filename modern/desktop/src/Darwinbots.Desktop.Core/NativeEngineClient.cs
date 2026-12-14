@@ -468,6 +468,18 @@ public sealed partial class NativeEngineClient : IEngineClient
         return ReadKey(result.GetProperty("results")[0]);
     }
 
+    public OrganismKey CloneOrganismWithDna(uint slot, uint generation, float[] position, string dna)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dna);
+        ValidatePosition(position);
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "clone_organism", slot, generation, position, dna } },
+        }, "clone with edited DNA");
+        return ReadKey(result.GetProperty("results")[0]);
+    }
+
     public void ReplaceDna(uint slot, uint generation, string dna)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dna);

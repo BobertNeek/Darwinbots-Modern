@@ -1,6 +1,7 @@
 use crate::{LegacyDna, OrganismId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,7 +50,7 @@ pub struct LineageObservatory {
     divergence_step: BTreeMap<u64, u64>,
     milestones: Vec<LineageMilestone>,
     #[serde(skip)]
-    checkpoints: BTreeMap<u64, Vec<u8>>,
+    checkpoints: BTreeMap<u64, Arc<[u8]>>,
     lineage_parents: BTreeMap<u64, Option<u64>>,
     lineage_first_tick: BTreeMap<u64, u64>,
     lineage_species: BTreeMap<u64, String>,
@@ -81,10 +82,14 @@ impl LineageObservatory {
     }
 
     pub fn checkpoint(&self, milestone_id: u64) -> Option<&[u8]> {
-        self.checkpoints.get(&milestone_id).map(Vec::as_slice)
+        self.checkpoints.get(&milestone_id).map(AsRef::as_ref)
     }
 
     pub fn attach_checkpoint(&mut self, milestone_id: u64, bytes: Vec<u8>) {
+        self.attach_shared_checkpoint(milestone_id, bytes.into());
+    }
+
+    pub(crate) fn attach_shared_checkpoint(&mut self, milestone_id: u64, bytes: Arc<[u8]>) {
         if let Some(m) = self.milestones.iter_mut().find(|item| item.id == milestone_id) {
             m.has_checkpoint = true;
             self.checkpoints.insert(milestone_id, bytes);
@@ -101,6 +106,34 @@ impl LineageObservatory {
                 }
             }
         }
+    }
+
+    // A rewind starts a new branch. Observations from the discarded branch must not
+    // suppress discoveries or supply parents for IDs the restored pond will reuse.
+    pub(crate) fn rewind_to(&mut self, tick: u64) {
+        self.milestones.retain(|m| m.tick <= tick);
+        self.lineage_first_tick.retain(|_, first| *first <= tick);
+        self.lineage_species
+            .retain(|id, _| self.lineage_first_tick.contains_key(id));
+        self.lineage_parents
+            .retain(|id, _| self.lineage_first_tick.contains_key(id));
+        let mut retained = BTreeSet::new();
+        self.discovered.clear();
+        self.divergence_step.clear();
+        for m in &self.milestones {
+            retained.insert(m.id);
+            if m.kind == MilestoneKind::MutationDivergence {
+                self.divergence_step
+                    .insert(m.lineage_id, m.mutation_count / 10);
+            } else {
+                self.discovered.insert((m.lineage_id, m.kind));
+            }
+        }
+        self.checkpoints.retain(|id, _| retained.contains(id));
+    }
+
+    pub(crate) fn parent(&self, lineage_id: u64) -> Option<u64> {
+        self.lineage_parents.get(&lineage_id).copied().flatten()
     }
 
     pub fn register_lineage(
@@ -403,6 +436,34 @@ fn detect_dna_traits(dna: &LegacyDna) -> DnaTraits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sibling_discoveries_share_a_checkpoint_and_rewind_reopens_future_traits() {
+        let mut obs = LineageObservatory::new();
+        let dna = LegacyDna::parse(
+            "cond\n*.nrg 4000 >\nstart\n40 .repro store\nstop\nend",
+        )
+        .unwrap();
+        let cell = OrganismId::new(3, 1);
+        let ids = obs.evaluate_organism(20, 3, None, "A", cell, &dna, 12);
+        assert!(ids.len() >= 2);
+        let bytes: Arc<[u8]> = vec![1, 2, 3].into();
+        for id in &ids {
+            obs.attach_shared_checkpoint(*id, bytes.clone());
+        }
+        let fork = obs.clone();
+        assert!(Arc::ptr_eq(&obs.checkpoints[&ids[0]], &fork.checkpoints[&ids[1]]));
+        let later = obs.evaluate_organism(40, 4, Some(3), "B", cell, &dna, 22);
+        obs.attach_checkpoint(later[0], vec![4]);
+        assert_eq!(obs.parent(4), Some(3));
+        obs.rewind_to(20);
+        assert_eq!(obs.parent(4), None);
+        assert!(obs.checkpoint(later[0]).is_none());
+        assert!(obs.checkpoint(ids[0]).is_some());
+        assert!(obs.evaluate_organism(40, 3, None, "A", cell, &dna, 12).is_empty());
+        assert_eq!(obs.evaluate_organism(40, 4, Some(3), "C", cell, &dna, 22).len(), later.len());
+        assert_eq!(obs.build_tree([]).last().unwrap().species_name, "C");
+    }
 
     #[test]
     fn detects_evolutionary_milestones_and_stores_checkpoints() {

@@ -86,6 +86,11 @@ public sealed class CommercialRoadmapTests
         Assert.NotNull(DnaStaticAnalyzer.TryGetDocumentation(".shoot"));
         Assert.NotNull(DnaStaticAnalyzer.TryGetDocumentation(".repro"));
         Assert.NotNull(DnaStaticAnalyzer.TryGetDocumentation(".tieloc"));
+        Assert.Equal(314, DnaStaticAnalyzer.TryGetDocumentation(".setboy")?.Address);
+        Assert.Equal(708, DnaStaticAnalyzer.TryGetDocumentation("*.refeye")?.Address);
+        Assert.Equal(820, DnaStaticAnalyzer.TryGetDocumentation(".mkslime")?.Address);
+        Assert.Equal(823, DnaStaticAnalyzer.TryGetDocumentation("*.shell")?.Address);
+        Assert.Equal(951, DnaStaticAnalyzer.TryGetDocumentation(".disguise")?.Address);
 
         // Clean classic DNA produces 0 warnings
         var clean = """
@@ -309,9 +314,9 @@ public sealed class CommercialRoadmapTests
                 Assert.NotEmpty(session.LatestSnapshot.Scents);
 
                 // Phase 2.1: Toggle full-bleed Bio-Lab HUD
-                window.SetBioLabHudMode(true);
+                window.EnterPond(_ => { });
                 Assert.True(window.IsBioLabHudActive);
-                Assert.True(window.ExtendClientAreaToDecorationsHint);
+                Assert.True(window.Hud.IsVisible);
 
                 // Phase 3.2: God-mode Dish Tools (Nutrients & Mutagen Brush)
                 var beforePop = session.LatestSnapshot.Population;
@@ -343,7 +348,7 @@ public sealed class CommercialRoadmapTests
                 var selectedKey = new OrganismKey(targetBot.Slot, targetBot.Generation);
                 viewport?.SelectKey(selectedKey);
                 model.Select(selectedKey);
-                window.SetBioLabHudMode(true);
+                window.EnterPond(_ => { });
                 window.Width = 1280;
                 window.Height = 820;
                 window.UpdateLayout();
@@ -417,10 +422,12 @@ public sealed class CommercialRoadmapTests
                     finally { workshop.Close(); }
                 }
 
-                // Exit Bio-Lab HUD cleanly
-                window.SetBioLabHudMode(false);
-                Assert.False(window.IsBioLabHudActive);
-                Assert.False(window.ExtendClientAreaToDecorationsHint);
+                // H only hides the overlay and never reveals another workspace.
+                RenderedSliderInput.Press(window, Key.H, PhysicalKey.H);
+                Assert.False(window.Hud.ControlsLayer.IsVisible);
+                Assert.False(window.HistoricMenuBar.IsVisible);
+                RenderedSliderInput.Press(window, Key.H, PhysicalKey.H);
+                Assert.True(window.Hud.ControlsLayer.IsVisible);
             }
             finally
             {
@@ -850,7 +857,7 @@ public sealed class CommercialRoadmapTests
                     if (settings.IsVisible) settings.Close();
                 }
 
-                // 4. Bio-Lab HUD has Fast Mode, Speed, Auto-Cam, Esc Game Menu, and caption-safe top-right zoom controls
+                // 4. Speed and camera controls belong to the pond. Frame skipping lives in its pause menu.
                 var main = new MainWindow(
                     [],
                     new WorldSetupOptions(),
@@ -861,32 +868,19 @@ public sealed class CommercialRoadmapTests
                 {
                     main.Width = 1280;
                     main.Height = 800;
+                    main.EnterPond(_ => { });
                     main.Show();
-                    main.SetBioLabHudMode(true);
                     Dispatcher.UIThread.RunJobs();
 
-                    var fastToggle = main.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
-                        .FirstOrDefault(b => b.Name == "BioLabFastModeToggle");
-                    var speedBtn = main.GetVisualDescendants().OfType<Button>()
-                        .FirstOrDefault(b => b.Name == "BioLabSpeedButton");
-                    var autoCam = main.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
-                        .FirstOrDefault(b => b.Name == "BioLabAutoDirectorToggle");
-                    var camTools = main.FindControl<StackPanel>("CameraToolsPanel");
-
-                    Assert.NotNull(fastToggle);
-                    Assert.NotNull(speedBtn);
-                    Assert.NotNull(autoCam);
-                    Assert.Equal("Auto-Cam", autoCam!.Content?.ToString());
-                    Assert.NotNull(camTools);
-                    Assert.True(camTools!.Margin.Top >= 36, "CameraToolsPanel must sit below Windows caption buttons in Bio-Lab HUD");
-
-                    // Toggle Pause Game Menu with Esc / TogglePauseMenu
+                    Assert.True(main.Hud.BioLabSpeedButton.IsEffectivelyVisible);
+                    Assert.Equal("Auto-cam", main.Hud.BioLabAutoDirectorToggle.Content);
+                    Assert.False(main.CameraToolsPanel.IsVisible);
+                    Assert.True(main.Hud.CameraGroup.IsVisible);
                     Assert.False(main.IsPauseMenuOpen);
-                    main.TogglePauseMenu();
-                    Dispatcher.UIThread.RunJobs();
+                    RenderedSliderInput.Click(main, main.Hud.BioLabMenuButton);
                     Assert.True(main.IsPauseMenuOpen);
-                    main.TogglePauseMenu();
-                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(main.Hud.BioLabFastModeToggle.IsEffectivelyVisible);
+                    RenderedSliderInput.Click(main, main.Hud.Resume);
                     Assert.False(main.IsPauseMenuOpen);
 
                     // Accessibility & brightness settings propagate straight to WorldViewport
@@ -1196,34 +1190,25 @@ public sealed class CommercialRoadmapTests
                     Assert.False((bool)isDue.Invoke(main, [now])!);
 
                     // HUD mode preserves hidden classic panels on resize & ignores unrelated audio changes
-                    main.SetBioLabHudMode(true);
+                    main.EnterPond(_ => { });
                     main.Width = 1400;
                     Dispatcher.UIThread.RunJobs();
                     Assert.False(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
                     Assert.False(main.FindControl<Border>("OrganismPanel")!.IsVisible);
 
-                    var leftToggle = main.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BioLabLeftDrawerToggle");
-                    leftToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    var leftDrawer = main.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BioLabLeftDrawer");
-                    Assert.False(leftDrawer.IsVisible);
-
-                    main.SetBioLabHudMode(false);
+                    RenderedSliderInput.Click(main, main.Hud.Lab);
+                    Assert.True(main.Hud.LabPanel.IsVisible);
                     GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = 0.35f }, persist: false);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.False(main.IsBioLabHudActive);
+                    Assert.True(main.Hud.LabPanel.IsVisible);
+                    RenderedSliderInput.Click(main, main.Hud.CloseLab);
 
-                    main.SetBioLabHudMode(true);
-                    GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = 0.45f }, persist: false);
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.False(leftDrawer.IsVisible);
-
-                    // OpenLeagueTab reveals SpeciesPanel + expands LeagueExpander from Bio-Lab HUD / Pond view
                     var openLeague = typeof(MainWindow).GetMethod("OpenLeagueTab", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     openLeague.Invoke(main, null);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.False(main.IsBioLabHudActive);
-                    Assert.True(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
-                    Assert.True(main.FindControl<Expander>("LeagueExpander")!.IsExpanded);
+                    Assert.True(main.IsBioLabHudActive);
+                    Assert.False(main.SpeciesPanel.IsVisible);
+                    Assert.Single(main.OwnedWindows.OfType<LeagueArenaWindow>()).Close();
 
                     // Pause menu blocks F6/F7/F9/F12 and respects rebound game_menu
                     var speed = main.FindControl<PlaybackSlider>("RuntimeSpeed")!;

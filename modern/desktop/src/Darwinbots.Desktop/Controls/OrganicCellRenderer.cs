@@ -13,7 +13,57 @@ namespace Darwinbots.Desktop.Controls;
 /// </summary>
 internal static class OrganicCellRenderer
 {
-    private static readonly ImmutableSolidColorBrush PhaseHaloLight = new(Color.FromArgb(26, 214, 232, 236));
+    private static readonly RadialGradientBrush MembraneLight = new()
+    {
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#140D633F"), 0),
+            new GradientStop(Color.Parse("#2271DBB9"), .63),
+            new GradientStop(Color.Parse("#008FF5D8"), 1),
+        ],
+    };
+    private static readonly RadialGradientBrush NucleusLight = new()
+    {
+        Center = new RelativePoint(.44, .44, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(.3, .26, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#FFFBD3"), 0),
+            new GradientStop(Color.Parse("#F8F5BC52"), .41),
+            new GradientStop(Color.Parse("#DEBE6D21"), .88),
+            new GradientStop(Color.Parse("#FBF8DC82"), 1),
+        ],
+    };
+    private static readonly RadialGradientBrush Chlorophyll = new()
+    {
+        Center = new RelativePoint(.48, .45, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(.36, .29, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#EECDEA74"), 0),
+            new GradientStop(Color.Parse("#EC77BC45"), .49),
+            new GradientStop(Color.Parse("#EA32864C"), .79),
+            new GradientStop(Color.Parse("#EB225A3A"), 1),
+        ],
+    };
+    private static readonly LinearGradientBrush Refraction = new()
+    {
+        StartPoint = new RelativePoint(.17, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(.8, 1, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#C7F8FFDA"), 0),
+            new GradientStop(Color.Parse("#24FEF6D2"), .2),
+            new GradientStop(Color.Parse("#0F15352E"), .52),
+            new GradientStop(Color.Parse("#69053230"), .76),
+            new GradientStop(Color.Parse("#8CC4FEE6"), 1),
+        ],
+    };
+
+    private static readonly ImmutablePen PlastidLamella = new(0x99d2f590, .8, lineCap: PenLineCap.Round);
+    private static readonly ImmutablePen NucleusRim = new(0xb1ffe0a0, .85);
+    private static readonly ImmutableSolidColorBrush Granule = new(Color.FromArgb(146, 229, 249, 188));
+    private static readonly ImmutableSolidColorBrush Vesicle = new(Color.FromArgb(128, 15, 79, 72));
     private static readonly ImmutableSolidColorBrush SpecularMeniscus = new(Color.FromArgb(62, 244, 250, 252));
     private static readonly ImmutableSolidColorBrush SpecularPinpoint = new(Color.FromArgb(95, 255, 255, 255));
     private static readonly ImmutableSolidColorBrush VacuoleFill = new(Color.FromArgb(105, 240, 234, 206));
@@ -27,7 +77,7 @@ internal static class OrganicCellRenderer
     private static readonly ImmutableSolidColorBrush ChloroplastInner = new(Color.FromArgb(175, 128, 198, 126));
     private static readonly ImmutablePen ChloroplastRim = new(Color.FromArgb(150, 38, 92, 54).ToUInt32(), 0.8);
     private static readonly ImmutableSolidColorBrush PlantSapVacuole = new(Color.FromArgb(56, 224, 246, 230));
-    private static readonly ImmutablePen PlantCellWallOuter = new(Color.FromArgb(175, 174, 214, 184).ToUInt32(), 1.6);
+    private static readonly ImmutablePen PlantCellWallOuter = new(0x9cddf3a7, .92);
 
     private static readonly ImmutableSolidColorBrush MucilageFill = new(Color.FromArgb(34, 152, 216, 182));
     private static readonly ImmutablePen MucilageRim = new(Color.FromArgb(98, 168, 224, 192).ToUInt32(), 1.3);
@@ -117,8 +167,8 @@ internal static class OrganicCellRenderer
         // 2. Gentle phase-contrast optical halo
         if (radius >= 4.5)
         {
-            var haloR = radius * 1.11;
-            context.DrawEllipse(PhaseHaloLight, null, center, haloR, haloR);
+            var haloR = radius * 1.64;
+            if (!isCorpse) context.DrawEllipse(MembraneLight, null, center, haloR, haloR);
         }
 
         // 2b. Tiny Swim Hairs (Cilia) fringe & Food Puller suction waves
@@ -175,21 +225,22 @@ internal static class OrganicCellRenderer
 
         // 4. Organic flexible plasma membrane contour
         // Motile cells are slightly elongated along their heading; algae are gently turgid & fuller
-        var elongation = isVegetable ? 1.03 : 1.12;
+        var elongation = isVegetable ? 1.03 + seed % 4 * .025
+            : flagella is { Count: > 0 } ? 1.38 : powers is { Hairs: > 0 } ? 1.18 : 1.25;
         var wobbleAmp = isCorpse ? 0.065 : isVegetable ? 0.028 : 0.042;
         var contour = BuildOrganicContour(center, radius, headingRad, seed, isVegetable, tick * 0.075, wobbleAmp, elongation);
 
         // Translucent 3D cytoplasmic radial gradient (lighter translucent endoplasm center, richer ectoplasm cortex)
         var centerColor = Color.FromArgb(
-            (byte)(isCorpse ? 115 : isVegetable ? 148 : 142),
+            (byte)(isCorpse ? 95 : isVegetable ? 115 : 94),
             BlendByte(bioColor.R, 232, 0.44),
             BlendByte(bioColor.G, 240, 0.44),
             BlendByte(bioColor.B, 238, 0.44));
         var midColor = Color.FromArgb(
-            (byte)(isCorpse ? 140 : 185),
+            (byte)(isCorpse ? 104 : 132),
             bioColor.R, bioColor.G, bioColor.B);
         var cortexColor = Color.FromArgb(
-            (byte)(isCorpse ? 165 : 224),
+            (byte)(isCorpse ? 140 : 207),
             ScaleByte(bioColor.R, 0.72),
             ScaleByte(bioColor.G, 0.72),
             ScaleByte(bioColor.B, 0.72));
@@ -198,8 +249,8 @@ internal static class OrganicCellRenderer
         {
             Center = new RelativePoint(0.42, 0.40, RelativeUnit.Relative),
             GradientOrigin = new RelativePoint(0.36, 0.34, RelativeUnit.Relative),
-            RadiusX = new RelativeScalar(0.68, RelativeUnit.Relative),
-            RadiusY = new RelativeScalar(0.68, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.58, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.58, RelativeUnit.Relative),
             GradientStops =
             [
                 new GradientStop(centerColor, 0.0),
@@ -211,31 +262,44 @@ internal static class OrganicCellRenderer
         var outerMembranePen = new Pen(
             new SolidColorBrush(Color.FromArgb(
                 (byte)(isCorpse ? 150 : 225),
-                ScaleByte(bioColor.R, 0.42),
-                ScaleByte(bioColor.G, 0.42),
-                ScaleByte(bioColor.B, 0.42))),
-            Math.Clamp(radius * 0.085, 0.9, 2.2));
+                BlendByte(bioColor.R, 220, .24),
+                BlendByte(bioColor.G, 245, .24),
+                BlendByte(bioColor.B, 210, .24))),
+            Math.Clamp(radius * .056, .9, 1.65));
 
         context.DrawGeometry(cytoplasmBrush, outerMembranePen, contour);
 
-        // Inner translucent lipid bilayer rim (classic wet-lab optical double wall)
+        // Reuse the membrane path so both layers flex together even at high zoom.
         if (radius >= 5.5)
         {
-            var innerContour = BuildOrganicContour(center, radius * 0.89, headingRad, seed, isVegetable, tick * 0.075, wobbleAmp * 0.85, elongation);
-            var innerRimPen = new Pen(
-                new SolidColorBrush(Color.FromArgb(
-                    (byte)(isCorpse ? 65 : 122),
-                    BlendByte(bioColor.R, 246, 0.68),
-                    BlendByte(bioColor.G, 250, 0.68),
-                    BlendByte(bioColor.B, 248, 0.68))),
-                Math.Clamp(radius * 0.055, 0.7, 1.4));
-            context.DrawGeometry(null, isVegetable ? PlantCellWallOuter : innerRimPen, innerContour);
+            using var inset = context.PushTransform(Matrix.CreateTranslation(-center.X, -center.Y)
+                * Matrix.CreateScale(.9, .9) * Matrix.CreateTranslation(center.X, center.Y));
+            if (!isCorpse) context.DrawGeometry(null, new Pen(Refraction, Math.Clamp(radius * .123, 1.1, 8.4)), contour);
+            context.DrawGeometry(null, isVegetable ? PlantCellWallOuter : VacuoleRim, contour);
         }
 
         // 5. Internal biological organelles
         if (drawOrganelles && radius >= 6.0)
         {
             var (sinH, cosH) = Math.SinCos(headingRad);
+
+            if (!isCorpse && radius >= 9)
+            {
+                // Stable per-cell granules rotate with the cytoplasm. Keep them inside the membrane.
+                var grain = seed + 131U;
+                var count = Math.Clamp((int)(radius * .8), 7, 50);
+                for (var i = 0; i < count; i++)
+                {
+                    grain = unchecked(grain * 1664525U + 1013904223U);
+                    var a = grain * (Math.Tau / uint.MaxValue);
+                    var d = (.23 + .53 * ((grain >> 12) & 255) / 255.0) * radius;
+                    var u = Math.Cos(a) * d * elongation;
+                    var v = Math.Sin(a) * d / Math.Sqrt(elongation);
+                    var size = Math.Clamp(radius * (.012 + (grain & 7) * .004), .45, 2.6);
+                    context.DrawEllipse(i % 3 == 0 ? Vesicle : Granule, null,
+                        new Point(center.X + u * cosH - v * sinH, center.Y + u * sinH + v * cosH), size, size);
+                }
+            }
 
             if (isVegetable)
             {
@@ -324,14 +388,14 @@ internal static class OrganicCellRenderer
 
         using (context.PushTransform(Matrix.CreateRotation(headingRad) * Matrix.CreateTranslation(nucCenter.X, nucCenter.Y)))
         {
-            context.DrawEllipse(nucFill, nucMembrane, new Point(0, 0), nucRx, nucRy);
+            context.DrawEllipse(isCorpse ? nucFill : NucleusLight, nucMembrane, new Point(0, 0), nucRx, nucRy);
             // Nucleolus core
             var nucleolusFill = new SolidColorBrush(Color.FromArgb(
                 (byte)(isCorpse ? 85 : 185),
                 ScaleByte(bioColor.R, 0.32),
                 ScaleByte(bioColor.G, 0.30),
                 ScaleByte(bioColor.B, 0.38)));
-            context.DrawEllipse(nucleolusFill, null, new Point(nucRx * 0.16, -nucRy * 0.10), nucRx * 0.36, nucRy * 0.36);
+            context.DrawEllipse(isCorpse ? nucleolusFill : EnergyDropletFill, null, new Point(nucRx * 0.16, -nucRy * 0.10), nucRx * 0.33, nucRy * 0.33);
         }
 
         // Translucent vacuoles & lipid energy droplets
@@ -387,21 +451,39 @@ internal static class OrganicCellRenderer
 
         if (isCorpse) return;
 
-        // Distinct oval chloroplast plastids nestled around the cytoplasm cortex
-        var plastidCount = radius >= 13 ? 5 : 3;
-        var orbitR = radius * 0.48;
-        var plastidRx = radius * (0.22 + 0.04 * energyNorm);
-        var plastidRy = radius * (0.13 + 0.02 * energyNorm);
-
-        for (var i = 0; i < plastidCount; i++)
+        var (sin, cos) = Math.SinCos(headingRad);
+        var nucleus = new Point(center.X - cos * radius * .09, center.Y - sin * radius * .09);
+        if (radius >= 10)
         {
-            var theta = headingRad + (seed % 11) * 0.27 + i * (Math.Tau / plastidCount);
-            var px = center.X + Math.Cos(theta) * orbitR;
-            var py = center.Y + Math.Sin(theta) * orbitR;
-            using (context.PushTransform(Matrix.CreateRotation(theta + Math.PI * 0.5) * Matrix.CreateTranslation(px, py)))
+            context.DrawEllipse(NucleusLight, NucleusRim, nucleus, radius * .16, radius * .145);
+            context.DrawEllipse(EnergyDropletFill, null, nucleus, radius * .085, radius * .075);
+        }
+
+        // Unevenly spaced lenticular plastids. The finer internal ridges are only
+        // resolved when the player zooms in or opens a workshop specimen.
+        var count = radius >= 13 ? 5 + (int)(seed % 3) : 3;
+        for (var i = 0; i < count; i++)
+        {
+            var phase = (seed % 31) + 2.4 * i;
+            var theta = headingRad + (seed % 11) * .27 + i * (Math.Tau / count) + .08 * Math.Sin(phase);
+            var orbit = radius * (.55 + .068 * Math.Cos(phase));
+            var px = center.X + Math.Cos(theta) * orbit;
+            var py = center.Y + Math.Sin(theta) * orbit;
+            var rx = radius * (.21 + .05 * energyNorm + .032 * Math.Sin(phase));
+            var ry = radius * (.112 + .022 * energyNorm + .016 * Math.Cos(phase));
+            using (context.PushTransform(Matrix.CreateRotation(theta + Math.PI * .5 + .31 * Math.Cos(phase))
+                * Matrix.CreateTranslation(px, py)))
             {
-                context.DrawEllipse(ChloroplastOuter, ChloroplastRim, new Point(0, 0), plastidRx, plastidRy);
-                context.DrawEllipse(ChloroplastInner, null, new Point(-plastidRx * 0.12, -plastidRy * 0.12), plastidRx * 0.52, plastidRy * 0.46);
+                context.DrawEllipse(Chlorophyll, ChloroplastRim, default, rx, ry);
+                if (radius >= 29)
+                {
+                    for (var ridge = -1; ridge <= 1; ridge++)
+                    {
+                        var y = ry * ridge * .38;
+                        var length = rx * (ridge == 0 ? .74 : .53);
+                        context.DrawLine(PlastidLamella, new Point(-length, y), new Point(length, y));
+                    }
+                }
             }
         }
     }
@@ -426,9 +508,9 @@ internal static class OrganicCellRenderer
         var perpY = cosM;
 
         var start = new Point(center.X + outX * radius * 0.95, center.Y + outY * radius * 0.95);
-        var tailLen = radius * (0.92 + 0.42 * speedNorm) * lengthScale;
+        var tailLen = radius * (1.52 + 0.65 * speedNorm) * lengthScale;
         var wavePhase = tick * (0.24 + 0.28 * speedNorm) + (seed % 31) * 0.41;
-        var amp = radius * (0.14 + 0.11 * speedNorm);
+        var amp = radius * (0.27 + 0.18 * speedNorm);
 
         var c1 = new Point(
             start.X + outX * tailLen * 0.34 + perpX * Math.Sin(wavePhase) * amp,

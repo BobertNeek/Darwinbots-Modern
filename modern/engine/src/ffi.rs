@@ -318,6 +318,8 @@ enum EngineCommand {
         slot: u32,
         generation: u32,
         position: [f32; 2],
+        #[serde(default)]
+        dna: Option<String>,
     },
     ReplaceDna {
         slot: u32,
@@ -1131,6 +1133,47 @@ fn db_engine_command_batch_impl(
             Err(error) => fail(DbStatus::EngineError, error),
         };
     }
+    // Read the selected GPU actor after reconciling its current genome. A
+    // read-only visit to the editor or history must not restart the GPU pond.
+    if matches!(
+        batch.commands.as_slice(),
+        [EngineCommand::ReadLineageObservatory | EngineCommand::ExportDna { .. }]
+    ) {
+        if let Err(error) = engine.sync_gpu_turbo_to_cpu() {
+            return fail_engine(error);
+        }
+        let value = match &batch.commands[0] {
+            EngineCommand::ReadLineageObservatory => serde_json::json!({
+                "milestones": engine.lineage_milestones(),
+                "tree": engine.lineage_tree(),
+            }),
+            EngineCommand::ExportDna { slot, generation, original_file_format } => {
+                let dna = engine.live_cpu_id(OrganismId::new(*slot, *generation)).and_then(|id| {
+                    if *original_file_format {
+                        engine.export_original_robot_dna_file(id)
+                    } else {
+                        engine.export_dna(id)
+                    }
+                });
+                match dna {
+                    Ok(dna) => serde_json::json!({ "dna": dna }),
+                    Err(error) => return fail_engine(error),
+                }
+            }
+            _ => unreachable!(),
+        };
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.population(),
+            "backend": format!("{:?}", engine.backend()),
+            "results": [value],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
     // Pure queries must not reconstruct the world or its GPU backend.
     if !batch.commands.is_empty()
         && batch.commands.iter().all(|command| {
@@ -1281,10 +1324,10 @@ fn db_engine_command_batch_impl(
             .commands
             .iter()
             .any(|c| matches!(c, EngineCommand::SwitchBackend { .. }));
-    if committed_engine.is_gpu_turbo_active() {
-        if let Err(error) = committed_engine.set_gpu_turbo_mode(false) {
-            return fail_engine(error);
-        }
+    // Keep the original device session alive until the edited candidate is ready.
+    // Rejected DNA or placement must leave the original live session usable.
+    if let Err(error) = committed_engine.sync_gpu_turbo_to_cpu() {
+        return fail_engine(error);
     }
     let mut candidate = match committed_engine.fork_cpu_command_candidate() {
         Ok(Some(candidate)) => candidate,
@@ -1774,16 +1817,24 @@ fn db_engine_command_batch_impl(
                 slot,
                 generation,
                 position,
-            } => engine
-                .clone_organism(OrganismId::new(slot, generation), position)
-                .map(|id| serde_json::json!({ "slot": id.slot(), "generation": id.generation() })),
+                dna,
+            } => committed_engine
+                .live_cpu_id(OrganismId::new(slot, generation))
+                .and_then(|source| {
+                    let edit = dna.as_deref().map(|s| engine.load_dna_source(s)).transpose()?;
+                    let id = engine.clone_organism(source, position)?;
+                    if let Some(dna) = edit {
+                        engine.replace_dna(id, dna)?;
+                    }
+                    Ok(serde_json::json!({ "slot": id.slot(), "generation": id.generation() }))
+                }),
             EngineCommand::ReplaceDna {
                 slot,
                 generation,
                 dna,
-            } => engine
-                .load_dna_source(&dna)
-                .and_then(|dna| engine.replace_dna(OrganismId::new(slot, generation), dna))
+            } => committed_engine
+                .live_cpu_id(OrganismId::new(slot, generation))
+                .and_then(|id| engine.replace_dna(id, engine.load_dna_source(&dna)?))
                 .map(|_| serde_json::Value::Null),
             EngineCommand::TagOrganismsByName { founder_name, tag } => engine
                 .tag_organisms_by_name(&founder_name, &tag)
@@ -2243,12 +2294,14 @@ fn db_engine_command_batch_impl(
         Ok(bytes) => bytes,
         Err(error) => return fail(DbStatus::EngineError, error),
     };
+    if reenter_gpu_turbo
+        && let Err(error) = candidate.set_gpu_turbo_mode(true)
+    {
+        return fail_engine(error);
+    }
     let status = write_buffer(out_buffer, bytes);
     if status == DbStatus::Ok {
         *committed_engine = candidate;
-        if reenter_gpu_turbo {
-            let _ = committed_engine.set_gpu_turbo_mode(true);
-        }
     }
     status
 }

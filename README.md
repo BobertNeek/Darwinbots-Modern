@@ -1,52 +1,68 @@
 # Darwinbots Modern
 
-Darwinbots Modern is a cross-platform artificial-life simulator inspired by Darwinbots 2. Robots execute compatible plain-text DNA, sense and interact with a shared world, reproduce, mutate, and compete for energy while the simulation runs as quickly as the selected hardware allows.
+Build a cell, release it into a living pond and see which of its descendants survive. Every swimmer gets its behaviour from editable DNA. A change to a single gene can alter how a family hunts, turns or divides.
 
-The modern application combines a Rust simulation engine, portable `wgpu` compute acceleration, a permanent CPU fallback, a headless CLI, and a .NET 10/Avalonia desktop interface. Windows 10 is the primary usability target; CI also builds and tests Linux x64, Intel macOS, and Apple silicon macOS packages.
+## Play
 
-> **Product scope:** An offline Darwinbots 2.48.32 port, including local modes and legacy file interchange. Internet Mode has been removed from the application interface. See the [verification ledger](modern/docs/verification.md) for tested revisions, behavior checks and observation limits.
+Open **Darwinbots.Desktop.exe** from the Windows build and choose **Dive in**. You can play offline. The game opens straight into a mixed pond of sun leaves, reef grazers and amber roamers.
 
-## Current capabilities
+- **First Bloom** walks you through inspecting a swimmer, feeding it, mutating a cluster and building a nursery. Put a warm vent in open water, then release a Sunburst founder. Watch for the gold diamonds. Once the family reaches four, grow it to eight or keep it alive for 120 more cycles.
+- **Inspect** a cell to follow it, jump to a living offspring, see its nine eyes or edit its DNA. **Clone with edits** lets you race a variation against its parent. A gene card is a PNG that carries the actual DNA.
+- **Habitat** paints currents, mud, light, warm vents or toxins. Choose **Portal** and click once for the entrance and again for the exit. **Barrier** blocks a route. Use **Undo** to remove your last placement.
+- **Build** combines a starting behaviour with optional genes. Change the energy split, try turning before division or add tails. The DNA editor and visual gene rack feed the same simulation.
+- **Lab** holds the Bestiary, gene splicer, family history, graphs and league. Select a swimmer before entering the arena to test it against a champion. League matches use copies. Watch population and reserves swing during each round and release the winner into your pond. The field guide is always available here.
+- **Missions** start with three tutorials, then introduce an outbreak, colony teamwork and the two routes through the Divided Fen. Revise your draft after a loss. Winning founders appear in the Bestiary. When you enter from a live pond, use **Menu → Return to pond** to resume that pond. Its return point lasts for the current session.
+- **Custom pond** changes the roster, rules and environment before launch. **Settings** handles the display, audio, controls, interface and accessibility.
 
-- DB2-style DNA parsing, symbolic sysvars, conditions, actions, mutation, reproduction, and species import/export.
-- CPU and GPU simulation backends with runtime selection and automatic CPU fallback.
-- Persistent shots, ties, collisions, corpses, chloroplast-based vegetation, toroidal worlds, obstacles, and teleporters.
-- Starter-bot, Zerobot, and Zerobot-with-vegetables setup modes with per-species counts and mutation rates.
-- Live speed, physics, sensing, energy, vegetation, mutation, and environment controls.
-- Manual organism selection, dragging, movement, cloning, reproduction, following, killing, DNA editing, and bot export.
-- Versioned modern saves, manual save/load, and autosave recovery.
-- DB2-style organism sizing, inherited lineage colors and skins, heading markers, and selected-organism vision display.
-- Immutable snapshots, stable `slot:generation` organism identities, and instanced rendering data suitable for large populations.
+Drag open water to pan. Scroll to zoom. Double-click a swimmer to follow it. Use **Fit** to find the whole pond again.
+
+### Default controls
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| S | Step one cycle |
+| 1 to 6 | Inspect, feed, mutate, place a barrier, shape a habitat or build a cell |
+| F | Follow the selected cell or release the camera |
+| A | Toggle automatic camera |
+| 0 | Fit the pond |
+| H | Hide or show the controls |
+| F1 | Open First Bloom, even after earning the badge |
+| Esc | Put away a tool, close the lab or open the pause menu |
+
+Change these bindings in **Settings**.
+
+## Simulation speed
+
+The speed button cycles through 1×, 5×, 20× and Max. Mission time at 1× advances five cycles per second. Pause and **Step** to see one decision at a time.
+
+**GPU Turbo** switches a live sandbox to the parallel simulation. Switch it off to continue on CPU. The two simulations can produce different outcomes. Small populations may run faster on CPU. The game shows measured cycles per second during play. Scored missions use the CPU rules. The GPU simulation supports up to 64 living species and 16 of each kind of world feature (barriers, habitat zones and teleporters). A switch that exceeds those limits leaves your pond on CPU.
 
 ## Compatibility
 
-Plain-text Darwinbots robot DNA remains a supported legacy interchange format. The modern engine resolves all 255 active DB2 2.48 sysvar names to their VB6 addresses and imports the bot corpus shipped in `Installer/bots`.
+The native engine accepts plain-text Darwinbots DNA and reads the original bot collection in `Installer/bots`. The editor shares its system variable table with the engine. The desktop game uses one pond interface. Native file tools and test fixtures remain available to developers.
 
-Modern saves use `DB3S` version 4, preserving native single-precision resource stores. Versions 2 and 3 still load; pending fractional carries are migrated into the stores once. Snapshot and C ABI version numbers remain unchanged. Darwinbots Modern supports native `.set` settings and DB2 2.48.32 `.sim`/`.dbo` import/export. Native `Global.gset` interchange remains open. The recorded checks include genuine original simulations, original continuation of a port export, native organism interchange and modern save/resume. These finite fixtures do not establish compatibility with every historical file or version; see the [compatibility evidence and limits](modern/docs/verification.md#compatibility-and-observation-limits).
+For historical file formats and measured limits, see the [compatibility ledger](modern/docs/verification.md#compatibility-and-observation-limits).
 
-Internet Mode is removed from menus, setup, global settings and teleporter choices. Local/file exchange and local league/mode workflows remain included. Legacy Internet fields are retained for file compatibility and cannot activate networking or local transfers. The original ActiveX/VB6 runtime infrastructure is not required by the modern application.
+## Run from source
 
-The VB6 source under `Darwinbots2/` is the behavioral authority when the modern engine and DarwinbotsC disagree. Compatibility means comparable user-facing behavior, not identical random sequences or cycle-for-cycle reproduction of DB2.
-
-## Run the desktop application
-
-Requirements:
+Build requirements
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - Rust 1.96 or newer
-- A graphics driver supported by `wgpu`; GPU-less and unsupported systems can use the CPU backend
+- A `wgpu` compute driver for GPU Turbo. The desktop game starts on CPU.
 
-From the repository root:
+Run this command in the repository root.
 
 ```powershell
-dotnet run --project modern/desktop/src/Darwinbots.Desktop/Darwinbots.Desktop.csproj
+dotnet run -c Release --project modern/desktop/src/Darwinbots.Desktop/Darwinbots.Desktop.csproj
 ```
 
 The desktop project builds and copies the native Rust engine automatically.
 
 Cross-platform packages are produced by the [Modern cross-platform workflow](https://github.com/BobertNeek/Darwinbots-Modern/actions/workflows/modern-cross-platform.yml). The verification ledger records the qualified Windows package and its hashes.
 
-To inspect the headless runner:
+For command-line simulation options, run the following.
 
 ```powershell
 cargo run -p darwinbots-cli -- --help
@@ -57,14 +73,15 @@ cargo run -p darwinbots-cli -- --help
 ```powershell
 cargo test --workspace
 dotnet test modern/desktop/tests/Darwinbots.Desktop.Core.Tests/Darwinbots.Desktop.Core.Tests.csproj
+dotnet test modern/desktop/tests/Darwinbots.Desktop.Tests/Darwinbots.Desktop.Tests.csproj -c Release --filter "FullyQualifiedName~PondPlayRenderedTests|FullyQualifiedName~PondEcologyTests|FullyQualifiedName~LeagueMatchTests"
 pwsh docs/verification/control-surface-audit/run-rendered-audit.ps1
 ```
 
-Publish a framework-dependent Windows folder with:
+To publish a standalone Windows build, run the following.
 
 ```powershell
 dotnet publish modern/desktop/src/Darwinbots.Desktop/Darwinbots.Desktop.csproj `
-  -c Release -r win-x64 --self-contained false -o modern/dist/win-x64
+  -c Release -r win-x64 --self-contained true -o modern/dist/win-x64
 ```
 
 See the [verification ledger](modern/docs/verification.md) for measured results, exact commit qualifications, remaining observation limits and performance receipts. Run relevant checks serially; hosted CI does not replace physical GPU or native desktop evidence.

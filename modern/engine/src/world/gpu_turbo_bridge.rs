@@ -121,14 +121,17 @@ impl Engine {
             }
             let session = self.build_gpu_turbo_session()?;
             self.gpu_turbo = Some(session);
-            self.publish_gpu_turbo_snapshot()?;
+            if let Err(error) = self.publish_gpu_turbo_snapshot() {
+                self.gpu_turbo = None;
+                return Err(error);
+            }
             Ok(())
         } else {
-            let Some(mut session) = self.gpu_turbo.take() else {
+            if self.gpu_turbo.is_none() {
                 return Ok(());
-            };
-            let read = session.world.checkpoint()?;
-            let _ = self.reconcile_gpu_checkpoint(&session, &read)?;
+            }
+            self.sync_gpu_turbo_to_cpu()?;
+            self.gpu_turbo = None;
             self.publish_snapshot();
             Ok(())
         }
@@ -150,29 +153,28 @@ impl Engine {
         result
     }
 
-    /// Read a robot's DNA source even while GPU Turbo Mode is active (reads
-    /// mutated GPU bytecode directly for GPU-born offspring without leaving GPU mode).
+    /// Resolve a displayed key after sync, including descendants born in GPU slots
+    /// whose generation or slot differs from the CPU allocator's choice.
+    pub(crate) fn live_cpu_id(&self, id: OrganismId) -> Result<OrganismId, EngineError> {
+        let Some(session) = self.gpu_turbo.as_ref() else {
+            return Ok(id);
+        };
+        session
+            .slot_origins
+            .get(id.slot() as usize)
+            .and_then(Option::as_ref)
+            .filter(|origin| origin.gpu_generation == id.generation())
+            .map(|origin| origin.cpu_id)
+            .ok_or(EngineError::StaleOrganismId)
+    }
+
     pub(crate) fn read_robot_dna_live(
         &mut self,
         id: OrganismId,
         marker_position: Option<u32>,
     ) -> Result<String, EngineError> {
-        if let Some(session) = self.gpu_turbo.as_mut() {
-            let slot = id.slot() as usize;
-            if slot < session.capacity {
-                if let Some(origin) = session.slot_origins[slot]
-                    .as_ref()
-                    .filter(|o| o.gpu_generation == id.generation())
-                {
-                    return Ok(origin
-                        .original_dna
-                        .to_robot_display_source(marker_position));
-                }
-                return session.world.read_slot_dna(id.slot());
-            }
-            return Err(EngineError::StaleOrganismId);
-        }
-        self.read_robot_dna(id, marker_position)
+        self.sync_gpu_turbo_to_cpu()?;
+        self.read_robot_dna(self.live_cpu_id(id)?, marker_position)
     }
 
     /// Advance the simulation on GPU when GPU Turbo Mode is active.
@@ -193,6 +195,17 @@ impl Engine {
     }
 
     fn build_gpu_turbo_session(&self) -> Result<GpuTurboSession, EngineError> {
+        for (kind, count) in [
+            ("barriers", self.obstacles.len()),
+            ("habitats", self.biomes.len()),
+            ("teleporters", self.teleporters.len()),
+        ] {
+            if count > MAX_ENV_ITEMS {
+                return Err(EngineError::Invariant(format!(
+                    "GPU Turbo supports up to {MAX_ENV_ITEMS} {kind}. This pond has {count}."
+                )));
+            }
+        }
         let mut live_entries: Vec<(OrganismId, &RobotState)> = Vec::new();
         for (index, slot) in self.slots.iter().enumerate() {
             if let Some(robot) = slot.organism.as_ref() {
@@ -246,6 +259,14 @@ impl Engine {
         for idx in 0..self.species.len() {
             ensure_species(SpeciesId(idx as u32), None);
         }
+        if live_entries
+            .iter()
+            .any(|(_, robot)| !species_to_genome.contains_key(&robot.identity.species))
+        {
+            return Err(EngineError::Invariant(
+                "GPU Turbo supports up to 64 living species in one pond".to_owned(),
+            ));
+        }
         if genomes.is_empty() {
             species_map.push(SpeciesId(0));
             genomes.push(ResidentGenome {
@@ -261,6 +282,9 @@ impl Engine {
                 .next_power_of_two()
                 .clamp(1024, MAX_CAPACITY)
         };
+
+        // The GPU must never grow past the slots available on return to CPU.
+        let capacity = capacity.min(self.config.organism_capacity.max(live_entries.len()).max(1));
 
         let extent = [
             (self.config.world_width / UNITS).clamp(32.0, 1000.0),
@@ -481,7 +505,6 @@ impl Engine {
         let obstacles: Vec<[f32; 4]> = self
             .obstacles
             .iter()
-            .take(MAX_ENV_ITEMS)
             .map(|ob| {
                 [
                     ob.minimum[0] / UNITS,
@@ -494,7 +517,6 @@ impl Engine {
         let biomes: Vec<ResidentBiome> = self
             .biomes
             .iter()
-            .take(MAX_ENV_ITEMS)
             .map(|b| {
                 let (kind, param0, param1) = match b.zone {
                     BiomeZoneKind::LightZone { intensity } => (1, intensity, 0.0),
@@ -519,7 +541,6 @@ impl Engine {
         let teleporters: Vec<ResidentTeleporter> = self
             .teleporters
             .iter()
-            .take(MAX_ENV_ITEMS)
             .map(|tp| ResidentTeleporter {
                 source: [tp.center[0] / UNITS, tp.center[1] / UNITS],
                 radius: (tp.radius / UNITS).max(0.2),
@@ -704,7 +725,7 @@ impl Engine {
                 orig.phenotype.clone()
             } else {
                 VisualPhenotype {
-                    lineage_id: u64::from(species_id.0) + 1,
+                    lineage_id: species_def.map_or(u64::from(species_id.0) + 1, |s| s.lineage_id),
                     color: shift_color_for_mutations(base_color, cell.lineage_mutations, cell.slot),
                     skin: base_skin,
                     accumulated_mutations: cell.lineage_mutations,
@@ -778,20 +799,23 @@ impl Engine {
             entry.0 += 1;
             entry.1 += i64::from(cell.energy);
 
+            let age = u64::from(cell.age);
+            let birth_cycle = origin.map_or(self.tick.saturating_sub(age), |o| o.birth_cycle);
             organisms.push(OrganismSnapshot {
                 id,
                 generation: cell.generation,
                 flags,
                 counters: RobotCounters {
                     generation: cell.generation,
-                    birth_cycle: origin.map_or(self.tick, |o| o.birth_cycle),
+                    age,
+                    birth_cycle,
                     ..RobotCounters::default()
                 },
                 position: cell.position,
-                velocity: [0.0, 0.0],
+                velocity: cell.velocity,
                 energy: cell.energy,
-                age: 0,
-                birth_cycle: origin.map_or(self.tick, |o| o.birth_cycle),
+                age,
+                birth_cycle,
                 current_gene: 0,
                 condition_count: 0,
                 activation_bitmap: Vec::new(),
@@ -809,10 +833,10 @@ impl Engine {
                 body,
                 mass: (body as f32 * 0.001 + cell.chloroplasts as f32 * 0.99).max(1.0),
                 radius: cell.radius,
-                waste: 0,
+                waste: cell.waste,
                 permanent_waste: 0,
                 shell,
-                slime: 0,
+                slime: cell.slime_tenths / 10,
                 venom,
                 poison,
                 touch: 0,
@@ -1156,8 +1180,7 @@ impl Engine {
             let base_skin = species_def
                 .as_ref()
                 .map_or_else(crate::default_skin, |s| s.skin);
-            let lineage_id = self.next_lineage_id.max(1);
-            self.next_lineage_id = lineage_id + 1;
+            let lineage_id = species_def.as_ref().map_or(u64::from(species_id.0) + 1, |s| s.lineage_id);
             let phenotype = VisualPhenotype {
                 lineage_id,
                 color: shift_color_for_mutations(base_color, body.lineage_mutations, gpu_slot as u32),
@@ -1550,6 +1573,17 @@ end
     }
 
     #[test]
+    fn turbo_rejects_oversized_habitat_lists_before_upload() {
+        let mut engine = make_live_pond();
+        let zone = engine.biomes[0].clone();
+        engine.biomes.resize(MAX_ENV_ITEMS + 1, zone);
+        let error = engine.set_gpu_turbo_mode(true).unwrap_err();
+        assert!(error.to_string().contains("habitats"));
+        assert!(!engine.is_gpu_turbo_active());
+        assert_eq!(engine.biomes.len(), MAX_ENV_ITEMS + 1);
+    }
+
+    #[test]
     fn live_engine_switches_cpu_to_gpu_turbo_and_back_with_evolved_dna_and_save() {
         let mut engine = make_live_pond();
         engine.tick_many(5).unwrap();
@@ -1598,9 +1632,20 @@ end
         );
 
         // Inspect DNA live while still in GPU Turbo Mode.
+        assert!(gpu_snap.organisms.iter().any(|cell| cell.age > 0));
         let sample_id = gpu_snap.organisms[0].id;
         let live_dna = engine.read_robot_dna_live(sample_id, None).unwrap();
         assert!(!live_dna.trim().is_empty());
+        for displayed in &gpu_snap.organisms {
+            let id = engine.live_cpu_id(displayed.id).unwrap();
+            let reconciled = engine.robot_state(id).unwrap();
+            assert_eq!(displayed.age, reconciled.counters.age);
+            assert_eq!(displayed.phenotype.lineage_id, reconciled.phenotype.lineage_id);
+            assert_eq!(displayed.species, reconciled.identity.species);
+        }
+        assert!(engine
+            .live_cpu_id(OrganismId::new(sample_id.slot(), sample_id.generation().wrapping_add(1)))
+            .is_err());
 
         // Test live sync-to-CPU while staying in GPU Turbo Mode (for saving mid-GPU run).
         engine.sync_gpu_turbo_to_cpu().unwrap();

@@ -22,7 +22,7 @@ internal static class ButtonLabelSettings
     private static Preference For(IDesktopStorageService store) =>
         Preferences.GetValue(store, static storage => new Preference(storage as AvaloniaDesktopStorageService));
 
-    public static void Bind(Window owner, IDesktopStorageService storage)
+    public static void Bind(Window owner, IDesktopStorageService storage, Func<bool>? enableShortcut = null)
     {
         var preference = For(storage);
         void Apply() => ActionIcon.SetAlwaysShowLabels(owner, preference.Enabled);
@@ -32,7 +32,7 @@ internal static class ButtonLabelSettings
         // shortcut from the playfield or Setup, without relying on menu focus.
         owner.AddHandler(InputElement.KeyDownEvent, async (_, args) =>
         {
-            if (args.Handled || args.Key != Key.S || args.KeyModifiers != KeyModifiers.Alt
+            if (args.Handled || args.Key != Key.S || args.KeyModifiers != KeyModifiers.Alt || enableShortcut?.Invoke() == false
                 || owner.OwnedWindows.Any(window => window.IsVisible))
                 return;
             args.Handled = true;

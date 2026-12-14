@@ -407,7 +407,10 @@ public sealed class CompactSetupRenderedTests
                     Redraw(dialog);
                     Assert.Equal(new Size(720, 520), dialog.Bounds.Size);
                     Assert.True(IsHit(Named<Button>(dialog, "ApplyButton"), dialog));
-                    Assert.True(IsHit(Named<SettingSlider>(dialog, setting), dialog));
+                    var field = Named<SettingSlider>(dialog, setting);
+                    if (dialog is GlobalSettingsWindow)
+                        ScrollUntil(dialog, field.GetVisualAncestors().OfType<ScrollViewer>().First(), field, -1);
+                    Assert.True(IsHit(field, dialog));
                     Capture(dialog, image);
                     Click(dialog, Named<Button>(dialog, "CancelButton"));
                     Assert.False(dialog.IsVisible);

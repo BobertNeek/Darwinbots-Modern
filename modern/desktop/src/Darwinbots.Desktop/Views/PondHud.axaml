@@ -1,0 +1,306 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fonts="using:Darwinbots.Desktop"
+             x:Class="Darwinbots.Desktop.Views.PondHud"
+             Foreground="#F4F6E9" FontFamily="{x:Static fonts:DesktopFonts.Body}" FontSize="14">
+  <UserControl.Styles>
+    <Style Selector="Border.glass">
+      <Setter Property="Background" Value="#ED082526"/>
+      <Setter Property="BorderBrush" Value="#90538B79"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="6"/>
+      <Setter Property="BoxShadow" Value="0 4 16 0 #46000708"/>
+    </Style>
+    <Style Selector="Button, ToggleButton">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#EDF6E9"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="MinHeight" Value="31"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2D554F"/>
+      <Setter Property="Foreground" Value="#F5FFF1"/>
+      <Setter Property="BorderBrush" Value="#599886"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#A1EDBD"/>
+      <Setter Property="Foreground" Value="#082A25"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#C2FFD7"/>
+      <Setter Property="Foreground" Value="#062622"/>
+    </Style>
+    <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#214D40"/>
+      <Setter Property="BorderBrush" Value="#79C9A2"/>
+      <Setter Property="Foreground" Value="#ABF6CB"/>
+    </Style>
+    <Style Selector="Button.active">
+      <Setter Property="Background" Value="#214D40"/>
+      <Setter Property="BorderBrush" Value="#79C9A2"/>
+      <Setter Property="Foreground" Value="#ABF6CB"/>
+    </Style>
+    <Style Selector="Button.row">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Padding" Value="14,7"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style Selector="Button.tool">
+      <Setter Property="Width" Value="80"/>
+      <Setter Property="Height" Value="56"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="Padding" Value="3,3"/>
+    </Style>
+    <Style Selector="Button.tool TextBlock">
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="LetterSpacing" Value="0.45"/>
+    </Style>
+    <Style Selector="Button.tool Path">
+      <Setter Property="StrokeThickness" Value="1.65"/>
+      <Setter Property="StrokeLineCap" Value="Round"/>
+      <Setter Property="Stroke" Value="#F0F0D9"/>
+      <Setter Property="Width" Value="25"/>
+      <Setter Property="Height" Value="25"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.tool.active Path"><Setter Property="Stroke" Value="#9DF4BE"/></Style>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="#9ECFBE"/>
+      <Setter Property="LetterSpacing" Value="1.45"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="TextBlock.name">
+      <Setter Property="FontSize" Value="21"/>
+      <Setter Property="FontFamily" Value="{x:Static fonts:DesktopFonts.Document}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Foreground" Value="#FFF6DB"/>
+    </Style>
+    <Style Selector="TextBlock.detail">
+      <Setter Property="Foreground" Value="#B5D1C7"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="Border.rule"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#445E8174"/></Style>
+    <Style Selector="Border.divider"><Setter Property="Width" Value="1"/><Setter Property="Height" Value="19"/><Setter Property="Background" Value="#6584A497"/></Style>
+  </UserControl.Styles>
+  <Grid>
+    <Grid x:Name="ControlsLayer" Margin="16,14,16,18" RowDefinitions="Auto,*,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Top">
+        <Border Classes="glass" x:Name="Transport">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <Button x:Name="PlayPause" Classes="primary" MinWidth="82" ToolTip.Tip="Play or pause the pond">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="7">
+                <PathIcon x:Name="PlaySymbol" Data="M3,1 L18,10 L3,19 Z" Width="14" Height="15"/>
+                <TextBlock x:Name="PlayLabel" Text="Play" FontWeight="SemiBold"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="Step" Content="Step" ToolTip.Tip="Pause and advance a single cycle"/>
+            <Border Classes="divider"/>
+            <Button x:Name="BioLabSpeedButton" Content="1×" MinWidth="49" ToolTip.Tip="Change simulation speed"/>
+            <Button x:Name="BioLabGpuTurboPondButton" Content="GPU Turbo" Foreground="#9DEBB8"/>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" Classes="glass" x:Name="Readouts">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock x:Name="BioLabTelemetryText" Margin="9,0,8,0" VerticalAlignment="Center"
+                       FontSize="13" Foreground="#DCEADD" FontFamily="{x:Static fonts:DesktopFonts.Inspector}"/>
+            <Border Classes="divider" x:Name="TelemetryDivider"/>
+            <Button x:Name="Lab" Content="Lab" ToolTip.Tip="Open the workshop, charts and field tools"/>
+            <Button x:Name="BioLabMenuButton" ToolTip.Tip="Pause and open the game menu" AutomationProperties.Name="Menu">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Path Data="M0,2 H16 M0,8 H16 M0,14 H16" Stroke="#ECF4DF" StrokeThickness="1.6" Width="16" Height="16" VerticalAlignment="Center"/>
+                <TextBlock Text="Menu"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Grid Grid.Row="1" Margin="0,10">
+        <StackPanel x:Name="CameraGroup" VerticalAlignment="Top" HorizontalAlignment="Left" Spacing="6">
+          <Border Classes="glass" Padding="3" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal" Spacing="1">
+              <Button x:Name="ZoomOut" Content="−" FontSize="18" Width="32" Padding="0" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom out"/>
+              <Button x:Name="Fit" Content="Fit" ToolTip.Tip="Show the entire pond"/>
+              <Button x:Name="ZoomIn" Content="+" FontSize="18" Width="32" Padding="0" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom in"/>
+              <Border Classes="divider"/>
+              <ToggleButton x:Name="BioLabAutoDirectorToggle" Content="Auto-cam" ToolTip.Tip="Track births, hunts and colonies"/>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="DirectorHeadline" Foreground="#FFD78D" FontSize="13" MaxWidth="260" TextWrapping="Wrap" IsVisible="False"/>
+        </StackPanel>
+        <Border x:Name="MissionLens" IsVisible="False" Classes="glass" Padding="12,9"
+                HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="204">
+          <StackPanel Spacing="5">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="MissionActor" Classes="eyebrow" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" x:Name="CloseLens" Content="×" Padding="5,0" FontSize="18" MinHeight="24" AutomationProperties.Name="Hide cell information"/>
+            </Grid>
+            <TextBlock x:Name="MissionVital" Classes="detail"/>
+            <ProgressBar x:Name="MissionEnergy" Height="4" Maximum="10000" Foreground="#F6C16E" Background="#25443E"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="Inspector" Classes="glass" IsVisible="False" Width="256" Padding="14,12"
+                HorizontalAlignment="Right" VerticalAlignment="Top">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,9,0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="CellId" Classes="eyebrow" VerticalAlignment="Center" Text="SPECIMEN"/>
+                <Button Grid.Column="1" x:Name="CloseInspector" Content="×" Padding="5,0" FontSize="18" MinHeight="25" AutomationProperties.Name="Close inspector"/>
+              </Grid>
+              <TextBlock x:Name="CellName" Classes="name"/>
+              <TextBlock x:Name="CellLife" Classes="detail"/>
+              <Border Classes="rule"/>
+              <StackPanel x:Name="Vitals" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Energy"/><TextBlock Grid.Column="1" x:Name="EnergyText" Foreground="#F6C16E"/></Grid>
+              <ProgressBar x:Name="Energy" Height="5" Maximum="10000" Background="#25443E" Foreground="#F6C16E"/>
+              <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Body"/><TextBlock Grid.Column="1" x:Name="BodyText" Foreground="#92E7BB"/></Grid>
+              <ProgressBar x:Name="Body" Height="5" Maximum="2000" Background="#25443E" Foreground="#92E7BB"/>
+              <TextBlock x:Name="CellTraits" Classes="detail"/>
+              <TextBlock x:Name="CellGenes" Classes="detail"/>
+              </StackPanel>
+              <StackPanel x:Name="Sight" Spacing="6" IsVisible="False">
+                <Border x:Name="SightDiagram" Height="96" CornerRadius="6" ClipToBounds="True"/>
+                <UniformGrid x:Name="EyeSignals" Columns="3" Rows="3"/>
+                <TextBlock x:Name="VisionDetail" Classes="detail" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock x:Name="CellAlert" Foreground="#FFBB8C" IsVisible="False" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="5" RowSpacing="4">
+                <Button x:Name="BioLabFollowButton" Classes="active" Content="Follow" HorizontalAlignment="Stretch"/>
+                <Button x:Name="FindChild" Grid.Column="1" Content="Offspring" HorizontalAlignment="Stretch"/>
+                <Button x:Name="Eyes" Grid.Row="1" Content="Vision" HorizontalAlignment="Stretch"/>
+                <Button x:Name="EditDna" Grid.Row="1" Grid.Column="1" Content="Edit DNA" HorizontalAlignment="Stretch"/>
+                <Button x:Name="Splice" Grid.Row="2" Content="Splice" HorizontalAlignment="Stretch"/>
+                <Button x:Name="Card" Grid.Row="2" Grid.Column="1" Content="Gene card" HorizontalAlignment="Stretch"/>
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+        <Border x:Name="LabPanel" Classes="glass" Width="272" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="False" Padding="9">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="2">
+              <Grid ColumnDefinitions="*,Auto" Margin="12,0,0,0">
+                <TextBlock Classes="eyebrow" Text="FIELD LAB" VerticalAlignment="Center"/>
+                <Button x:Name="CloseLab" Grid.Column="1" Content="×" FontSize="18" Padding="8,0" AutomationProperties.Name="Close lab"/>
+              </Grid>
+              <Button Classes="row" x:Name="RevealTools" Content="Show pond tools" IsVisible="False"/>
+              <Button Classes="row" x:Name="Workshop" Content="Build a cell"/>
+              <Button Classes="row" x:Name="Splicer" Content="Gene splicer"/>
+              <Button Classes="row" x:Name="Bestiary" Content="Bestiary"/>
+              <Button Classes="row" x:Name="ImportDna" Content="Import DNA file"/>
+              <Button Classes="row" x:Name="ImportCard" Content="Import gene card"/>
+              <Border Classes="rule" Margin="10,4"/>
+              <Button Classes="row" x:Name="Observatory" Content="History &amp; graphs"/>
+              <Button Classes="row" x:Name="League" Content="League arena"/>
+              <Button Classes="row" x:Name="PondSettings" Content="Pond settings"/>
+              <Button Classes="row" x:Name="ShowGuide" Content="Field guide"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+        <Border x:Name="Guide" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsVisible="False"
+                Width="280" CornerRadius="8" Padding="14,9,12,12" Background="#D0051C1E">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="GuideStage" Classes="eyebrow" Foreground="#F4C175" VerticalAlignment="Center"/>
+              <Button x:Name="DismissGuide" Grid.Column="1" Content="×" FontSize="18" Padding="6,0" MinHeight="23" AutomationProperties.Name="Hide field guide"/>
+            </Grid>
+            <TextBlock x:Name="GuideTitle" Classes="name"/>
+            <TextBlock x:Name="GuideHint" TextWrapping="Wrap" FontSize="14" Foreground="#DEF3E5"/>
+            <ProgressBar x:Name="GuideProgress" Height="4" Background="#28423D" Foreground="#F5BB62" Margin="0,5,0,1"/>
+            <Button x:Name="GuideAction" Classes="active" HorizontalAlignment="Left" Margin="0,3,0,0" IsVisible="False"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="Toast" Classes="glass" Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Top"
+                IsHitTestVisible="False" IsVisible="False">
+          <TextBlock x:Name="Notice" Foreground="#FFF2CA" FontSize="14" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+        <Border x:Name="ToolOptions" Classes="glass" Padding="12,9" HorizontalAlignment="Center"
+                VerticalAlignment="Bottom" IsVisible="False">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="4" x:Name="Habitats" HorizontalAlignment="Center">
+              <Button Tag="light_zone" Content="Light" ToolTip.Tip="Boost photosynthesis"/>
+              <Button Tag="thermal_vent" Content="Vent" ToolTip.Tip="Supply energy to nearby cells"/>
+              <Button Tag="fluid_current" Content="Flow" ToolTip.Tip="Push cells to the right"/>
+              <Button Tag="viscosity_zone" Content="Mud" ToolTip.Tip="Slow swimmers down"/>
+              <Button Tag="toxin_pocket" Content="Toxin" ToolTip.Tip="Drain energy and add waste"/>
+              <Button x:Name="Portal" Tag="portal" Content="Portal" ToolTip.Tip="Link two points with a one-way current"/>
+            </StackPanel>
+            <TextBlock x:Name="ToolHint" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="355" Foreground="#D8F1DA"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="7">
+              <StackPanel x:Name="RadiusRow" Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="detail" VerticalAlignment="Center" Text="Radius"/>
+                <Slider x:Name="BrushRadius" Width="145" Minimum="120" Maximum="1200" Value="660" TickFrequency="60" IsSnapToTickEnabled="True" AutomationProperties.Name="Brush radius"/>
+                <TextBlock x:Name="RadiusLabel" FontSize="13" Width="36" VerticalAlignment="Center"/>
+              </StackPanel>
+              <ToggleButton x:Name="VerticalWall" Content="Vertical" IsVisible="False" ToolTip.Tip="Turn the barrier upright"/>
+              <Button x:Name="UndoPlacement" Content="Undo" ToolTip.Tip="Remove the last barrier, portal or habitat"/>
+              <Button x:Name="Done" Classes="active" Content="Done"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border x:Name="Perf" Classes="glass" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="False" IsHitTestVisible="False">
+          <TextBlock x:Name="PerfText" FontSize="12" FontFamily="{x:Static fonts:DesktopFonts.Inspector}"/>
+        </Border>
+      </Grid>
+      <Border Grid.Row="2" x:Name="Shelf" Classes="glass" Padding="7,5" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <Button x:Name="Inspect" Classes="tool" AutomationProperties.Name="Inspect">
+            <StackPanel Spacing="3"><Path Data="M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 M16,16 L23,23"/><TextBlock Text="Inspect"/></StackPanel>
+          </Button>
+          <Button x:Name="Feed" Classes="tool" AutomationProperties.Name="Feed">
+            <StackPanel Spacing="3"><Path Data="M12,5 m-2,0 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 M5,14 m-3,0 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 M18,14 m-4,0 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 M11,21 l0,1"/><TextBlock Text="Feed"/></StackPanel>
+          </Button>
+          <Button x:Name="Mutate" Classes="tool" AutomationProperties.Name="Mutate">
+            <StackPanel Spacing="3"><Path Data="M3,16 C10,26 17,5 22,8 M7,22 C0,11 23,10 17,2 M6,12 L11,17 M12,8 L16,12 M4,16 L8,20 M15,5 L19,9"/><TextBlock Text="Mutate"/></StackPanel>
+          </Button>
+          <Button x:Name="Barrier" Classes="tool" AutomationProperties.Name="Barrier">
+            <StackPanel Spacing="3"><Path Data="M12,2 l5,3 v6 l-5,3 l-5,-3 v-6 Z M7,11 l-5,3 v6 l5,3 l5,-3 v-6 M17,11 l5,3 v6 l-5,3 l-5,-3"/><TextBlock Text="Barrier"/></StackPanel>
+          </Button>
+          <Button x:Name="Habitat" Classes="tool" AutomationProperties.Name="Habitat">
+            <StackPanel Spacing="3"><Path Data="M3,22 H22 M9,22 C10,13 3,12 4,7 Q11,9 11,18 M12,22 C10,12 12,6 18,2 C19,10 13,14 12,22 M15,22 Q15,14 22,12 Q22,18 15,22"/><TextBlock Text="Habitat"/></StackPanel>
+          </Button>
+          <Button x:Name="Build" Classes="tool" AutomationProperties.Name="Build">
+            <StackPanel Spacing="3"><Path Data="M12,2 A10,10 0 0 1 22,12 M12,2 A10,10 0 1 0 12,22 M8,9 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 M6,15 L7,16 M19,14 V24 M14,19 H24"/><TextBlock Text="Build"/></StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Button x:Name="RestoreHud" Classes="active" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16,14"
+            Content="Show controls" IsVisible="False"/>
+    <Grid x:Name="MenuOverlay" Background="#B4020F11" IsVisible="False" KeyboardNavigation.TabNavigation="Cycle">
+      <Border Classes="glass" Padding="20,16" Width="330" Margin="0,12" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="3">
+            <TextBlock x:Name="PauseTitle" Classes="name" Text="Pond paused" FontSize="26" Margin="8,3,0,9"/>
+            <Button x:Name="Resume" Classes="primary row" Content="Resume"/>
+            <Button x:Name="Missions" Classes="row" Content="Missions"/>
+            <Button x:Name="ReturnPond" Classes="row" Content="Return to pond" IsVisible="False"/>
+            <Button x:Name="NewPond" Classes="row" Content="New pond"/>
+            <Button x:Name="SavePond" Classes="row" Content="Save pond"/>
+            <Button x:Name="LoadPond" Classes="row" Content="Open save"/>
+            <Button x:Name="Settings" Classes="row" Content="Settings"/>
+            <Border Classes="rule" Margin="6,4"/>
+            <Grid ColumnDefinitions="*,*">
+              <ToggleButton x:Name="BioLabAudioMuteToggle" Content="Audio" HorizontalAlignment="Stretch"/>
+              <ToggleButton Grid.Column="1" x:Name="BioLabFastModeToggle" Content="Skip frames" ToolTip.Tip="Skip visual frames to speed up CPU simulation" HorizontalAlignment="Stretch"/>
+            </Grid>
+            <Button x:Name="Home" Classes="row" Content="Title screen"/>
+            <Button x:Name="Quit" Classes="row" Content="Quit to desktop"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -15,6 +15,7 @@ public sealed partial class SetupWindow : Window
     private const double WideSetupWidth = 1080;
     private const double WideSetupHeight = 720;
     private const ulong DefaultWorldSeed = 1;
+    private bool _fromTitle;
     private bool _controlsReady;
     private bool _exitPromptOpen;
     private bool _compactLayout;
@@ -55,6 +56,40 @@ public sealed partial class SetupWindow : Window
     internal bool InitialOldColors { get; }
     internal bool UsesExternalSetup { get; private set; }
 
+    internal void OpenFromTitle()
+    {
+        _fromTitle = true;
+        Title = "Custom pond";
+        WindowState = WindowState.Normal;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _onboardingDismissed = true;
+        OnboardingPanel.IsVisible = false;
+        BackToTitle.IsVisible = true;
+        Backend.IsVisible = BackendTitle.IsVisible = SetupWorkActions.IsVisible = false;
+        SetupMenus.IsVisible = SetupMenus.IsEnabled = RestartTab.IsVisible = false;
+        ResetPond.IsVisible = true;
+        GlobalSettingsButton.IsVisible = false;
+        RecoverButton.IsVisible = _storage.FindLatestAutosave() is not null;
+        StartingModeTitle.Text = "Choose your starting population";
+        CreateWorldButton.Content = "Launch pond";
+        Controls.ActionIcon.SetAlwaysShowLabels(CreateWorldButton, true);
+        Avalonia.Automation.AutomationProperties.SetName(CreateWorldButton, "Launch pond");
+        ResetCustomPond();
+    }
+
+    private void ResetCustomPond()
+    {
+        var options = OpeningPond.Create(_profileSettings);
+        ApplySetupOptions(options);
+        _workflow.Reset(options);
+        _startingChloroplastsConfigured = _liveStartingChloroplastsConfigured = true;
+        _allowEmptyStartupRoster = false;
+        UsesExternalSetup = false;
+        SetupStatus.Text = "Adjust the starting population or add a species you designed.";
+    }
+
+    private void BackToTitle_Click(object? sender, RoutedEventArgs e) => Close();
+
     public SetupWindow() : this(AvaloniaDesktopStorageService.Instance)
     {
     }
@@ -74,7 +109,7 @@ public sealed partial class SetupWindow : Window
         _workflow = new(new WorldSetupOptions());
         InitializeComponent();
         WireGeneralQuickControls();
-        ButtonLabelSettings.Bind(this, _storage);
+        ButtonLabelSettings.Bind(this, _storage, () => !_fromTitle);
         ViewMenu.Items.Add(ButtonLabelSettings.CreateMenuItem(() => ButtonLabelSettings.OpenAsync(this, _storage)));
         Seed.Text = DefaultWorldSeed.ToString(CultureInfo.InvariantCulture);
         WorldWidth.ValueChanged += (_, _) => { if (_controlsReady) _nativeFieldSize = null; };
@@ -153,6 +188,7 @@ public sealed partial class SetupWindow : Window
                 CompactCulture.IsChecked = true;
         }
         _compactLayout = compact;
+        FounderHeading.IsVisible = !compact;
         SetupSurfaceGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "0,*,0" : "210,*,290");
         Grid.SetColumn(WorldSettingsPanel, compact ? 1 : 2);
         CompactSetupNavigation.IsVisible = compact;
@@ -306,9 +342,7 @@ public sealed partial class SetupWindow : Window
         {
             if (mode == StartingMode.StarterBotsAndVegetables && EvolutionMode.IsChecked == true)
             {
-                AddWorkshopSpecies(BotWorkshop.Build("Reef grazer", FounderStyle.Grazer, 24, 5_500, 9_000), 12);
-                AddWorkshopSpecies(BotWorkshop.Build("Amber roamer", FounderStyle.Roamer, 34, 4_500, 8_000), 12);
-                AddWorkshopSpecies(BotWorkshop.Build("Sun leaf", FounderStyle.SunCell, 0, 6_600, 6_000), 24);
+                foreach (var species in OpeningPond.CreateRoster()) AddWorkshopSpecies(species);
             }
             else if (mode == StartingMode.StarterBotsAndVegetables)
             {
@@ -340,9 +374,9 @@ public sealed partial class SetupWindow : Window
         return Task.FromResult(appearance);
     };
 
-    private void AddWorkshopSpecies(SpeciesImport draft, int count) =>
-        Species.Add(new(draft.Name, draft.Dna, draft.Vegetable, draft.Color, count,
-            draft.InitialEnergy, draft.MutationRate, draft.Reseed, skin: draft.Skin,
+    private void AddWorkshopSpecies(SpeciesImport draft) =>
+        Species.Add(new(draft.Name, draft.Dna, draft.Vegetable, draft.Color, draft.InitialCount,
+            draft.InitialEnergy, draft.MutationRate, draft.Reseed, draft.MinimumPopulation, skin: draft.Skin,
             mutationProfile: draft.MutationProfile, nativeSkin: _nativeSpeciesImport));
 
     private async void BuildSetupFounder_Click(object? sender, RoutedEventArgs e)
@@ -351,7 +385,7 @@ public sealed partial class SetupWindow : Window
         {
             if (Species.Any(row => row.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("That name is already in the roster. Pick a different name.");
-            AddWorkshopSpecies(draft, draft.InitialCount);
+            AddWorkshopSpecies(draft);
             return Task.FromResult($"Added {draft.Name} to this pond’s founders.");
         }, "Add to roster");
         designer.UseDraftLibrary(_storage);
@@ -776,10 +810,16 @@ public sealed partial class SetupWindow : Window
         try
         {
             var dialog = new GlobalSettingsWindow(_globalSettings);
+            if (_fromTitle) dialog.ForPond(ClientSize);
             dialog.FindControl<TabControl>("Tabs")!.SelectedIndex = selectedTab;
             FitSetupDialog(dialog);
             await dialog.ShowDialog(this);
             if (!dialog.Accepted) return;
+            if (_fromTitle)
+            {
+                SetupStatus.Text = "Game settings saved.";
+                return;
+            }
             await _storage.SaveGlobalSettingsAsync(dialog.Settings);
             _profileSettings = dialog.Settings;
             ApplyGlobalSettings(_profileSettings);
@@ -915,6 +955,7 @@ public sealed partial class SetupWindow : Window
     private void NewWorld_Click(object? sender, RoutedEventArgs e)
     {
         ++_worldIntentRevision;
+        if (_fromTitle) { ResetCustomPond(); return; }
         _allowEmptyStartupRoster = false;
         UsesExternalSetup = false;
         _cultureRosters.Clear();
@@ -989,6 +1030,7 @@ public sealed partial class SetupWindow : Window
 
     private async void Exit_Click(object? sender, RoutedEventArgs e)
     {
+        if (_fromTitle) { Close(); return; }
         if (_exitPromptOpen) return;
         _exitPromptOpen = true;
         try
@@ -1006,6 +1048,12 @@ public sealed partial class SetupWindow : Window
 
     private void SetupWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (_fromTitle && e.Key == Key.Escape)
+        {
+            Close();
+            e.Handled = true;
+            return;
+        }
         if (_speciesEditor)
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }

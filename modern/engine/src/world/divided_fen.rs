@@ -475,6 +475,9 @@ impl DividedFen {
         json!({
             "scenario": "divided_fen", "status": status, "reason": field.reason, "completed_ticks": field.last_tick,
             "fen": {
+                "migrant_slot": field.migrant.slot(), "migrant_generation": field.migrant.generation(),
+                "west_edge": WEST_EDGE, "station_x": STATION, "east_edge": EAST_EDGE,
+                "route": if field.route == FenRoute::South { "south" } else { "north" },
                 "phase": field.phase, "west_living": field.banks[0].living, "east_living": field.banks[1].living,
                 "west_reserve": field.banks[0].reserve, "east_reserve": field.banks[1].reserve,
                 "west_charge": field.banks[0].charge, "east_charge": field.banks[1].charge, "crate_energy": CRATE_ENERGY,

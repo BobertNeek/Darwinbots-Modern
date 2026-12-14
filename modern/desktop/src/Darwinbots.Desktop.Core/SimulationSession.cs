@@ -441,9 +441,11 @@ public sealed class SimulationSession : IAsyncDisposable
         string dna,
         CancellationToken cancellationToken = default)
     {
-        var clone = await CloneAsync(slot, generation, position, cancellationToken).ConfigureAwait(false);
-        await ReplaceDnaAsync(clone.Slot, clone.Generation, dna, cancellationToken).ConfigureAwait(false);
-        return clone;
+        ArgumentException.ThrowIfNullOrWhiteSpace(dna);
+        OrganismKey? result = null;
+        await Enqueue(engine => result = engine.CloneOrganismWithDna(slot, generation, position, dna), cancellationToken)
+            .ConfigureAwait(false);
+        return result ?? throw new InvalidDataException("Engine returned no clone ID.");
     }
 
     public Task ReplaceDnaAsync(uint slot, uint generation, string dna, CancellationToken cancellationToken = default) =>

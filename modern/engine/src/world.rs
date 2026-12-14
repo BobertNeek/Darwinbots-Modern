@@ -7606,7 +7606,7 @@ impl Engine {
                 .unwrap_or("Unknown");
             living.push((
                 robot.phenotype.lineage_id,
-                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                self.lineage_observatory.parent(robot.phenotype.lineage_id),
                 species_name,
                 robot.program.mutation_metadata.total_mutations,
                 robot.program.dna.blocks().len(),
@@ -7623,11 +7623,10 @@ impl Engine {
                 EngineError::Invariant(format!(
                     "No saved DB3S checkpoint found for milestone #{milestone_id}"
                 ))
-            })?
-            .to_vec();
-        let observatory = self.lineage_observatory.clone();
-        let mut restored = crate::SaveFile::decode_db3s_with_backend(&bytes, self.config.backend)?;
-        restored.lineage_observatory = observatory;
+            })?;
+        let mut restored = crate::SaveFile::decode_db3s_with_backend(bytes, self.config.backend)?;
+        restored.lineage_observatory = std::mem::take(&mut self.lineage_observatory);
+        restored.lineage_observatory.rewind_to(restored.tick);
         restored.publish_snapshot();
         *self = restored;
         Ok(())
@@ -8014,7 +8013,7 @@ impl Engine {
             let ids = self.lineage_observatory.evaluate_organism(
                 tick,
                 robot.phenotype.lineage_id,
-                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                self.lineage_observatory.parent(robot.phenotype.lineage_id),
                 species_name,
                 OrganismId::new(slot as u32, generation),
                 &robot.program.dna,
@@ -8023,12 +8022,13 @@ impl Engine {
             newly_unlocked.extend(ids);
         }
 
-        if let Some(&first_id) = newly_unlocked.first()
+        if !newly_unlocked.is_empty()
             && let Ok(bytes) = crate::SaveFile::encode(self)
         {
+            let checkpoint: std::sync::Arc<[u8]> = bytes.into();
             for id in newly_unlocked {
                 self.lineage_observatory
-                    .attach_checkpoint(id, if id == first_id { bytes.clone() } else { bytes.clone() });
+                    .attach_shared_checkpoint(id, checkpoint.clone());
             }
         }
     }
@@ -13883,12 +13883,7 @@ impl Engine {
                 feeding.delta * tide_factor
             } else {
                 let sample = crate::biomes::sample_biomes(&self.biomes, organism.kinematics.position);
-                let scaled = if sample.has_light_or_thermal_zones {
-                    feeding.delta * tide_factor * sample.light_multiplier
-                } else {
-                    feeding.delta * tide_factor
-                };
-                scaled + sample.thermal_energy
+                sample.plant_delta(feeding.delta * tide_factor, self.live_campaign.is_some())
             };
             let (energy_gain, body_gain) = if native {
                 organism
@@ -15348,6 +15343,13 @@ impl Engine {
         definition.custom_skin = false;
         let new_species = self.register_species(definition);
         let definition = self.species[new_species.0 as usize].clone();
+        // Parent cell numbers and family IDs use separate namespaces.
+        self.lineage_observatory.register_lineage(
+            definition.lineage_id,
+            Some(self.species[source_species.0 as usize].lineage_id),
+            &definition.name,
+            self.tick,
+        );
         if let Ok(organism) = self.slots.get_mut(id) {
             organism.identity.species = new_species;
             organism.identity.species_file = definition.name.clone();
