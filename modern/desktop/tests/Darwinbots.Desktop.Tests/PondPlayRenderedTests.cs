@@ -551,21 +551,29 @@ public sealed class PondPlayRenderedTests
                 if (gpu)
                 {
                     Click(pond, hud.BioLabGpuTurboPondButton);
-                    await Until(() => session.LatestSnapshot.GpuTurboActive && hud.BioLabGpuTurboPondButton.IsEnabled,
-                        () => hud.Notice.Text, 45);
+                    // Cold shader compilation on a Windows software adapter can take a minute.
+                    var model = Assert.IsType<MainWindowViewModel>(pond.DataContext);
+                    await Until(() => hud.BioLabGpuTurboPondButton.IsEnabled, () => model.Status, 120);
+                    Assert.True(session.LatestSnapshot.GpuTurboActive, model.Status);
                 }
                 var cut = session.LatestSnapshot;
                 var actor = Assert.Single(cut.Organisms, o => o.Exists && !o.IsHidden && !o.IsCorpse);
                 var inlet = Screen(pond.Viewport, cut, actor.Position);
                 var outlet = new Point(870, 273);
+                string EditStatus(string action) =>
+                    $"{action} · {cut.GpuTurboAdapter ?? "CPU"} · {pond.Viewport.ActiveDishTool} · " +
+                    $"walls {session.LatestSnapshot.Obstacles.Count}, portals {session.LatestSnapshot.Teleporters.Count}, " +
+                    $"undo {hud.UndoPlacement.IsEnabled} · {hud.Notice.Text}";
                 Click(pond, hud.Barrier);
                 Click(pond, hud.VerticalWall);
                 ClickPond(pond, new Point(800, 376));
-                await Until(() => session.LatestSnapshot.Obstacles.Count == 1, () => hud.Notice.Text, 20);
+                await Until(() => session.LatestSnapshot.Obstacles.Count == 1 && hud.UndoPlacement.IsEnabled,
+                    () => EditStatus("Place wall"), 20);
                 var wall = Assert.Single(session.LatestSnapshot.Obstacles);
                 Assert.True(wall.Maximum[1] - wall.Minimum[1] > wall.Maximum[0] - wall.Minimum[0]);
                 Click(pond, hud.UndoPlacement);
-                await Until(() => session.LatestSnapshot.Obstacles.Count == 0, () => hud.Notice.Text, 20);
+                await Until(() => session.LatestSnapshot.Obstacles.Count == 0 && !hud.UndoPlacement.IsEnabled,
+                    () => EditStatus("Undo wall"), 20);
                 Click(pond, hud.Habitat);
                 Click(pond, hud.Portal);
                 ClickPond(pond, inlet);
@@ -577,18 +585,19 @@ public sealed class PondPlayRenderedTests
                 Assert.False(hud.UndoPlacement.IsEnabled);
                 ClickPond(pond, inlet);
                 ClickPond(pond, outlet);
-                await Until(() => session.LatestSnapshot.Teleporters.Count == 1 && pond.Viewport.PortalEntrance is null,
-                    () => hud.Notice.Text, 25);
+                await Until(() => session.LatestSnapshot.Teleporters.Count == 1 && pond.Viewport.PortalEntrance is null
+                    && hud.UndoPlacement.IsEnabled, () => EditStatus("Link portal"), 25);
                 var gate = Assert.Single(session.LatestSnapshot.Teleporters);
                 Assert.True(((Vector)(outlet - Screen(pond.Viewport, cut, gate.Destination))).Length < 3);
                 Capture(pond, gpu ? "29-portal-turbo" : "29-portal");
                 Click(pond, hud.Step);
-                await Until(() => session.LatestSnapshot.Tick > cut.Tick, () => hud.Notice.Text);
+                await Until(() => session.LatestSnapshot.Tick > cut.Tick, () => EditStatus("Step through portal"));
                 var moved = session.LatestSnapshot.Organisms.First(o => o.Slot == actor.Slot);
                 var at = Screen(pond.Viewport, cut, moved.Position);
                 Assert.True(((Vector)(outlet - at)).Length < 12, $"Expected {outlet}. Reached {at} from {inlet}.");
                 Click(pond, hud.UndoPlacement);
-                await Until(() => session.LatestSnapshot.Teleporters.Count == 0, () => hud.Notice.Text, 25);
+                await Until(() => session.LatestSnapshot.Teleporters.Count == 0 && !hud.UndoPlacement.IsEnabled,
+                    () => EditStatus("Undo portal"), 25);
                 Assert.Equal(gpu, session.LatestSnapshot.GpuTurboActive);
             }
             finally { Close(pond); }
