@@ -19,8 +19,7 @@ public sealed partial class SurvivalWindow
         for (var i = 0; i < _routes.Count; i++)
         {
             Mark(_routes[i], i == _route);
-            var rule = _quests.GetValueOrDefault(((Strategy)i, _method))?.Rule ?? _rule;
-            var key = _pilot ? $"pilot/{(CellRole)i}" : SurvivalJournal.Key((Strategy)i, _method, rule);
+            var key = _pilot ? $"pilot/{(CellRole)i}" : SurvivalJournal.Key((Strategy)i, _method);
             if (_routes[i].Content is StackPanel panel)
                 panel.Children[^1].IsVisible = _journal.Best(key) > 0 && Width >= 980;
         }
@@ -44,14 +43,10 @@ public sealed partial class SurvivalWindow
         var goal = pond.Current;
         var build = pond.Method == Method.Build;
         var ready = State == PlayState.Ready;
-        var fasting = pond.Rule == PointRule.Fasting;
         var selected = pond.Selected;
         var hallmark = SurvivalGenes.Parts[(int)pond.Signature].Name;
         Mark(BuildButton, build);
         Mark(EvolveButton, !build);
-        Mark(FastingButton, fasting);
-        Mark(MealsButton, !fasting);
-        RuleStrip.IsVisible = build && ready;
         StageCounter.Text = $"{(State == PlayState.Paused ? "Paused" : "Step")} {pond.Stage + 1} / {EvolutionPond.Stages}";
         GoalTitle.Text = goal.Title;
         GoalHint.Text = ready ? build
@@ -82,9 +77,7 @@ public sealed partial class SurvivalWindow
         TraitsTitle.Text = build ? "Inherited traits" : selected == null ? "Trait carriers" : $"Cell {selected.Bot.UniqueId}";
         Credits.Text = build ? $"{pond.Points} pts" : $"{pond.Variants} changes";
         Rules.Text = build
-            ? fasting
-                ? ready ? "+1 per 100 cycles without food" : $"Fasting   {pond.FastProgress} / 100 cycles to +1 point"
-                : "+1 point per meal in the family"
+            ? "Earn 1 point each time a cell eats algae."
             : selected == null ? "Traits vary at birth. Gold marks the target trait. Select a cell to inspect its genes."
                 : "Level out of three. Keep just this cell to breed from it alone.";
         foreach (var row in _parts)
@@ -118,7 +111,7 @@ public sealed partial class SurvivalWindow
             WaterHint.Foreground = Normal;
             WaterHint.Text = $"Cycle {pond.Cycle:N0}   ·   {pond.Births} births   ·   {pond.Meals} meals   ·   {pond.Generations} generations";
             Wave.Text = "Run ended";
-            Rules.Text = build ? $"{(fasting ? "Fasting" : "Meals")}   ·   {pond.Design.Cost} points spent" :
+            Rules.Text = build ? $"{pond.Meals:N0} points earned   ·   {pond.Design.Cost} spent" :
                 $"The family produced {pond.Variants} new variations.";
             VerdictDetail.Text = State == PlayState.Won
                 ? $"{pond.Cycle:N0} cycles   ·   {pond.Births} births   ·   {pond.Meals} meals\n" +

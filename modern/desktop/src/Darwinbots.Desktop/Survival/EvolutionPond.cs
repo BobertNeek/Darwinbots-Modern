@@ -14,7 +14,7 @@ internal sealed record Relative(OrganismSnapshot Bot, SurvivalGenes Genes, int G
 internal sealed partial class EvolutionPond : IDisposable
 {
     public const int Width = 3500, Height = 2020;
-    public const int Interval = 5, StartingPoints = 6, FastInterval = 100;
+    public const int Interval = 5, StartingPoints = 6;
     private const int FounderEnergy = 5600;
     private readonly NativeEngineClient _engine;
     private readonly Random _variations, _food;
@@ -22,17 +22,14 @@ internal sealed partial class EvolutionPond : IDisposable
     private readonly List<(int At, bool Early)> _births = [];
     private readonly HashSet<OrganismKey> _bound = [];
     private readonly Dictionary<OrganismKey, HashSet<OrganismKey>> _edges = [];
-    private int _earned, _hungry;
     private ulong? _selected;
     private SurvivalGenes _design;
     public Strategy Strategy { get; }
     public Method Method { get; }
-    public PointRule Rule { get; private set; }
     public Habitat Habitat { get; private set; }
     public PlayState State { get; private set; }
     public SurvivalGenes Design => _design;
-    public int Points => Method == Method.Build ? StartingPoints + _earned - _design.Cost : 0;
-    public int FastProgress => _hungry % FastInterval;
+    public int Points => Method == Method.Build ? StartingPoints + Meals - Design.Cost : 0;
     public int Cycle { get; private set; }
     public int Births { get; private set; }
     public int RecentBirths => _births.Count;
@@ -49,9 +46,9 @@ internal sealed partial class EvolutionPond : IDisposable
     public Relative? Selected => Family.FirstOrDefault(cell => cell.Bot.UniqueId == _selected);
     public int Carriers(Trait part) => Family.Count(c => c.Genes[part] > 0);
 
-    public EvolutionPond(Strategy strategy, Method method, PointRule rule = PointRule.Fasting, int seed = 105)
+    public EvolutionPond(Strategy strategy, Method method, int seed = 105)
     {
-        (Strategy, Method, Rule) = (strategy, method, rule);
+        (Strategy, Method) = (strategy, method);
         _food = new Random(seed);
         _variations = new Random(seed ^ 0x5D3A);
         _engine = new NativeEngineClient(new WorldSetupOptions
@@ -95,11 +92,6 @@ internal sealed partial class EvolutionPond : IDisposable
     public void Pause()
     {
         if (State == PlayState.Running) State = PlayState.Paused;
-    }
-
-    public void SetRule(PointRule rule)
-    {
-        if (State == PlayState.Ready && Method == Method.Build) Rule = rule;
     }
 
     public void SetHabitat(Habitat habitat)
@@ -157,13 +149,7 @@ internal sealed partial class EvolutionPond : IDisposable
             State = PlayState.Lost;
             return;
         }
-        _hungry = Meals == mealsBefore ? _hungry + Interval : 0;
-        if (Method == Method.Build)
-        {
-            if (Rule == PointRule.Meals) _earned += Meals - mealsBefore;
-            else if (_hungry > 0 && FastProgress == 0) _earned++;
-        }
-        AdvanceQuest();
+        AdvanceQuest(ate: Meals > mealsBefore);
     }
 
     private void Observe(EngineSnapshot snapshot)

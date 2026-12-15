@@ -28,8 +28,9 @@ internal sealed class SurvivalJournal
         }
     }
 
-    public static string Key(Strategy strategy, Method method, PointRule rule) =>
-        method == Method.Build ? $"build/{strategy}/{rule}" : $"evolve/{strategy}";
+    // Preserve meal-based bests without mixing in times from the old fasting rule.
+    public static string Key(Strategy strategy, Method method) =>
+        method == Method.Build ? $"build/{strategy}/Meals" : $"evolve/{strategy}";
 
     public int Best(string key) => Math.Max(0, _best.GetValueOrDefault(key));
 

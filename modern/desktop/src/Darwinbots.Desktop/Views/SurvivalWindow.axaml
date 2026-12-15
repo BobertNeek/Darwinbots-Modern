@@ -173,10 +173,6 @@
                   <TextBlock x:Name="Credits" DockPanel.Dock="Right" Foreground="#F7D882" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
                   <TextBlock x:Name="TraitsTitle" Classes="section" Text="Inherited traits"/>
                 </DockPanel>
-                <Grid x:Name="RuleStrip" ColumnDefinitions="*,*" ColumnSpacing="5">
-                  <Button x:Name="FastingButton" Classes="small" Click="Fasting_Click" Content="Fasting" ToolTip.Tip="Earn a point every 100 cycles without a meal"/>
-                  <Button x:Name="MealsButton" Classes="small" Grid.Column="1" Click="Meals_Click" Content="Meals" ToolTip.Tip="Earn a point each time a cell eats algae"/>
-                </Grid>
                 <TextBlock x:Name="Rules" Classes="caption"/>
                 <StackPanel x:Name="Parts" Spacing="5"/>
                 <Button x:Name="IsolateButton" Classes="small" Content="Keep only this cell" IsVisible="False" Click="Isolate_Click"

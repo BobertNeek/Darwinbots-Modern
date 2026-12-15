@@ -25,7 +25,6 @@ public sealed partial class SurvivalWindow : Window
     private readonly int _firstSeed;
     private Strategy _strategy;
     private Method _method;
-    private PointRule _rule;
     private int _route, _speed = 1;
     private double _remaining;
     private bool _dragging;
@@ -33,7 +32,7 @@ public sealed partial class SurvivalWindow : Window
     internal CellTrial? Trial => Pond.Trial;
     private PlayState State => Quest?.State ?? Trial!.State;
     private string RecordKey => Quest is { } pond
-        ? SurvivalJournal.Key(pond.Strategy, pond.Method, pond.Rule) : $"pilot/{Trial!.Role}";
+        ? SurvivalJournal.Key(pond.Strategy, pond.Method) : $"pilot/{Trial!.Role}";
 
     public SurvivalWindow() : this(SurvivalMode.Evolution, AvaloniaDesktopStorageService.Instance, new Size(1280, 800)) { }
 
@@ -84,7 +83,7 @@ public sealed partial class SurvivalWindow : Window
             if (!_quests.TryGetValue(key, out var quest) || restart)
             {
                 // The first Build and Evolve attempts face the same food layout.
-                var fresh = new EvolutionPond(key.Item1, method, _rule,
+                var fresh = new EvolutionPond(key.Item1, method,
                     restart ? Random.Shared.Next(1, int.MaxValue) : _firstSeed);
                 quest?.Dispose();
                 _quests[key] = quest = fresh;
@@ -92,7 +91,6 @@ public sealed partial class SurvivalWindow : Window
             Pond.Quest = quest;
             _strategy = quest.Strategy;
             _method = method;
-            _rule = quest.Rule;
         }
         _route = index;
         _remaining = 0;
@@ -266,8 +264,6 @@ public sealed partial class SurvivalWindow : Window
     private void Next_Click(object? sender, RoutedEventArgs e) => SwitchTo((_route + 1) % RouteButtons.Children.Count, _method);
     private void Build_Click(object? sender, RoutedEventArgs e) => SwitchMethod(Method.Build);
     private void Evolve_Click(object? sender, RoutedEventArgs e) => SwitchMethod(Method.Evolve);
-    private void Fasting_Click(object? sender, RoutedEventArgs e) => SetRule(PointRule.Fasting);
-    private void Meals_Click(object? sender, RoutedEventArgs e) => SetRule(PointRule.Meals);
     private void SwitchMethod(Method method)
     {
         if (method != _method) SwitchTo((int)_strategy, method);
@@ -277,13 +273,6 @@ public sealed partial class SurvivalWindow : Window
     {
         _speed = _speed == 4 ? 1 : _speed * 2;
         SpeedButton.Content = $"{_speed}×";
-    }
-
-    private void SetRule(PointRule rule)
-    {
-        Quest!.SetRule(rule);
-        _rule = Quest.Rule;
-        Refresh();
     }
 
     private void Isolate_Click(object? sender, RoutedEventArgs e)

@@ -71,7 +71,7 @@ internal sealed partial class EvolutionPond
         _ => $"{LargestBody:N0} body after a 100-cycle fast"
     };
 
-    private void AdvanceQuest()
+    private void AdvanceQuest(bool ate)
     {
         if (Stage == 2)
         {
@@ -92,7 +92,7 @@ internal sealed partial class EvolutionPond
         else if (Stage == 3 && Strategy != Strategy.RapidBreeding)
         {
             var viable = Strategy == Strategy.Connections ? Cluster >= 4 : Giants > 0;
-            _held = viable ? Math.Min(_held + Interval, _hungry) : 0;
+            _held = viable && !ate ? _held + Interval : 0;
         }
 
         var goal = Current;

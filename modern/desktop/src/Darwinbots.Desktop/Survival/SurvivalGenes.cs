@@ -6,7 +6,6 @@ namespace Darwinbots.Desktop.Survival;
 internal enum Strategy { Connections, RapidBreeding, BigBody }
 internal enum Trait { Ties, Sharing, Division, Growth, Flagella, Repair }
 internal enum Habitat { Sheltered, Crosscurrent, ShortSeason, Shallows }
-internal enum PointRule { Fasting, Meals }
 
 internal readonly record struct SurvivalGenes(int Ties, int Sharing, int Division, int Growth, int Flagella, int Repair)
 {

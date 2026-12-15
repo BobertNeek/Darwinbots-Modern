@@ -34,11 +34,10 @@ public sealed class SurvivalWindowTests
                 var window = Assert.Single(home.OwnedWindows.OfType<SurvivalWindow>());
                 var pond = Assert.IsType<EvolutionPond>(window.Quest);
                 Capture(window, "build");
-                Click(window, window.MealsButton);
+                Assert.Contains("1 point each time a cell eats", window.Rules.Text);
                 Click(window, ButtonNamed(window, "AddTies"));
                 Click(window, ButtonNamed(window, "AddFlagella"));
                 Assert.Equal(2, pond.Points);
-                Assert.Equal(PointRule.Meals, pond.Rule);
                 Click(window, window.ActionButton);
                 Assert.Equal(PlayState.Running, pond.State);
                 for (var i = 0; i < 55; i++) pond.Tick();
@@ -46,6 +45,7 @@ public sealed class SurvivalWindowTests
                 Assert.Equal(PlayState.Paused, pond.State);
                 Assert.True(pond.Meals > 0);
                 Assert.Equal(2 + pond.Meals, pond.Points);
+                Assert.Equal($"{pond.Points} pts", window.Credits.Text);
                 Capture(window, "family");
                 Click(window, window.EvolveButton);
                 Assert.Equal(Method.Evolve, window.Quest!.Method);
@@ -72,9 +72,14 @@ public sealed class SurvivalWindowTests
                 Assert.Null(window.Quest);
                 var trial = Assert.IsType<CellTrial>(window.Trial);
                 Capture(window, "hunter");
-                Click(window, window.Pond);
+                // Check the steering target before a dispatcher redraw can swim all the way to it.
+                var center = window.Pond.TranslatePoint(new Point(window.Pond.Bounds.Width / 2, window.Pond.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(center, MouseButton.Left, RawInputModifiers.None);
                 Assert.Equal(PlayState.Running, trial.State);
-                Assert.NotNull(trial.Goal);
+                var goal = Assert.IsType<System.Numerics.Vector2>(trial.Goal);
+                Assert.InRange(goal.X, CellTrial.Width / 2 - 2, CellTrial.Width / 2 + 2);
+                Assert.InRange(goal.Y, CellTrial.Height / 2 - 2, CellTrial.Height / 2 + 2);
+                window.MouseUp(center, MouseButton.Left, RawInputModifiers.None);
                 window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
                 window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
                 Assert.True(trial.Cooldown > 0);
@@ -113,6 +118,8 @@ public sealed class SurvivalWindowTests
                 }
                 Assert.Equal(PlayState.Won, pond.State);
                 Assert.Equal(4, pond.Milestones.Count);
+                Assert.Equal(EvolutionPond.StartingPoints + pond.Meals - pond.Design.Cost, pond.Points);
+                Assert.Contains($"{pond.Meals:N0} points earned", window.Rules.Text);
                 Assert.True(window.Record.IsVisible);
                 Assert.True(window.Verdict.IsVisible);
                 Assert.Contains("permanent bond", window.VerdictDetail.Text);
