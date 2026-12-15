@@ -28,8 +28,11 @@ public sealed partial class PondHomeWindow : Window
             var width = e.NewSize.Width;
             var compact = e.NewSize.Height < 610;
             HomeLayout.Margin = new Thickness(Math.Clamp(width * .072, 32, 150), compact ? 14 : 38, 28, compact ? 10 : 32);
-            TitleMark.Width = Math.Clamp(width * .44, 330, 700);
-            TitleMark.Margin = new Thickness(0, 0, 0, compact ? 18 : 40);
+            TitleMark.Width = Math.Clamp(width * .44, 330, compact ? 460 : 700);
+            TitleMark.Margin = new Thickness(0, 0, 0, compact ? 14 : 40);
+            HomeChoices.Spacing = compact ? 1 : 4;
+            foreach (var choice in HomeChoices.Children.OfType<Button>())
+                if (choice != DiveButton) choice.Height = compact ? 37 : 44;
         };
         Opened += (_, _) => DiveButton.Focus();
         Closed += (_, _) => _departed = true;
@@ -37,6 +40,21 @@ public sealed partial class PondHomeWindow : Window
 
     private void Dive_Click(object? sender, RoutedEventArgs e) =>
         Launch(OpeningPond.Create(SetupWindow.ReadProfileSettings(_storage, out _)), guide: true);
+
+    private async void Evolution_Click(object? sender, RoutedEventArgs e) =>
+        await OpenSurvival(SurvivalMode.Evolution);
+
+    private async void PlayCell_Click(object? sender, RoutedEventArgs e) =>
+        await OpenSurvival(SurvivalMode.Pilot);
+
+    private async Task OpenSurvival(SurvivalMode mode)
+    {
+        try
+        {
+            await new SurvivalWindow(mode, _storage, ClientSize).ShowDialog(this);
+        }
+        catch (Exception error) { HomeMessage.Text = $"Couldn’t open the pond. {error.Message}"; }
+    }
 
     private async void Custom_Click(object? sender, RoutedEventArgs e)
     {

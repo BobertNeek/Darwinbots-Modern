@@ -117,7 +117,8 @@ internal static partial class OrganicCellRenderer
         bool drawOrganelles = true,
         IReadOnlyList<FlagellumSnapshot>? flagella = null,
         CellPowersSnapshot? powers = null,
-        OverviewCache? cache = null)
+        OverviewCache? cache = null,
+        bool classicTail = true)
     {
         if (radius < 1.5) return;
 
@@ -214,7 +215,7 @@ internal static partial class OrganicCellRenderer
                         drawBasalBody: true);
                 }
             }
-            else if (!isVegetable && radius >= 6.5)
+            else if (classicTail && !isVegetable && radius >= 6.5)
             {
                 DrawMountedFlagellum(
                     context,

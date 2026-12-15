@@ -44,7 +44,7 @@
       </Border.Background>
     </Border>
     <Grid x:Name="HomeLayout" RowDefinitions="*,Auto" Margin="86,44,38,32">
-      <StackPanel Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center">
+      <StackPanel x:Name="HomeChoices" Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center">
         <Viewbox x:Name="TitleMark" Width="560" HorizontalAlignment="Left" Margin="0,0,0,38" Stretch="Uniform">
           <StackPanel Orientation="Horizontal" Spacing="19">
             <Canvas Width="82" Height="66" VerticalAlignment="Center">
@@ -75,6 +75,8 @@
                       AutomationProperties.Name="First Bloom complete"/>
           </StackPanel>
         </Button>
+        <Button x:Name="EvolutionButton" Classes="home" Click="Evolution_Click" Content="Evolution quests"/>
+        <Button x:Name="PlayCellButton" Classes="home" Click="PlayCell_Click" Content="Play a cell"/>
         <Button x:Name="MissionsButton" Classes="home" Click="Missions_Click" Content="Missions"/>
         <Button x:Name="CustomButton" Classes="home" Click="Custom_Click" Content="Custom pond"/>
         <Button x:Name="OpenButton" Classes="home" Click="Open_Click" Content="Open save"/>

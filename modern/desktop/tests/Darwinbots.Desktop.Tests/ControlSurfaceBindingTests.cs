@@ -19,7 +19,8 @@ public sealed class ControlSurfaceBindingTests
     {
         var surfaces = new[]
         {
-            new Surface("PondHomeWindow.axaml", typeof(PondHomeWindow), 6),
+            new Surface("PondHomeWindow.axaml", typeof(PondHomeWindow), 8),
+            new Surface("SurvivalWindow.axaml", typeof(SurvivalWindow), 16),
             new Surface("MainWindow.axaml", typeof(MainWindow), 78),
             // Compact setup + General tab audio/graphics/controls routes.
             new Surface("SetupWindow.axaml", typeof(SetupWindow), 30),

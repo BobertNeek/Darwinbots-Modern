@@ -1254,6 +1254,7 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Darwinbots Modern");
 
     internal string MissionJournalPath => Path.Combine(ProfileDirectory(), "missions.json");
+    internal string SurvivalJournalPath => Path.Combine(ProfileDirectory(), "survival-records.json");
 
     internal string AutosaveDirectory() =>
         _profileDirectory is null && Environment.GetEnvironmentVariable(AutosaveDirectoryVariable) is { Length: > 0 } configured
