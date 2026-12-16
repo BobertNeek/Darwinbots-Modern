@@ -1,25 +1,44 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:typography="using:Darwinbots.Desktop"
         xmlns:controls="using:Darwinbots.Desktop.Controls"
-        x:Class="Darwinbots.Desktop.Views.DnaEditorWindow" Title="Darwinbots DNA Editor"
-        Width="780" Height="640" MinWidth="600" MinHeight="460" WindowStartupLocation="CenterOwner">
-  <Grid RowDefinitions="54,*,52">
-    <Border Background="#161B22" BorderBrush="#30363D" BorderThickness="0,0,0,1" Padding="16">
-      <Grid ColumnDefinitions="*,Auto"><TextBlock Text="DNA EDITOR · RPN IDE" Foreground="#E6EDF3" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="20" FontWeight="Bold"/><TextBlock Grid.Column="1" x:Name="Identity" Foreground="#39D0D8" VerticalAlignment="Center"/></Grid>
+        x:Class="Darwinbots.Desktop.Views.DnaEditorWindow" Title="Edit DNA"
+        Width="820" Height="670" MinWidth="600" MinHeight="460" WindowStartupLocation="CenterOwner"
+        Background="#081D20" Foreground="#F4F5E9">
+  <Window.Styles>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="12,8"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Background="#102E30" BorderBrush="#30544F" BorderThickness="0,0,0,1" Padding="18,12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="Identity" Foreground="#F4F5E9" FontFamily="{x:Static typography:DesktopFonts.Document}"
+                     FontSize="24" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="Edit the selected cell or test a copy alongside the original." TextWrapping="Wrap" Foreground="#B3D2C8" FontSize="13"/>
+        </StackPanel>
+        <Button x:Name="BackToPond" Grid.Column="1" IsCancel="True" Click="Back_Click" Content="Back to pond" VerticalAlignment="Center"
+                Foreground="#A1EDBD" Background="#23534A" BorderBrush="#30544F"/>
+      </Grid>
     </Border>
-    <TabControl Grid.Row="1" Margin="10,6,10,6">
-      <TabItem Header="Plain DNA">
-        <TextBox x:Name="Editor" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{x:Static typography:DesktopFonts.Editor}" FontSize="14" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+    <TabControl x:Name="Pages" Grid.Row="1" Margin="14,4,14,10">
+      <TabItem Header="Plain text">
+        <TextBox x:Name="Editor" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{x:Static typography:DesktopFonts.Editor}"
+                 FontSize="14" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
       </TabItem>
-      <TabItem Header="RPN IDE (Syntax + Warnings)">
+      <TabItem Header="Gene hints">
         <controls:RpnCodeEditor x:Name="RpnIde"/>
       </TabItem>
     </TabControl>
-    <Border Grid.Row="2" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0" Padding="10,8">
+    <Border Grid.Row="2" Background="#102E30" BorderBrush="#30544F" BorderThickness="0,1,0,0" Padding="14,10">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-        <TextBlock x:Name="Status" Foreground="#9FB3C8" VerticalAlignment="Center"/>
-        <Button x:Name="SaveBotButton" Grid.Column="1" Content="SAVE BOT" Click="Save_Click"/>
-        <Button x:Name="ApplyCloneButton" Grid.Column="2" Content="APPLY + CLONE" Click="Clone_Click"/>
-        <Button x:Name="ApplyDnaButton" Grid.Column="3" Content="APPLY DNA" Background="#238636" Foreground="White" Click="Apply_Click"/>
+        <TextBlock x:Name="Status" Foreground="#B3D2C8" VerticalAlignment="Center" FontSize="13"
+                   TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <Button x:Name="SaveBotButton" Grid.Column="1" Content="Save DNA" Click="Save_Click"/>
+        <Button x:Name="ApplyCloneButton" Grid.Column="2" Content="Clone with edits" Click="Clone_Click"
+                Foreground="#F4F5E9" Background="#23534A" BorderBrush="#30544F"/>
+        <Button x:Name="ApplyDnaButton" Grid.Column="3" Content="Edit original" Background="#A1EDBD" Foreground="#081D20" FontWeight="SemiBold" Click="Apply_Click"/>
       </Grid>
     </Border>
   </Grid>

@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Darwinbots.Desktop.Core;
 
@@ -13,67 +14,67 @@ public sealed partial class MainWindow
 
     private void PresentFenControls(CampaignProgress progress)
     {
-        FenActions.IsVisible = false;
-        FenDonorSelector.IsVisible = false;
-        if (progress.Fen is not { } fen) return;
-        CampaignContinueButton.IsVisible = false;
-        CampaignReviseButton.IsVisible = (fen.Phase is "source" or "launch") && _activeCampaign is not null;
-        if (progress.IsFinished)
+        if (progress.Fen is not { } fen)
         {
-            CampaignContinueButton.IsVisible = progress.Status == "lost" && fen.RetryAvailable;
-            CampaignContinueButton.Content = "Retry checkpoint";
+            FenActions.IsVisible = false;
             return;
         }
 
-        FenPrimaryButton.IsVisible = true;
-        FenSecondaryButton.IsVisible = false;
-        FenTreatButton.IsVisible = false;
-        FenExportButton.IsVisible = false;
-        FenActions.IsVisible = true;
-        switch (fen.Phase)
+        // Do not hide and re-show a pressed control as the simulation ticks.
+        // The buttons keep the same positions throughout the collection phase.
+        var active = !progress.IsFinished;
+        var collecting = active && fen.Phase == "cultivate";
+        var launch = active && fen.Phase == "launch";
+        var station = active && fen.Phase == "station";
+        var trim = active && (fen.Phase is "crossing" or "final_reach") && fen.Trims > 0;
+        CampaignContinueButton.IsVisible = station || (active && fen.Phase == "arrival")
+            || (progress.Status == "lost" && fen.RetryAvailable);
+        CampaignContinueButton.Content = progress.IsFinished ? "Retry checkpoint"
+            : station ? "Leave field station" : "Open receiving marsh";
+        CampaignReviseButton.IsVisible = (fen.Phase is "source" or "launch") && _activeCampaign is not null;
+        FenActions.IsVisible = launch || trim || (station && fen.RefuelAvailable) || collecting;
+        FenDonorSelector.IsVisible = launch;
+        FenSecondaryButton.IsVisible = launch || collecting;
+        Grid.SetColumnSpan(FenPrimaryButton, FenSecondaryButton.IsVisible ? 1 : 2);
+        FenPrimaryButton.IsEnabled = !collecting || fen.LampEast;
+        FenSecondaryButton.IsEnabled = !collecting || !fen.LampEast;
+        FenPrimaryButton.Classes.Set("lampOn", collecting && !fen.LampEast);
+        FenSecondaryButton.Classes.Set("lampOn", collecting && fen.LampEast);
+        FenTreatButton.IsVisible = FenExportButton.IsVisible = collecting;
+        if (launch)
         {
-            case "launch":
-                PresentFenDonors();
-                FenPrimaryButton.Content = "Launch north";
-                FenSecondaryButton.Content = "Launch south";
-                FenSecondaryButton.IsVisible = true;
-                break;
-            case "crossing" or "final_reach":
-                FenPrimaryButton.Content = $"Trim bearing · {fen.Trims} left";
-                FenActions.IsVisible = fen.Trims > 0;
-                break;
-            case "station":
-                CampaignContinueButton.Content = "Leave field station";
-                CampaignContinueButton.IsVisible = true;
-                FenPrimaryButton.Content = "Draw source reserve";
-                FenActions.IsVisible = fen.RefuelAvailable;
-                break;
-            case "arrival":
-                CampaignContinueButton.Content = "Open receiving marsh";
-                CampaignContinueButton.IsVisible = true;
-                FenActions.IsVisible = false;
-                break;
-            case "cultivate":
-                FenPrimaryButton.Content = fen.LampEast ? "Send lamp west" : "Lamp on west";
-                FenSecondaryButton.Content = fen.LampEast ? "Lamp on east" : "Send lamp east";
-                FenSecondaryButton.IsVisible = true;
-                var treatments = fen.LampEast ? fen.EastTreatments : fen.WestTreatments;
-                FenTreatButton.IsVisible = treatments < fen.TreatmentLimit;
-                FenTreatButton.Content = $"Treat · {fen.TreatmentCost:N0} E";
-                var draw = fen.LampEast ? fen.EastDrawSize : fen.WestDrawSize;
-                var charge = fen.LampEast ? fen.EastCharge : fen.WestCharge;
-                FenExportButton.Content = $"Draw {draw:N0} E";
-                FenExportButton.IsVisible = draw > 0 && charge >= draw;
-                break;
-            default:
-                FenActions.IsVisible = false;
-                break;
+            PresentFenDonors();
+            FenPrimaryButton.Content = "Launch north";
+            FenSecondaryButton.Content = "Launch south";
+        }
+        else if (trim) FenPrimaryButton.Content = $"Trim bearing · {fen.Trims} left";
+        else if (station) FenPrimaryButton.Content = "Draw source reserve";
+        else if (collecting)
+        {
+            var east = fen.LampEast;
+            FenPrimaryButton.Content = east ? "Send lamp west" : "Lamp on west";
+            FenSecondaryButton.Content = east ? "Lamp on east" : "Send lamp east";
+            var remaining = fen.TreatmentLimit - (east ? fen.EastTreatments : fen.WestTreatments);
+            var available = east ? fen.EastAvailable : fen.WestAvailable;
+            FenTreatButton.IsEnabled = remaining > 0 && available >= fen.TreatmentCost;
+            FenTreatButton.Content = remaining <= 0 ? "No treatments left here"
+                : available < fen.TreatmentCost ? $"Need {fen.TreatmentCost - available:N0} more E for pigment"
+                : $"Restore pigment · {fen.TreatmentCost:N0} E · {remaining} left";
+
+            var draw = east ? fen.EastDrawSize : fen.WestDrawSize;
+            var charge = east ? fen.EastCharge : fen.WestCharge;
+            var needsPair = east && (!fen.LocalBirth || fen.EastLiving < 2);
+            FenExportButton.IsEnabled = draw > 0 && charge >= draw && available >= draw && !needsPair;
+            FenExportButton.Content = draw == 0 ? "Both samples shipped"
+                : needsPair ? "Raise a pair on the east bank"
+                : charge < draw ? $"Collecting · {charge:N0} / {draw:N0} E"
+                : available < draw ? $"Need {draw - available:N0} more E to draw"
+                : $"Draw {draw:N0} E for sample";
         }
     }
 
     private void PresentFenDonors()
     {
-        FenDonorSelector.IsVisible = true;
         var donors = _session?.LatestSnapshot.Organisms.Where(cell => cell.Exists && !cell.IsCorpse
                 && cell.Energy > 0 && cell.ParentAbsoluteId is > 0)
             .OrderByDescending(cell => cell.Energy)
@@ -95,18 +96,23 @@ public sealed partial class MainWindow
             {
                 "colony_too_small_for_blackout" => "Raise four relatives before the founder’s light expires. Revisit cruising thrust and offspring share.",
                 "natural_birth_before_enough_measured_solar" => "The founder divided before storing 35 solar energy. Raise its division threshold.",
-                _ => progress.Reason ?? "The expedition was lost.",
+                "did_not_swim_into_moving_light" => "The daughter never reached the light. Increase cruising thrust.",
+                "shots_or_tie_feeding_not_allowed" => "Remove shots and feeding ties from this founder.",
+                _ => progress.Reason?.Replace('_', ' ') ?? "The expedition was lost.",
             },
             _ => fen.Phase switch
             {
                 "launch" => "Select a living daughter. North crosses a shorter dark reach. South can draw extra reserve at the station.",
-                "crossing" or "final_reach" => $"Daughter {fen.MigrantEnergy:N0} E · {fen.Distance:N0} to next bank. Keep her heading east.",
+                "crossing" => $"Daughter {fen.MigrantEnergy:N0} E · {fen.Distance:N0} to the station. Keep her heading east.",
+                "final_reach" => $"Daughter {fen.MigrantEnergy:N0} E · {fen.Distance:N0} to the east bank. Keep her heading east.",
                 "station" => $"At the field station with {fen.MigrantEnergy:N0} E. The next reach ends at the eastern marsh.",
                 "arrival" => "Open the marsh to treat both banks for 600 E each. Then manage the lamp and renew pigment as it fades.",
                 "cultivate" => $"West {fen.WestLiving} cells · {fen.WestReserve:N0} E · {fen.WestCrates}/{fen.CratesPerBank} shipped\n"
                     + $"East {fen.EastLiving} cells · {fen.EastReserve:N0} E · {fen.EastCrates}/{fen.CratesPerBank} shipped\n"
-                    + $"{(fen.LampEast ? "East" : "West")} collector {(fen.LampEast ? fen.EastCharge : fen.WestCharge):N0}/{(fen.LampEast ? fen.EastDrawSize : fen.WestDrawSize):N0} E\n"
-                    + $"Packed {(fen.LampEast ? fen.EastPacked : fen.WestPacked):N0}/{fen.CrateEnergy:N0} E · {(fen.LampEast ? fen.EastPigment : fen.WestPigment):N0} pigment"
+                    + $"{(fen.LampEast ? "East" : "West")} bank · {(fen.LampEast ? fen.EastPigment : fen.WestPigment):N0} pigment\n"
+                    + (fen.WestCrates == fen.CratesPerBank && fen.EastCrates == fen.CratesPerBank
+                        ? "Light the east bank until a pair survives."
+                        : $"Sample · {(fen.LampEast ? fen.EastPacked : fen.WestPacked):N0} / {fen.CrateEnergy:N0} E packed")
                     + (fen.LocalBirth ? "" : "\nEast needs a locally born daughter."),
                 _ when progress.Objectives?.LightEntryTick is null => "Swim east into the moving light before the first division.",
                 _ => $"Grow the source colony · {fen.WestLiving}/4 relatives.",
@@ -168,14 +174,19 @@ public sealed partial class MainWindow
             if (action.Kind == "launch") Viewport.FitWorld();
             if (resume && session.LatestSnapshot.CampaignProgress is { Status: "running" })
             {
-                _viewModel.Status = "RUNNING";
                 _runTimer.Start();
+                _viewModel.Status = "RUNNING";
+                RefreshTransport();
             }
         }
         catch (OperationCanceledException) { }
         catch (InvalidOperationException error)
         {
-            if (!_windowClosed) _viewModel.Status = error.Message;
+            if (!_windowClosed)
+            {
+                _viewModel.Status = error.Message;
+                Hud.Notify(error.Message);
+            }
         }
         finally { _fenActionInFlight = false; }
     }

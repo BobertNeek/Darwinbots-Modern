@@ -441,9 +441,11 @@ public sealed class SimulationSession : IAsyncDisposable
         string dna,
         CancellationToken cancellationToken = default)
     {
-        var clone = await CloneAsync(slot, generation, position, cancellationToken).ConfigureAwait(false);
-        await ReplaceDnaAsync(clone.Slot, clone.Generation, dna, cancellationToken).ConfigureAwait(false);
-        return clone;
+        ArgumentException.ThrowIfNullOrWhiteSpace(dna);
+        OrganismKey? result = null;
+        await Enqueue(engine => result = engine.CloneOrganismWithDna(slot, generation, position, dna), cancellationToken)
+            .ConfigureAwait(false);
+        return result ?? throw new InvalidDataException("Engine returned no clone ID.");
     }
 
     public Task ReplaceDnaAsync(uint slot, uint generation, string dna, CancellationToken cancellationToken = default) =>
@@ -588,6 +590,25 @@ public sealed class SimulationSession : IAsyncDisposable
         {
             engine.SwitchBackend(backend);
             _capabilitiesBackend = null;
+        }, cancellationToken);
+    }
+
+    public Task SetGpuTurboModeAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        Enqueue(engine =>
+        {
+            engine.SetGpuTurboMode(enabled);
+            _capabilitiesBackend = null;
+        }, cancellationToken);
+
+    public Task<OrganismKey?[]> SwitchTurboAndTrackAsync(bool enabled, IReadOnlyList<OrganismKey> track,
+        CancellationToken cancellationToken = default)
+    {
+        var keys = track.ToArray();
+        return EnqueueValue(engine =>
+        {
+            var translated = engine.SetGpuTurboModeAndTrack(enabled, keys);
+            _capabilitiesBackend = null;
+            return translated;
         }, cancellationToken);
     }
 
@@ -958,7 +979,11 @@ public sealed class SimulationSession : IAsyncDisposable
     public async Task<byte[]> SaveAsync(CancellationToken cancellationToken = default)
     {
         byte[]? save = null;
-        await Enqueue(engine => save = engine.Save(), cancellationToken).ConfigureAwait(false);
+        await Enqueue(engine =>
+        {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
+            save = engine.Save();
+        }, cancellationToken).ConfigureAwait(false);
         return save ?? throw new InvalidDataException("Engine returned no save data.");
     }
 
@@ -991,7 +1016,11 @@ public sealed class SimulationSession : IAsyncDisposable
     public async Task<byte[]> SaveWithoutRestartModeAsync(CancellationToken cancellationToken = default)
     {
         byte[]? save = null;
-        await Enqueue(engine => save = engine.SaveWithoutRestartMode(), cancellationToken).ConfigureAwait(false);
+        await Enqueue(engine =>
+        {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
+            save = engine.SaveWithoutRestartMode();
+        }, cancellationToken).ConfigureAwait(false);
         return save ?? throw new InvalidDataException("Engine returned no save data.");
     }
 
@@ -1005,6 +1034,7 @@ public sealed class SimulationSession : IAsyncDisposable
         (DesktopSettings, byte[])? captured = null;
         await Enqueue(engine =>
         {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
             var configuration = engine.ReadConfiguration()
                 ?? throw new InvalidOperationException("Live simulation settings are unavailable.");
             var settings = DesktopSettings.FromLiveWorld(startup, configuration, engine.Snapshot());
@@ -1046,21 +1076,33 @@ public sealed class SimulationSession : IAsyncDisposable
     public async Task<byte[]> SaveLegacyAsync(CancellationToken cancellationToken = default)
     {
         byte[]? save = null;
-        await Enqueue(engine => save = engine.SaveLegacy(), cancellationToken).ConfigureAwait(false);
+        await Enqueue(engine =>
+        {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
+            save = engine.SaveLegacy();
+        }, cancellationToken).ConfigureAwait(false);
         return save ?? throw new InvalidDataException("Engine returned no legacy save data.");
     }
 
     public async Task<byte[]> SaveWithoutMutationsAsync(CancellationToken cancellationToken = default)
     {
         byte[]? save = null;
-        await Enqueue(engine => save = engine.SaveWithoutMutations(), cancellationToken).ConfigureAwait(false);
+        await Enqueue(engine =>
+        {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
+            save = engine.SaveWithoutMutations();
+        }, cancellationToken).ConfigureAwait(false);
         return save ?? throw new InvalidDataException("Engine returned no mutation-free save data.");
     }
 
     public async Task<byte[]> SaveLegacyWithoutMutationDetailsAsync(CancellationToken cancellationToken = default)
     {
         byte[]? save = null;
-        await Enqueue(engine => save = engine.SaveLegacyWithoutMutationDetails(), cancellationToken).ConfigureAwait(false);
+        await Enqueue(engine =>
+        {
+            if (LatestSnapshot.GpuTurboActive) engine.SyncGpuTurbo();
+            save = engine.SaveLegacyWithoutMutationDetails();
+        }, cancellationToken).ConfigureAwait(false);
         return save ?? throw new InvalidDataException("Engine returned no legacy save data.");
     }
 

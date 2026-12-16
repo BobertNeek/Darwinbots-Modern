@@ -34,7 +34,7 @@ public sealed class ShapeEditorReflectPolicyTests
                     selector.Items.Cast<ComboBoxItem>().Select(item => Assert.IsType<string>(item.Content)).ToArray());
                 Assert.Equal(originalIndex, selector.SelectedIndex);
                 selector.SelectedIndex = selectedIndex;
-                Click(editor, "APPLY");
+                Click(editor, "Apply");
                 var edited = Assert.IsType<ObstacleSnapshot>(editor.Result);
                 Assert.Equal(expectedPolicy, edited.ShotPolicy);
                 Assert.Equal(original.Id, edited.Id);
@@ -62,7 +62,7 @@ public sealed class ShapeEditorReflectPolicyTests
                 editor.Show();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 editor.FindControl<ComboBox>("ShotPolicy")!.SelectedIndex = 1;
-                Click(editor, "CANCEL");
+                Click(editor, "Cancel");
                 Assert.Null(editor.Result);
                 Assert.Equal("reflect", original.ShotPolicy);
             }

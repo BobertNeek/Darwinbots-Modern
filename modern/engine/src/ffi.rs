@@ -1,3 +1,8 @@
+#[path = "ffi_resident_lab.rs"]
+mod resident_lab;
+#[path = "ffi_turbo_ids.rs"]
+mod turbo_ids;
+
 use crate::persistence::SaveFile;
 use crate::world::{CampaignScenario, FenAction, NativePostDnaMemorySample, NativeProcessCaches};
 use crate::{
@@ -315,6 +320,8 @@ enum EngineCommand {
         slot: u32,
         generation: u32,
         position: [f32; 2],
+        #[serde(default)]
+        dna: Option<String>,
     },
     ReplaceDna {
         slot: u32,
@@ -389,6 +396,12 @@ enum EngineCommand {
     SwitchBackend {
         backend: crate::BackendPreference,
     },
+    SetGpuTurboMode {
+        enabled: bool,
+        #[serde(default)]
+        track: Vec<OrganismId>,
+    },
+    SyncGpuTurbo,
     AddObstacle {
         id: u32,
         minimum: [f32; 2],
@@ -870,7 +883,7 @@ fn db_engine_command_batch_impl(
         Ok(text) => text,
         Err(error) => return fail(DbStatus::InvalidUtf8, error),
     };
-    let batch: CommandBatch = match serde_json::from_str(text) {
+    let mut batch: CommandBatch = match serde_json::from_str(text) {
         Ok(batch) => batch,
         Err(error) => return fail(DbStatus::InvalidCommand, error),
     };
@@ -959,6 +972,43 @@ fn db_engine_command_batch_impl(
             "requiring original repopulation DNA needs a single tick with an optional restart seed",
         );
     }
+    let turbo_fast_path = engine.is_gpu_turbo_active()
+        && !batch.commands.is_empty()
+        && batch.commands.iter().all(|command| {
+            matches!(
+                command,
+                EngineCommand::Tick { .. }
+                    | EngineCommand::SetNativeRestartSeed { .. }
+                    | EngineCommand::NativeRedraw { .. }
+                    | EngineCommand::SetPlayerBotPointer { .. }
+                    | EngineCommand::SetPlayerBotTargets { .. }
+                    | EngineCommand::ReadRobotDna { .. }
+            )
+        });
+    let mut reply_ids = Vec::new();
+    if engine.is_gpu_turbo_active()
+        && !turbo_fast_path
+        && !matches!(
+            batch.commands.as_slice(),
+            [EngineCommand::SyncGpuTurbo
+                | EngineCommand::SetGpuTurboMode { .. }
+                | EngineCommand::HasUnresolvedNativeRepopulationSources
+                | EngineCommand::ConfigureNativePostDnaMemoryWatch { focus: None, .. }
+                | EngineCommand::ConfigureGeneActivationWatch { focus: None, .. }]
+        )
+    {
+        // Reconcile once before queries and edits. Keep the device alive until
+        // every reference has been resolved and the CPU candidate is accepted.
+        if let Err(error) = engine.sync_gpu_turbo_to_cpu() {
+            return fail_engine(error);
+        }
+        for command in &mut batch.commands {
+            if let Err(error) = command.resolve_turbo_ids(engine) {
+                return fail_engine(error);
+            }
+        }
+        reply_ids = turbo_ids::ReplyIds::collect(&batch.commands);
+    }
     if let [
         EngineCommand::ConfigureNativePostDnaMemoryWatch {
             request_id,
@@ -1015,6 +1065,151 @@ fn db_engine_command_batch_impl(
                 );
                 write_buffer(out_buffer, bytes)
             }
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    if let [EngineCommand::SetGpuTurboMode { enabled, track }] = batch.commands.as_slice() {
+        let tracked = match engine.switch_turbo_and_track(*enabled, track) {
+            Ok(keys) => keys,
+            Err(error) => return fail_engine(error),
+        };
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": if engine.is_gpu_turbo_active() { "GpuTurbo".to_owned() } else { format!("{:?}", engine.backend()) },
+            "results": [{
+                "gpu_turbo_active": engine.is_gpu_turbo_active(),
+                "adapter": engine.gpu_turbo_adapter(),
+                "tracked": tracked,
+            }],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    if let [EngineCommand::SyncGpuTurbo] = batch.commands.as_slice() {
+        if let Err(error) = engine.sync_gpu_turbo_to_cpu() {
+            return fail_engine(error);
+        }
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": if engine.is_gpu_turbo_active() { "GpuTurbo".to_owned() } else { format!("{:?}", engine.backend()) },
+            "results": [null],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    // No CPU candidate or full checkpoint for ordinary GPU ticks.
+    if turbo_fast_path {
+        let mut results = Vec::with_capacity(batch.commands.len());
+        for command in &batch.commands {
+            let value = match command {
+                EngineCommand::Tick {
+                    count,
+                    capture_deaths,
+                    capture_graph_samples,
+                    console_focuses,
+                    ..
+                } => engine.tick_gpu_turbo(*count).map(|_| {
+                    if *capture_deaths || *capture_graph_samples || !console_focuses.is_empty() {
+                        serde_json::json!({
+                            "death_records": [],
+                            "graph_samples": [],
+                            "console_activations": [],
+                        })
+                    } else {
+                        serde_json::Value::Null
+                    }
+                }),
+                EngineCommand::SetNativeRestartSeed {
+                    seed,
+                    skin_timer_seconds,
+                } => engine
+                    .set_native_restart_inputs(*seed, *skin_timer_seconds)
+                    .map(|_| serde_json::Value::Null),
+                EngineCommand::NativeRedraw { .. } => Ok(serde_json::Value::Null),
+                EngineCommand::SetPlayerBotPointer { position } => engine
+                    .set_player_bot_pointer(*position)
+                    .map(|()| serde_json::Value::Null),
+                EngineCommand::SetPlayerBotTargets { focus, highlights } => {
+                    engine.sync_gpu_turbo_to_cpu().map(|()| {
+                        // Input may be one frame behind. Drop a dead target
+                        // instead of applying its key to a recycled slot.
+                        let live = |id: &OrganismIdCommand| {
+                            engine.live_cpu_id(OrganismId::new(id.slot, id.generation)).ok()
+                        };
+                        let focus = focus.as_ref().and_then(live);
+                        let highlights = highlights.iter().filter_map(live).collect();
+                        engine.set_player_bot_targets(focus, highlights);
+                        serde_json::Value::Null
+                    })
+                }
+                EngineCommand::ReadRobotDna {
+                    slot,
+                    generation,
+                    marker_position,
+                } => engine
+                    .read_robot_dna_live(OrganismId::new(*slot, *generation), *marker_position)
+                    .map(|dna| serde_json::json!({ "dna": dna })),
+                _ => Ok(serde_json::Value::Null),
+            };
+            match value {
+                Ok(v) => results.push(v),
+                Err(error) => return fail_engine(error),
+            }
+        }
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.snapshot().organisms.len(),
+            "backend": "GpuTurbo",
+            "results": results,
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
+            Err(error) => fail(DbStatus::EngineError, error),
+        };
+    }
+    // Read the selected GPU actor after reconciling its current genome. A
+    // read-only visit to the editor or history must not restart the GPU pond.
+    if matches!(
+        batch.commands.as_slice(),
+        [EngineCommand::ReadLineageObservatory | EngineCommand::ExportDna { .. }]
+    ) {
+        let value = match &batch.commands[0] {
+            EngineCommand::ReadLineageObservatory => serde_json::json!({
+                "milestones": engine.lineage_milestones(),
+                "tree": engine.lineage_tree(),
+            }),
+            EngineCommand::ExportDna { slot, generation, original_file_format } => {
+                let id = OrganismId::new(*slot, *generation);
+                let dna = if *original_file_format {
+                    engine.export_original_robot_dna_file(id)
+                } else {
+                    engine.export_dna(id)
+                };
+                match dna {
+                    Ok(dna) => serde_json::json!({ "dna": dna }),
+                    Err(error) => return fail_engine(error),
+                }
+            }
+            _ => unreachable!(),
+        };
+        let response = serde_json::json!({
+            "version": ABI_VERSION,
+            "tick": engine.snapshot().tick,
+            "population": engine.population(),
+            "backend": format!("{:?}", engine.backend()),
+            "results": [value],
+        });
+        return match serde_json::to_vec(&response) {
+            Ok(bytes) => write_buffer(out_buffer, bytes),
             Err(error) => fail(DbStatus::EngineError, error),
         };
     }
@@ -1145,10 +1340,13 @@ fn db_engine_command_batch_impl(
                 _ => unreachable!("pure queries were validated above"),
             })
             .collect();
-        let results = match results {
+        let mut results = match results {
             Ok(results) => results,
             Err(error) => return fail(DbStatus::EngineError, error),
         };
+        for (index, kind) in reply_ids {
+            kind.present(engine, &mut results[index]);
+        }
         let response = serde_json::json!({
             "version": ABI_VERSION,
             "tick": engine.snapshot().tick,
@@ -1163,6 +1361,11 @@ fn db_engine_command_batch_impl(
     }
     let mut command_results = Vec::with_capacity(batch.commands.len());
     let committed_engine = engine;
+    let reenter_gpu_turbo = committed_engine.is_gpu_turbo_active()
+        && !batch
+            .commands
+            .iter()
+            .any(|c| matches!(c, EngineCommand::SwitchBackend { .. }));
     let mut candidate = match committed_engine.fork_cpu_command_candidate() {
         Ok(Some(candidate)) => candidate,
         Ok(None) => match rebuild_archive_command_candidate(committed_engine) {
@@ -1651,15 +1854,20 @@ fn db_engine_command_batch_impl(
                 slot,
                 generation,
                 position,
-            } => engine
-                .clone_organism(OrganismId::new(slot, generation), position)
-                .map(|id| serde_json::json!({ "slot": id.slot(), "generation": id.generation() })),
+                dna,
+            } => dna.as_deref().map(|s| engine.load_dna_source(s)).transpose()
+                .and_then(|edit| {
+                    let id = engine.clone_organism(OrganismId::new(slot, generation), position)?;
+                    if let Some(dna) = edit {
+                        engine.replace_dna(id, dna)?;
+                    }
+                    Ok(serde_json::json!({ "slot": id.slot(), "generation": id.generation() }))
+                }),
             EngineCommand::ReplaceDna {
                 slot,
                 generation,
                 dna,
-            } => engine
-                .load_dna_source(&dna)
+            } => engine.load_dna_source(&dna)
                 .and_then(|dna| engine.replace_dna(OrganismId::new(slot, generation), dna))
                 .map(|_| serde_json::Value::Null),
             EngineCommand::TagOrganismsByName { founder_name, tag } => engine
@@ -1771,6 +1979,16 @@ fn db_engine_command_batch_impl(
             EngineCommand::SwitchBackend { backend } => engine
                 .switch_backend(backend)
                 .map(|_| serde_json::json!({ "backend": format!("{:?}", engine.backend()) })),
+            EngineCommand::SetGpuTurboMode { enabled, track } => engine
+                .switch_turbo_and_track(enabled, &track)
+                .map(|tracked| serde_json::json!({
+                    "gpu_turbo_active": engine.is_gpu_turbo_active(),
+                    "adapter": engine.gpu_turbo_adapter(),
+                    "tracked": tracked,
+                })),
+            EngineCommand::SyncGpuTurbo => engine
+                .sync_gpu_turbo_to_cpu()
+                .map(|_| serde_json::Value::Null),
             EngineCommand::AddObstacle {
                 id,
                 minimum,
@@ -2100,11 +2318,19 @@ fn db_engine_command_batch_impl(
             Err(error) => return fail_engine(error),
         }
     }
+    if reenter_gpu_turbo {
+        if let Err(error) = engine.start_gpu_turbo(Some(committed_engine)) {
+            return fail_engine(error);
+        }
+        for (index, kind) in reply_ids {
+            kind.present(engine, &mut command_results[index]);
+        }
+    }
     let result = serde_json::json!({
         "version": ABI_VERSION,
         "tick": engine.snapshot().tick,
         "population": engine.population(),
-        "backend": format!("{:?}", engine.backend()),
+        "backend": if engine.is_gpu_turbo_active() { "GpuTurbo".to_owned() } else { format!("{:?}", engine.backend()) },
         "results": command_results,
     });
     let bytes = match serde_json::to_vec(&result) {
@@ -5005,5 +5231,150 @@ mod tests {
                 assert_eq!(SaveFile::encode(&engine).unwrap(), before);
             }
         }
+    }
+
+    #[test]
+    fn turbo_edits_resolve_displayed_keys_and_return_live_clone_and_group_ids() {
+        use serde_json::json;
+        let mut engine = Engine::new(EngineConfig {
+            backend: crate::BackendPreference::Cpu,
+            ..Default::default()
+        }).unwrap();
+        let dna = LegacyDna::parse("start stop end").unwrap();
+        let first = engine.spawn_at(dna.clone(), [50.0, 50.0]).unwrap();
+        let second = engine.spawn_at(dna, [100.0, 100.0]).unwrap();
+        engine.set_gpu_turbo_mode(true).unwrap();
+        let a = engine.live_display_id(first).unwrap();
+        let b = engine.live_display_id(second).unwrap();
+        assert_ne!(a, first, "exercise a generation-zero founder");
+        let (status, bytes) = classic_test_batch(&mut engine, json!([
+            {"type":"drag_highlighted_robots","anchor":a,"grabbed":b,
+             "placements":[{"id":a,"position":[300,200]},{"id":b,"position":[400,200]}]},
+            {"type":"move_organism","slot":b.slot(),"generation":b.generation(),"position":[500,300]},
+            {"type":"set_robot_tag","slot":a.slot(),"generation":a.generation(),"tag":"Scout"},
+            {"type":"clone_organism","slot":a.slot(),"generation":a.generation(),"position":[700,400]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["backend"], "GpuTurbo");
+        let child: OrganismId = serde_json::from_value(reply["results"][3].clone()).unwrap();
+        let clone = engine.snapshot().organisms.iter().find(|cell| cell.id == child).unwrap();
+        assert_eq!(clone.parents[0], Some(a));
+        assert_eq!(engine.robot_state(first).unwrap().kinematics.position, [300.0, 200.0]);
+        assert_eq!(engine.robot_state(second).unwrap().kinematics.position, [500.0, 300.0]);
+
+        let (status, bytes) = classic_test_batch(&mut engine, json!([
+            {"type":"read_robot_tag","slot":a.slot(),"generation":a.generation()},
+            {"type":"list_legacy_organism_group","slot":child.slot(),"generation":child.generation()},
+            {"type":"read_robot_dna","slot":child.slot(),"generation":child.generation()}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["results"][0], "Scout");
+        assert_eq!(reply["results"][1], json!([child]));
+        assert!(!reply["results"][2]["dna"].as_str().unwrap().is_empty());
+
+        // A valid prefix must not commit when a later nested key has gone stale.
+        let (status, _) = classic_test_batch(&mut engine, json!([
+            {"type":"set_robot_tag","slot":a.slot(),"generation":a.generation(),"tag":"Wrong"},
+            {"type":"remove_many","organisms":[b,first]}
+        ]));
+        assert_eq!(status, DbStatus::EngineError);
+        assert_eq!(engine.read_robot_tag(first).unwrap(), "Scout");
+        assert_eq!(engine.snapshot().organisms.len(), 3);
+        assert!(engine.is_gpu_turbo_active());
+        let (status, _) = classic_test_batch(&mut engine, json!([
+            {"type":"set_player_bot_targets","focus":child,"highlights":[a,b]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        assert_eq!(engine.snapshot().player_bot.focus, Some(child));
+        assert!(engine.snapshot().gpu_turbo_active);
+        let (status, _) = classic_test_batch(&mut engine, json!([
+            {"type":"remove_many","organisms":[b,child]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        assert_eq!(engine.snapshot().organisms.len(), 1);
+        assert_eq!(engine.snapshot().organisms[0].id, a);
+
+        // Fill the two vacant slots. A late click from before the edit must
+        // fail even when the next CPU generation happens to be one.
+        let (status, _) = classic_test_batch(&mut engine, json!([
+            {"type":"import_dna","dna":"start stop end","position":[400,500]},
+            {"type":"import_dna","dna":"start stop end","position":[600,500]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        assert_eq!(engine.snapshot().organisms.len(), 3);
+        for retired in [b, child] {
+            assert!(engine.snapshot().organisms.iter().any(|cell| cell.id.slot() == retired.slot()));
+            assert!(engine.live_cpu_id(retired).is_err());
+        }
+        assert_eq!(engine.live_display_id(first), Some(a));
+
+        let (status, bytes) = classic_test_batch(&mut engine, json!([
+            {"type":"set_gpu_turbo_mode","enabled":false,"track":[a,b,child]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["results"][0]["tracked"], json!([first, null, null]));
+        let (status, bytes) = classic_test_batch(&mut engine, json!([
+            {"type":"set_gpu_turbo_mode","enabled":true,"track":[first]}
+        ]));
+        assert_eq!(status, DbStatus::Ok);
+        let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["results"][0]["tracked"], json!([a]));
+    }
+
+    #[test]
+    fn gpu_turbo_tick_batch_with_restart_seed_stays_on_fast_path() {
+        let mut engine = Engine::new(EngineConfig::default()).unwrap();
+        let dna = LegacyDna::parse("cond *.nrg 1000 > start 10 .up store stop end").unwrap();
+        for _ in 0..12 {
+            engine.spawn(dna.clone()).unwrap();
+        }
+        let (status, _) = classic_test_batch(
+            &mut engine,
+            serde_json::json!([{"type":"set_gpu_turbo_mode","enabled":true}]),
+        );
+        assert_eq!(status, DbStatus::Ok);
+        assert!(engine.is_gpu_turbo_active());
+
+        // Warm one batch, then verify the exact Desktop FFI batch shape
+        // ([set_native_restart_seed, tick]) stays on the in-place GPU fast path
+        // without tearing down and recompiling the Vulkan pipeline.
+        let (status, payload) = classic_test_batch(
+            &mut engine,
+            serde_json::json!([
+                {"type":"set_native_restart_seed","seed":12345},
+                {"type":"tick","count":64}
+            ]),
+        );
+        assert_eq!(status, DbStatus::Ok);
+        let parsed: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(parsed["backend"], "GpuTurbo");
+        assert_eq!(parsed["tick"], 64);
+
+        let started = std::time::Instant::now();
+        for step in 0..4u64 {
+            let (status, payload) = classic_test_batch(
+                &mut engine,
+                serde_json::json!([
+                    {"type":"set_native_restart_seed","seed":12346 + step},
+                    {"type":"tick","count":64}
+                ]),
+            );
+            assert_eq!(status, DbStatus::Ok);
+            let parsed: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(parsed["backend"], "GpuTurbo");
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(engine.snapshot().tick, 64 * 5);
+        // The session's base tick changes on every rebuild. This tests reuse
+        // directly even on a slow software Vulkan adapter.
+        assert_eq!(engine.turbo_session_start_tick(), Some(0));
+        eprintln!(
+            "FFI GPU Turbo fast path: 256 ticks (4x64 with set_native_restart_seed) in {:.3}s ({:.1} TPS)",
+            elapsed.as_secs_f64(),
+            256.0 / elapsed.as_secs_f64().max(1e-6)
+        );
     }
 }

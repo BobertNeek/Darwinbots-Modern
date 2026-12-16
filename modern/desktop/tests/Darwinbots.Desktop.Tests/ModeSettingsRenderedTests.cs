@@ -94,20 +94,17 @@ public sealed class ModeSettingsRenderedTests
                 setupTabs.SelectedIndex = 4;
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 var restartLeagueTab = Assert.IsType<TabItem>(setupTabs.Items[4]);
-                Assert.Equal("RESTART AND LEAGUE", restartLeagueTab.Header?.ToString());
-                Assert.Contains(
-                    "Restart, Zerobot, and local league controls",
-                    Assert.IsType<TextBlock>(restartLeagueTab.Content).Text,
-                    StringComparison.Ordinal);
+                Assert.Equal("Restart & League", restartLeagueTab.Header?.ToString());
+                Assert.True(restartLeagueTab.IsSelected);
 
                 await WaitFor(() => setup.OwnedWindows.OfType<GlobalSettingsWindow>().Any());
                 var global = Assert.Single(setup.OwnedWindows.OfType<GlobalSettingsWindow>());
                 try
                 {
                     var globalTabs = Named<TabControl>(global, "Tabs");
-                    globalTabs.SelectedIndex = 2;
+                    Assert.Equal(2, globalTabs.SelectedIndex);
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    Assert.Equal("LEAGUE", Assert.IsType<TabItem>(globalTabs.Items[2]).Header?.ToString());
+                    Assert.Equal("League", Assert.IsType<TabItem>(globalTabs.Items[2]).Header?.ToString());
                     var offlineOwned = Named<CheckBox>(global, "LeagueOfflineOwned");
                     Assert.Equal("Offline league and contest controls", offlineOwned.Content?.ToString());
                     Assert.True(offlineOwned.IsChecked);
@@ -119,7 +116,7 @@ public sealed class ModeSettingsRenderedTests
                     var evolutionNames = evolutionMode.Items.Cast<object>().Select(item => item?.ToString()).ToArray();
                     Assert.Contains("SimpleSurvival", evolutionNames);
                     Assert.Contains("Eco", evolutionNames);
-                    Assert.Equal("EVOLUTION", Assert.IsType<TabItem>(globalTabs.Items[3]).Header?.ToString());
+                    Assert.Equal("Evolution", Assert.IsType<TabItem>(globalTabs.Items[3]).Header?.ToString());
                     evolutionMode.SelectedIndex = Array.IndexOf(evolutionNames, "SimpleSurvival");
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                     Assert.Equal("SimpleSurvival", evolutionMode.SelectedItem?.ToString());

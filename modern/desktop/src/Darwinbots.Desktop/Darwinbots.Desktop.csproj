@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Product>Darwinbots Modern</Product>
+    <ApplicationIcon>Assets/Microscopy/Darwinbots.ico</ApplicationIcon>
     <Description>Cross-platform Darwinbots artificial-life desktop application backed by the Rust simulation engine.</Description>
     <RepositoryUrl>https://github.com/BobertNeek/Darwinbots-Modern</RepositoryUrl>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -26,6 +27,7 @@
     <ProjectReference Include="..\Darwinbots.Desktop.Core\Darwinbots.Desktop.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Darwinbots.Desktop.Tests" />
     <AvaloniaResource Include="Assets/Microscopy/*" />
     <Content Include="../../../campaign/m1/**/mission.json;../../../campaign/m1/**/*.db3s"
              Link="Campaign/m1/%(RecursiveDir)%(Filename)%(Extension)"

@@ -1246,10 +1246,15 @@ public sealed class AvaloniaDesktopStorageService : IDesktopStorageService
     internal string GraphDirectory(string mainDirectory) =>
         string.IsNullOrWhiteSpace(mainDirectory) ? ProfileDirectory() : mainDirectory;
 
-    private string ProfileDirectory() => _profileDirectory
-        ?? (Environment.GetEnvironmentVariable(ProfileDirectoryVariable) is { Length: > 0 } configured
+    private string ProfileDirectory() => _profileDirectory ?? DefaultProfileDirectory();
+
+    internal static string DefaultProfileDirectory() =>
+        Environment.GetEnvironmentVariable(ProfileDirectoryVariable) is { Length: > 0 } configured
             ? Path.GetFullPath(configured)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Darwinbots Modern"));
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Darwinbots Modern");
+
+    internal string MissionJournalPath => Path.Combine(ProfileDirectory(), "missions.json");
+    internal string SurvivalJournalPath => Path.Combine(ProfileDirectory(), "survival-records.json");
 
     internal string AutosaveDirectory() =>
         _profileDirectory is null && Environment.GetEnvironmentVariable(AutosaveDirectoryVariable) is { Length: > 0 } configured

@@ -53,8 +53,8 @@ public sealed class ToolsRenderedRouteTests
                 Assert.Equal(3m, Named<NumericUpDown>(shape, "MinimumY").Value);
                 Assert.Equal(40m, Named<NumericUpDown>(shape, "MaximumX").Value);
                 Assert.Equal(50m, Named<NumericUpDown>(shape, "MaximumY").Value);
-                Assert.Contains("SHAPE PROPERTIES", VisibleText(shape), StringComparison.Ordinal);
-                Assert.Contains("Edit shape movement, appearance and how bots see it.", VisibleText(shape), StringComparison.Ordinal);
+                Assert.Contains("Shape Properties", VisibleText(shape), StringComparison.Ordinal);
+                Assert.Contains("Edit shape movement, appearance, and how bots see it.", VisibleText(shape), StringComparison.Ordinal);
 
                 using var frame = shape.CaptureRenderedFrame();
                 Assert.NotNull(frame);
@@ -78,7 +78,7 @@ public sealed class ToolsRenderedRouteTests
                 Named<ComboBox>(shape, "VisionPolicy").SelectedIndex = 1;
                 Named<ComboBox>(shape, "ShotPolicy").SelectedIndex = 1;
                 shape.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Content?.ToString() == "APPLY")
+                    .Single(button => button.Content?.ToString() == "Apply")
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                 var edited = Assert.IsType<ObstacleSnapshot>(shape.Result);

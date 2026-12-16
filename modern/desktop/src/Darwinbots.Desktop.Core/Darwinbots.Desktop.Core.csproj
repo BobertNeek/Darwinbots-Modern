@@ -7,4 +7,7 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../engine/src/db2_sysvars_248.txt" LogicalName="Darwinbots.Sysvars" />
+  </ItemGroup>
 </Project>

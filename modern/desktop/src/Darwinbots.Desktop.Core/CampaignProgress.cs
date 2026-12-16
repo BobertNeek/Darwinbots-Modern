@@ -19,7 +19,15 @@ public sealed record CampaignProgress(
     [property: JsonPropertyName("required_returns")] int RequiredReturns = 1,
     [property: JsonPropertyName("extraction")] CampaignExtractionProgress? Extraction = null,
     [property: JsonPropertyName("extraction_limit")] ulong ExtractionLimit = 0,
-    [property: JsonPropertyName("fen")] DividedFenProgress? Fen = null)
+    [property: JsonPropertyName("fen")] DividedFenProgress? Fen = null,
+    [property: JsonPropertyName("deadline")] ulong Deadline = 0,
+    [property: JsonPropertyName("min_survivors")] int MinimumSurvivors = 0,
+    [property: JsonPropertyName("viruses_observed")] ulong VirusesObserved = 0,
+    [property: JsonPropertyName("max_slime")] int MaxSlime = 0,
+    [property: JsonPropertyName("peak_hardened_ties")] int PeakHardenedTies = 0,
+    [property: JsonPropertyName("protected_cells")] int ProtectedCells = 0,
+    [property: JsonPropertyName("required_slime")] int RequiredSlime = 0,
+    [property: JsonPropertyName("vectors")] int Vectors = 0)
 {
     public bool IsBetweenTrials => Status == "intermission";
     public bool IsFinished => Status is "won" or "lost" or "invalid";
@@ -55,7 +63,15 @@ public sealed record DividedFenProgress(
     [property: JsonPropertyName("west_treatments")] int WestTreatments = 0,
     [property: JsonPropertyName("east_treatments")] int EastTreatments = 0,
     [property: JsonPropertyName("treatment_limit")] int TreatmentLimit = 0,
-    [property: JsonPropertyName("treatment_cost")] ulong TreatmentCost = 0);
+    [property: JsonPropertyName("treatment_cost")] ulong TreatmentCost = 0,
+    [property: JsonPropertyName("migrant_slot")] uint? MigrantSlot = null,
+    [property: JsonPropertyName("migrant_generation")] uint? MigrantGeneration = null,
+    [property: JsonPropertyName("west_edge")] float WestEdge = 0,
+    [property: JsonPropertyName("station_x")] float StationX = 0,
+    [property: JsonPropertyName("east_edge")] float EastEdge = 0,
+    [property: JsonPropertyName("route")] string? Route = null,
+    [property: JsonPropertyName("west_available")] ulong WestAvailable = 0,
+    [property: JsonPropertyName("east_available")] ulong EastAvailable = 0);
 
 public sealed record DividedFenAction(
     [property: JsonPropertyName("kind")] string Kind,

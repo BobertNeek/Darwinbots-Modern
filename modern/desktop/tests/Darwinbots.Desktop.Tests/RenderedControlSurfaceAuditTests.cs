@@ -2070,7 +2070,7 @@ public sealed class RenderedControlSurfaceAuditTests
                 Assert.Contains("GLOBAL MUTATION PRESSURE", settings.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
                 var expectedSettingsBg = DesktopUiPreferences.Theme == DesktopUiTheme.Light
                     ? Avalonia.Media.Color.Parse("#F3F0E8")
-                    : Avalonia.Media.Color.Parse("#2C343A");
+                    : Avalonia.Media.Color.Parse("#081E21");
                 Assert.Equal(
                     expectedSettingsBg,
                     Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(settings.Background).Color);

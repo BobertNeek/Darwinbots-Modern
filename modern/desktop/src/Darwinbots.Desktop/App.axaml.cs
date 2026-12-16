@@ -12,16 +12,13 @@ namespace Darwinbots.Desktop;
 
 public sealed partial class App : Application
 {
-    public App()
+    // The event publishers have process lifetime. A new host must not retain the
+    // previous application and its windows, or apply every preference once per host.
+    static App()
     {
-        DesktopUiPreferences.Changed += ApplyUiPreferences;
-        GamePreferences.Changed += ApplyUiPreferences;
-    }
-
-    public override void Initialize()
-    {
-        AvaloniaXamlLoader.Load(this);
-        Resources["ContentControlThemeFontFamily"] = DesktopFonts.Body;
+        static void ApplyCurrentPreferences() => (Current as App)?.ApplyUiPreferences();
+        DesktopUiPreferences.Changed += ApplyCurrentPreferences;
+        GamePreferences.Changed += ApplyCurrentPreferences;
         Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
         {
             WindowChromeHelper.ApplyDarkTitleBar(window);
@@ -32,6 +29,12 @@ public sealed partial class App : Application
             if (!GamePreferences.Interface.ShowContextualTips)
                 e.Cancel = true;
         });
+    }
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Resources["ContentControlThemeFontFamily"] = DesktopFonts.Body;
         ApplyUiPreferences();
     }
 
@@ -47,8 +50,10 @@ public sealed partial class App : Application
                 desktop.Exit += (_, _) => BioLabAudioEngine.Shared.Dispose();
                 Window.WindowOpenedEvent.AddClassHandler<Window>((win, _) =>
                 {
-                    if (win is MainWindow mainWin)
-                        GlobalSettingsWindow.ApplyDisplayToWindow(mainWin, GamePreferences.Display);
+                    if (win is MainWindow mainWin && !mainWin.IsBioLabHudActive)
+                        mainWin.EnterPond(window => desktop.MainWindow = window);
+                    if (win is MainWindow or PondHomeWindow)
+                        GlobalSettingsWindow.ApplyDisplayToWindow(win, GamePreferences.Display);
                     win.Activated += (_, _) => BioLabAudioEngine.Shared.SetApplicationFocused(true);
                     win.Deactivated += (_, _) =>
                     {
@@ -57,8 +62,8 @@ public sealed partial class App : Application
                     };
                 });
             }
-            desktop.MainWindow = CreateStartupWindowCore(args, AvaloniaDesktopStorageService.Instance,
-                window => desktop.MainWindow = window, openInBioLabHud: false, honorSavedBioLabDefault: true);
+            desktop.MainWindow = CreatePlayerWindow(args, AvaloniaDesktopStorageService.Instance,
+                window => desktop.MainWindow = window);
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -68,13 +73,43 @@ public sealed partial class App : Application
             ? new SafeModeBackupWindow(storage) { WindowStartupLocation = WindowStartupLocation.CenterScreen }
             : null;
 
-    // Preserved 3-parameter signature used by automated startup tests.
-    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow) =>
-        CreateStartupWindowCore(arguments, storage, setMainWindow, openInBioLabHud: false, honorSavedBioLabDefault: false);
-
-    private static Window CreateStartupWindowCore(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow, bool openInBioLabHud, bool honorSavedBioLabDefault = false)
+    private static Window CreatePlayerWindow(string[] arguments, IDesktopStorageService storage, Action<Window> present)
     {
-        bool ShouldOpenBioLabHud() => honorSavedBioLabDefault ? GamePreferences.Graphics.BioLabHudByDefault : openInBioLabHud;
+        if (arguments.Length == 0) return new PondHomeWindow(storage, present);
+        if (arguments is ["--resident-lab"] or ["--resident-lab-physics"] or [SafeModeBackupProcess.StartupSwitch])
+            return CreateStartupWindow(arguments, storage, present);
+
+        var (requested, error) = ReadStartupSaveArgument(arguments);
+        if (error is not null) return new PondHomeWindow(storage, present, error);
+        var gpu = arguments is ["--gpu-turbo-pond"];
+        var importing = arguments.Contains("--bot", StringComparer.OrdinalIgnoreCase);
+        if (!gpu && !importing && requested is null) return new PondHomeWindow(storage, present);
+
+        try
+        {
+            var settings = SetupWindow.ReadProfileSettings(storage, out _);
+            var setup = OpeningPond.Create(settings);
+            if (requested is not null)
+            {
+                var path = FindStartupSave(requested, settings.Main.MainDirectory);
+                if (path is null) return new PondHomeWindow(storage, present, $"Pond not found. {Path.GetFileName(requested)}");
+                setup = new WorldSetupOptions { LoadSavePath = path, GlobalSettings = settings };
+            }
+            var game = new MainWindow(arguments, setup, NativeEngineClientFactory.Instance, storage);
+            game.EnterPond(present, run: gpu, gpu: gpu);
+            return game;
+        }
+        catch (Exception exception)
+        {
+            return new PondHomeWindow(storage, present, $"Couldn’t open the pond. {exception.Message}");
+        }
+    }
+
+    // Explicit files, bot imports and recovery requests bypass the home screen.
+    private static Window CreateStartupWindow(string[] arguments, IDesktopStorageService storage, Action<Window> setMainWindow)
+    {
+        if (arguments is ["--resident-lab"]) return new ResidentLabWindow();
+        if (arguments is ["--resident-lab-physics"]) return new ResidentLabWindow(ResidentLabProfile.PlantPhysicsTrial);
         if (CreateSafeModeBackupWindow(arguments, storage) is { } viewer) return viewer;
 
         MainWindow OpenWorld(WorldSetupOptions options, bool? keepGraphsUpdatingOnClose = null, bool? newSeedOnLoad = null, bool? nativeOldColors = null) =>
@@ -88,7 +123,6 @@ public sealed partial class App : Application
                 ResumeRestartMode = true,
                 GlobalSettings = globals,
             }), "Restart mode could not be resumed.");
-            if (ShouldOpenBioLabHud()) resumed.SetBioLabHudMode(true);
             return resumed;
         }
 
@@ -106,7 +140,6 @@ public sealed partial class App : Application
                         StartChloroplasts = globals.Main.StartChloroplasts ?? Db2VegetationOptions.Default.StartChloroplasts,
                     },
                 }), OpenFailure(path));
-                if (ShouldOpenBioLabHud()) opened.SetBioLabHudMode(true);
                 return opened;
             }
             error = $"Simulation file not found: {requestedSave}";
@@ -146,8 +179,6 @@ public sealed partial class App : Application
                     RecoverIfLoadFails(simulation, path == storage.FindLastExitSimulation()
                         ? "Last saved world could not be resumed."
                         : OpenFailure(path));
-                if (ShouldOpenBioLabHud())
-                    simulation.SetBioLabHudMode(true);
                 setMainWindow(simulation);
                 simulation.Show();
                 setup.Close();
@@ -260,14 +291,14 @@ public sealed partial class App : Application
         }
         else
         {
-            SetBrush("WindowBrush", dark ? "#2C343A" : "#F3F0E8");
-            SetBrush("HeaderBrush", dark ? "#343D44" : "#FBF9F2");
-            SetBrush("ToolbarBrush", dark ? "#434E57" : "#E9E7DE");
-            SetBrush("PanelBrush", dark ? "#3A444C" : "#FBF9F2");
-            SetBrush("BorderBrush", dark ? "#566570" : "#C8C5BB");
-            SetBrush("TextBrush", dark ? "#F1F5F7" : "#202725");
-            SetBrush("MutedBrush", dark ? "#BCC8D0" : "#69716D");
-            SetBrush("FieldBrush", dark ? "#262E34" : "#F9F8F2");
+            SetBrush("WindowBrush", dark ? "#081E21" : "#F3F0E8");
+            SetBrush("HeaderBrush", dark ? "#0A272A" : "#FBF9F2");
+            SetBrush("ToolbarBrush", dark ? "#103235" : "#E9E7DE");
+            SetBrush("PanelBrush", dark ? "#102D30" : "#FBF9F2");
+            SetBrush("BorderBrush", dark ? "#385F59" : "#C8C5BB");
+            SetBrush("TextBrush", dark ? "#F5F6EC" : "#202725");
+            SetBrush("MutedBrush", dark ? "#B4D0C6" : "#69716D");
+            SetBrush("FieldBrush", dark ? "#06191C" : "#F9F8F2");
         }
 
         // Colorblind-safe & standard botanical/mineral laboratory accents
@@ -307,7 +338,7 @@ public sealed partial class App : Application
         SetBrush("DangerHoverFillBrush", dangerFill);
         SetBrush("DangerHoverBorderBrush", dangerBorder);
 
-        SetBrush("SliderTrackFill", dark ? (hc ? "#5B6D7C" : "#4A5863") : "#D2CFC4");
+        SetBrush("SliderTrackFill", dark ? (hc ? "#5B6D7C" : "#30504B") : "#D2CFC4");
         SetBrush("SliderTrackFillPointerOver", dark ? "#697E8F" : "#C2BFB2");
         SetBrush("SliderTrackFillPressed", dark ? "#43505A" : "#B8B5A7");
         SetBrush("SliderTrackValueFill", cyan);
@@ -316,18 +347,26 @@ public sealed partial class App : Application
         SetBrush("SliderThumbBackground", dark ? "#FFFFFF" : "#2F7567");
         SetBrush("SliderThumbBackgroundPointerOver", "#FFFFFF");
         SetBrush("SliderThumbBackgroundPressed", subtle);
-        Resources["SystemAccentColor"] = Color.Parse(cyan);
+        var accent = Color.Parse(cyan);
+        if (!Resources.TryGetValue("SystemAccentColor", out var applied) || !Equals(applied, accent))
+            Resources["SystemAccentColor"] = accent;
 
         // Live UI text size + UI scale across every open window
         var effectiveFont = ComputeEffectiveUiFontSize();
-        Resources["ControlContentThemeFontSize"] = effectiveFont;
+        if (!Resources.TryGetValue("ControlContentThemeFontSize", out var font) || !Equals(font, effectiveFont))
+            Resources["ControlContentThemeFontSize"] = effectiveFont;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             foreach (var win in desktop.Windows)
-                win.FontSize = effectiveFont;
+                if (win.FontSize != effectiveFont) win.FontSize = effectiveFont;
         }
     }
 
-    private void SetBrush(string key, string color) =>
-        Resources[key] = new SolidColorBrush(Color.Parse(color));
+    private void SetBrush(string key, string color)
+    {
+        var next = Color.Parse(color);
+        if (Resources.TryGetValue(key, out var current) && current is ISolidColorBrush brush && brush.Color == next)
+            return;
+        Resources[key] = new SolidColorBrush(next);
+    }
 }

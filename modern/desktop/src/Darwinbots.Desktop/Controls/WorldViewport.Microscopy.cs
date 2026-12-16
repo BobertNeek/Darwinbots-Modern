@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -16,6 +18,15 @@ namespace Darwinbots.Desktop.Controls;
 /// </summary>
 public sealed partial class WorldViewport
 {
+    internal const float PortalRadius = 180f;
+    internal bool VerticalWall { get; set; }
+    private float[]? _portalEntrance;
+    internal float[]? PortalEntrance
+    {
+        get => _portalEntrance;
+        set { _portalEntrance = value; InvalidateVisual(); }
+    }
+
     private DishToolMode _activeDishTool = DishToolMode.None;
     private float _dishToolWorldRadius = 420f;
     private Point? _hoverPointer;
@@ -190,9 +201,9 @@ public sealed partial class WorldViewport
     private static readonly Pen TeleporterLinkArcPen = new(new SolidColorBrush(Color.FromUInt32(0x5882cedd)), 1.1, DashStyle.Dash);
 
     // ── Eyepiece selection reticle (wet-lab mode) ─────────────────────────────────
-    private static readonly ImmutablePen WetLabSelectionHalo = new(0x407ecfc1, 3.4);
-    private static readonly ImmutablePen WetLabSelectionRing = new(0xdce6f2ef, 1.35);
-    private static readonly ImmutablePen WetLabSelectionTick = new(0xe67ecfc1, 1.55, lineCap: PenLineCap.Round);
+    private static readonly ImmutablePen WetLabSelectionHalo = new(0x55FFBA50, 5.5);
+    private static readonly ImmutablePen WetLabSelectionRing = new(0xFFFFD385, 1.65);
+    private static readonly ImmutablePen WetLabSelectionTick = new(0xFFFFCD75, 2.0, lineCap: PenLineCap.Round);
 
     // ── Dish tool cursor pens (calm wet-lab palette) ──────────────────────────────
     private static readonly Pen MutagenCursorPen = new(new SolidColorBrush(Color.FromUInt32(0xccb892d4)), 1.8, DashStyle.Dash);
@@ -638,6 +649,13 @@ public sealed partial class WorldViewport
         var shadowRect = new RoundedRect(new Rect(rect.X + 2.5, rect.Y + 3.0, rect.Width, rect.Height), corner);
         context.DrawRectangle(BarrierShadowBrush, null, shadowRect);
 
+        if (_snapshot.CampaignProgress?.Fen is { StationX: > 0 } fen
+            && obstacle.Minimum[0] < fen.StationX && obstacle.Maximum[0] > fen.StationX)
+        {
+            DrawFenStation(context, rounded, fen, selected);
+            return;
+        }
+
         // Frosted mineral-glass gradient body
         var alpha = isTransparentGlass
             ? (byte)Math.Clamp(obstacle.Opacity * 95f, 38f, 110f)
@@ -693,7 +711,7 @@ public sealed partial class WorldViewport
         bool outbound,
         Point? destination)
     {
-        if (!IsOnScreen(center, radius + 14)) return;
+        if (!IsOnScreen(center, radius + 14) && (destination is not { } exit || !IsOnScreen(exit, 12))) return;
 
         // Subtle curved trajectory link for intra-sim teleporters with fixed destination
         if (destination is { } dest && !isFileTeleporter)
@@ -707,6 +725,7 @@ public sealed partial class WorldViewport
                 g.EndFigure(false);
             }
             context.DrawGeometry(null, TeleporterLinkArcPen, link);
+            DrawPortalExit(context, mid, dest);
         }
 
         var wellGrad = isFileTeleporter ? FileTeleporterWellGrad : TeleporterWellGrad;
@@ -745,7 +764,7 @@ public sealed partial class WorldViewport
 
     private static void DrawWetLabSelectionRim(DrawingContext context, SelectionRim rim)
     {
-        var r = rim.Radius + 2.2;
+        var r = rim.Radius + 4.0;
         context.DrawEllipse(null, WetLabSelectionHalo, rim.Center, r + 1.0, r + 1.0);
         context.DrawEllipse(null, WetLabSelectionRing, rim.Center, r, r);
 
@@ -760,6 +779,25 @@ public sealed partial class WorldViewport
             context.DrawLine(WetLabSelectionTick,
                 new Point(rim.Center.X + ca * tickInner, rim.Center.Y + sa * tickInner),
                 new Point(rim.Center.X + ca * tickOuter, rim.Center.Y + sa * tickOuter));
+        }
+    }
+
+    private static readonly ImmutableSolidColorBrush Mote = new(Color.FromArgb(57, 162, 233, 214));
+    private static readonly ImmutableSolidColorBrush MoteGlow = new(Color.FromArgb(10, 130, 211, 189));
+
+    private static void DrawDriftingMotes(DrawingContext context, Rect field, ulong tick)
+    {
+        // Stable positions at a given tick mean that pausing also stills the water.
+        using var clip = context.PushClip(field);
+        for (var i = 0; i < 66; i++)
+        {
+            var t = tick * (0.00011 + i % 5 * 0.000017);
+            var x = (0.61803398875 * i + 0.37 + t * 0.34) % 1;
+            var y = 1 - (0.75487766625 * i + 0.53 + t) % 1;
+            var point = new Point(field.X + field.Width * x, field.Y + field.Height * y);
+            var r = 0.55 + 0.23 * (i % 4);
+            if (i % 3 == 0) context.DrawEllipse(MoteGlow, null, point, r * 3, r * 3);
+            context.DrawEllipse(Mote, null, point, r, r);
         }
     }
 
@@ -920,8 +958,94 @@ public sealed partial class WorldViewport
         }
     }
 
+    // This is feedback for an accepted edit. Use elapsed time so a paused pond
+    // can acknowledge a click without ticking or invalidating the viewport forever.
+    private readonly record struct ToolRipple(Point World, double Radius, Pen Pen, long Start);
+    private readonly List<ToolRipple> _ripples = new(6);
+    private bool _rippleFramePending;
+    private const double RippleSeconds = .62;
+    private static readonly Pen HabitatRipple = new(new ImmutableSolidColorBrush(Color.FromUInt32(0xfff4c87b)), 1.6);
+
+    internal void ConfirmTool(DishToolMode tool, float[] position, double radius)
+    {
+        if (!AmbientWaterMotion || DisableCellPulse || !ShowShotImpacts || FlickerMode) return;
+        var pen = tool switch
+        {
+            DishToolMode.MutagenBrush => MutagenCursorPen,
+            DishToolMode.NutrientDropper => NutrientCursorPen,
+            DishToolMode.QuarantineBarrier => BarrierCursorPen,
+            _ => HabitatRipple,
+        };
+        if (_ripples.Count == 6) _ripples.RemoveAt(0);
+        _ripples.Add(new(new Point(position[0], position[1]), radius, pen, Stopwatch.GetTimestamp()));
+        InvalidateVisual();
+    }
+
+    private void DrawToolRipples(DrawingContext context, double scaleX, double scaleY)
+    {
+        if (_ripples.Count == 0) return;
+        for (var i = _ripples.Count - 1; i >= 0; --i)
+        {
+            var ripple = _ripples[i];
+            var time = Stopwatch.GetElapsedTime(ripple.Start).TotalSeconds / RippleSeconds;
+            if (time >= 1 || !AmbientWaterMotion || DisableCellPulse || !ShowShotImpacts)
+            {
+                _ripples.RemoveAt(i);
+                continue;
+            }
+            var center = new Point(ripple.World.X * scaleX + _pan.X, ripple.World.Y * scaleY + _pan.Y);
+            var reach = 1 - (1 - time) * (1 - time);
+            var rx = 10 + reach * Math.Clamp(ripple.Radius * scaleX, 22, 140);
+            var ry = 10 + reach * Math.Clamp(ripple.Radius * scaleY, 22, 140);
+            using var fade = context.PushOpacity(1 - time * time);
+            context.DrawEllipse(null, ripple.Pen, center, rx, ry);
+            for (var n = 0; n < 8; ++n)
+            {
+                var angle = n * Math.PI / 4 + .3 * reach;
+                var offset = new Vector(Math.Cos(angle) * rx, Math.Sin(angle) * ry) * (n % 2 == 0 ? .77 : 1.09);
+                var r = 2.2 - time * 1.7;
+                context.DrawEllipse(ripple.Pen.Brush, null, center + offset, r, r);
+            }
+        }
+        if (_ripples.Count == 0 || _rippleFramePending || TopLevel.GetTopLevel(this) is not { } root) return;
+        _rippleFramePending = true;
+        root.RequestAnimationFrame(_ =>
+        {
+            _rippleFramePending = false;
+            if (_ripples.Count > 0) InvalidateVisual();
+        });
+    }
+
+    private static void DrawPortalExit(DrawingContext context, Point from, Point to)
+    {
+        var axis = (Vector)(to - from);
+        if (axis.Length < 1) return;
+        axis /= axis.Length;
+        var normal = new Vector(-axis.Y, axis.X);
+        context.DrawEllipse(MissionInk, TeleporterInnerArc, to, 10, 10);
+        var front = to + axis * 4;
+        context.DrawLine(NutrientCursorPen, front, to - axis * 3 + normal * 5);
+        context.DrawLine(NutrientCursorPen, front, to - axis * 3 - normal * 5);
+    }
+
     private void DrawDishToolCursor(DrawingContext context, double scaleX, double scaleY)
     {
+        if (_activeDishTool == DishToolMode.Portal)
+        {
+            if (PortalEntrance is { } inlet)
+            {
+                var from = new Point(inlet[0] * scaleX + _pan.X, inlet[1] * scaleY + _pan.Y);
+                context.DrawEllipse(BarrierCursorFill, BarrierCursorPen, from, PortalRadius * scaleX, PortalRadius * scaleY);
+                if (_hoverPointer is { } to)
+                {
+                    context.DrawLine(TeleporterLinkArcPen, from, to);
+                    DrawPortalExit(context, from, to);
+                }
+            }
+            else if (_hoverPointer is { } point)
+                context.DrawEllipse(BarrierCursorFill, BarrierCursorPen, point, PortalRadius * scaleX, PortalRadius * scaleY);
+            return;
+        }
         if (_activeDishTool == DishToolMode.None || _hoverPointer is not { } cursor) return;
         var rx = Math.Max(14.0, _dishToolWorldRadius * scaleX);
         var ry = Math.Max(14.0, _dishToolWorldRadius * scaleY);
@@ -935,8 +1059,15 @@ public sealed partial class WorldViewport
                 context.DrawEllipse(NutrientCursorFill, NutrientCursorPen, cursor, Math.Min(rx, 36), Math.Min(ry, 36));
                 break;
             case DishToolMode.QuarantineBarrier:
-                var rect = new Rect(cursor.X - 38, cursor.Y - 10, 76, 20);
+                var halfX = (VerticalWall ? 70 : 260) * scaleX;
+                var halfY = (VerticalWall ? 260 : 70) * scaleY;
+                var rect = new Rect(cursor.X - halfX, cursor.Y - halfY, 2 * halfX, 2 * halfY);
                 context.DrawRectangle(BarrierCursorFill, BarrierCursorPen, new RoundedRect(rect, 5));
+                break;
+            case DishToolMode.Habitat:
+                context.DrawEllipse(NutrientCursorFill, NutrientCursorPen, cursor, rx, ry);
+                context.DrawLine(NutrientCursorPen, cursor - new Vector(6, 0), cursor + new Vector(6, 0));
+                context.DrawLine(NutrientCursorPen, cursor - new Vector(0, 6), cursor + new Vector(0, 6));
                 break;
         }
     }

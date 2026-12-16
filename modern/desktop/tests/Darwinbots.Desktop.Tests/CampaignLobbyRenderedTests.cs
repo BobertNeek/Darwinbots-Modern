@@ -49,7 +49,7 @@ public sealed class CampaignLobbyRenderedTests(ITestOutputHelper output)
                 Named<Slider>(workshop, "SplitSlider").Value = 4_650;
                 Named<Slider>(workshop, "OffspringShareSlider").Value = 15;
                 var cruise = Assert.Single(workshop.GetVisualDescendants().OfType<CheckBox>(), control => control.Name == "CruiseInclude");
-                RenderedSliderInput.Click(workshop, cruise);
+                Assert.True(cruise.IsChecked);
                 Assert.Single(workshop.GetVisualDescendants().OfType<SettingSlider>(), control => control.Name == "CruiseThrust").Value = 30;
                 RenderedSliderInput.Click(workshop, Named<Button>(workshop, "ReleaseButton"));
                 await WaitFor(() => session.LatestSnapshot.CampaignProgress?.Culture?.Phase == "establish" && !workshop.IsVisible);

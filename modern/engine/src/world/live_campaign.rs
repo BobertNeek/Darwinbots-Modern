@@ -7,8 +7,8 @@ use crate::campaign_leviathan::{
     prepare_leviathan_channel, prepare_leviathan_source,
 };
 use crate::campaign_pandemic::{
-    PANDEMIC_DEADLINE, PANDEMIC_HOLD_TICKS, PANDEMIC_MIN_SURVIVORS, PandemicObserver,
-    PandemicVerdict, load_pandemic_attempt,
+    PANDEMIC_DEADLINE, PANDEMIC_HOLD_TICKS, PANDEMIC_MIN_SLIME, PANDEMIC_MIN_SURVIVORS,
+    PandemicObserver, PandemicVerdict, load_pandemic_attempt,
 };
 use crate::campaign_symbiosis::{
     SYMBIOSIS_DEADLINE, SYMBIOSIS_HOLD_TICKS, SymbiosisObserver, SymbiosisVerdict,
@@ -587,6 +587,9 @@ impl CampaignRun {
                     "min_survivors": PANDEMIC_MIN_SURVIVORS,
                     "viruses_observed": run.viruses_observed(),
                     "max_slime": run.max_slime_observed(),
+                    "protected_cells": run.protected(),
+                    "required_slime": PANDEMIC_MIN_SLIME,
+                    "vectors": run.vectors(),
                 })
             }
             Self::Symbiosis(run) => {

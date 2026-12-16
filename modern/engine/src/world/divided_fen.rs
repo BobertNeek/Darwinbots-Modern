@@ -90,6 +90,7 @@ enum FieldPhase {
 struct BankStatus {
     living: usize,
     reserve: u64,
+    available: u64,
     charge: u64,
     packed: u64,
     crates: u8,
@@ -123,7 +124,6 @@ struct FieldRun {
     route: FenRoute,
     refuel_used: bool,
     reason: Option<&'static str>,
-    won: bool,
 }
 
 struct FieldCheckpoint {
@@ -165,7 +165,7 @@ impl DividedFen {
     pub(super) fn paused(&self) -> bool {
         if let Some(field) = &self.field {
             field.reason.is_some()
-                || field.won
+                || field.won()
                 || matches!(field.phase, FieldPhase::Station | FieldPhase::Arrival)
         } else {
             self.nursery.verdict().is_some() || self.nursery.culture().is_some_and(|s| s.waiting())
@@ -175,7 +175,7 @@ impl DividedFen {
     pub(super) fn finished(&self) -> bool {
         self.field
             .as_ref()
-            .is_some_and(|f| f.won || f.reason.is_some())
+            .is_some_and(|f| f.won() || f.reason.is_some())
             || self.field.is_none() && self.nursery.verdict().is_some()
     }
 
@@ -280,7 +280,7 @@ impl DividedFen {
             .field
             .as_mut()
             .ok_or_else(|| reject("Raise the source colony before operating the fen."))?;
-        if field.reason.is_some() || field.won {
+        if field.reason.is_some() || field.won() {
             return Err(reject("This expedition is finished."));
         }
         match *action {
@@ -430,7 +430,6 @@ impl DividedFen {
             route,
             refuel_used: false,
             reason: None,
-            won: false,
         };
         field.measure(world.snapshot());
         self.field = Some(field);
@@ -463,7 +462,7 @@ impl DividedFen {
                 },
             });
         };
-        let status = if field.won {
+        let status = if field.won() {
             "won"
         } else if field.reason.is_some() {
             "lost"
@@ -475,8 +474,12 @@ impl DividedFen {
         json!({
             "scenario": "divided_fen", "status": status, "reason": field.reason, "completed_ticks": field.last_tick,
             "fen": {
+                "migrant_slot": field.migrant.slot(), "migrant_generation": field.migrant.generation(),
+                "west_edge": WEST_EDGE, "station_x": STATION, "east_edge": EAST_EDGE,
+                "route": if field.route == FenRoute::South { "south" } else { "north" },
                 "phase": field.phase, "west_living": field.banks[0].living, "east_living": field.banks[1].living,
                 "west_reserve": field.banks[0].reserve, "east_reserve": field.banks[1].reserve,
+                "west_available": field.banks[0].available, "east_available": field.banks[1].available,
                 "west_charge": field.banks[0].charge, "east_charge": field.banks[1].charge, "crate_energy": CRATE_ENERGY,
                 "west_packed": field.banks[0].packed, "east_packed": field.banks[1].packed,
                 "west_draw_size": field.banks[0].charge_limit(), "east_draw_size": field.banks[1].charge_limit(),
@@ -494,7 +497,21 @@ impl DividedFen {
     }
 }
 
+fn available_energy(energy: i32) -> i32 {
+    (energy - MIN_CELL_RESERVE).max(0)
+}
+
 impl FieldRun {
+    // A final west shipment can precede the recovery of the eastern pair.
+    // Re-evaluate the goal from the current census even when no draws remain.
+    fn won(&self) -> bool {
+        self.reason.is_none()
+            && self.banks.iter().all(|s| s.crates == EXPORTS_PER_BANK)
+            && self.banks[0].living >= 3
+            && self.banks[1].living >= 2
+            && self.birth_in_marsh
+    }
+
     fn residents<'a>(
         &'a self,
         snap: &'a Snapshot,
@@ -509,18 +526,21 @@ impl FieldRun {
 
     fn measure(&mut self, snap: &Snapshot) {
         for bank in [FenBank::West, FenBank::East] {
-            let (living, reserve, pigment) =
-                self.residents(snap, bank)
-                    .fold((0, 0, 0_i32), |(count, energy, maximum), b| {
-                        (
-                            count + 1,
-                            energy + b.energy as u64,
-                            maximum.max(b.chloroplasts),
-                        )
-                    });
-            let census = &mut self.banks[bank.index()];
+            let index = bank.index();
+            let mut living = 0;
+            let mut reserve = 0;
+            let mut available = 0;
+            let mut pigment = 0;
+            for cell in self.residents(snap, bank) {
+                living += 1;
+                reserve += cell.energy as u64;
+                available += available_energy(cell.energy) as u64;
+                pigment = pigment.max(cell.chloroplasts);
+            }
+            let census = &mut self.banks[index];
             census.living = living;
             census.reserve = reserve;
+            census.available = available;
             census.pigment = pigment;
         }
     }
@@ -573,10 +593,6 @@ impl FieldRun {
         }
         shipped.charge = 0;
         self.measure(world.snapshot());
-        self.won = self.banks.iter().all(|s| s.crates == EXPORTS_PER_BANK)
-            && self.banks[0].living >= 3
-            && self.banks[1].living >= 2
-            && self.birth_in_marsh;
         Ok(())
     }
 
@@ -588,7 +604,7 @@ impl FieldRun {
         donors.sort_by_key(|(_, energy)| std::cmp::Reverse(*energy));
         let available: u64 = donors
             .iter()
-            .map(|(_, e)| (e - MIN_CELL_RESERVE).max(0) as u64)
+            .map(|(_, e)| available_energy(*e) as u64)
             .sum();
         if available < cost {
             return Err(reject(
@@ -597,7 +613,7 @@ impl FieldRun {
         }
         let mut remaining = cost as i32;
         for (id, energy) in donors {
-            let debit = (energy - MIN_CELL_RESERVE).max(0).min(remaining);
+            let debit = available_energy(energy).min(remaining);
             if debit > 0 {
                 world.set_organism_energy(id, energy - debit)?;
                 remaining -= debit;
@@ -660,6 +676,73 @@ mod tests {
         );
         assert_eq!(world.snapshot().tick, 0);
         assert_eq!(world.campaign_progress().unwrap()["fen"]["phase"], "source");
+    }
+
+    #[test]
+    fn last_shipment_still_wins_when_the_eastern_pair_recovers_later() {
+        let raw = include_bytes!("../../../campaign/m1/divided_fen/source.db3s");
+        let (_, nursery, _) =
+            crate::nursery::load_attempt(raw, &checkpoint_digest(raw), "start stop end").unwrap();
+        let mut run = DividedFen::new(nursery, 1);
+        let mut world = Engine::new_native(EngineConfig {
+            world_width: FEN_WIDTH,
+            world_height: FEN_HEIGHT,
+            backend: crate::BackendPreference::Cpu,
+            ..Default::default()
+        })
+        .unwrap();
+        let species = world.register_species(SpeciesDefinition::default());
+        let idle = world.load_dna_source("start stop end").unwrap();
+        let divide = world
+            .load_dna_source("start 50 .repro store stop end")
+            .unwrap();
+        let west = world
+            .spawn_species_batch(
+                idle,
+                species,
+                [[400., 500.], [750., 900.], [900., 1400.]],
+                2_000,
+            )
+            .unwrap();
+        world.set_organism_energy(west[0], 100).unwrap();
+        let migrant = world
+            .spawn_species_batch(divide, species, [[5500., 1500.]], 5_000)
+            .unwrap()[0];
+        let mut field = FieldRun {
+            migrant,
+            east_line: BTreeSet::from([world.organism(migrant).unwrap().unique_id]),
+            birth_in_marsh: true,
+            phase: FieldPhase::Cultivate,
+            lamp: FenBank::West,
+            banks: Default::default(),
+            start_tick: 0,
+            last_tick: 0,
+            migrant_pos: [5500., 1500.],
+            migrant_energy: 5_000,
+            trims: 0,
+            route: FenRoute::North,
+            refuel_used: false,
+            reason: None,
+        };
+        field.banks[0].crates = EXPORTS_PER_BANK - 1;
+        field.banks[0].packed = CRATE_ENERGY - 300;
+        field.banks[0].charge = 300;
+        field.banks[1].crates = EXPORTS_PER_BANK;
+        field.measure(world.snapshot());
+        assert_eq!(
+            field.banks[0].available,
+            2 * (2_000 - MIN_CELL_RESERVE) as u64
+        );
+        field.export(&mut world, FenBank::West).unwrap();
+        run.field = Some(field);
+        assert_eq!(run.progress()["fen"]["west_draw_size"], 0);
+        assert_eq!(run.progress()["fen"]["west_available"], 3_220);
+        assert!(!run.finished());
+        let trace = world.tick_with_trace().unwrap();
+        run.advance(world.snapshot(), &trace, 0).unwrap();
+        assert_eq!(run.progress()["fen"]["east_living"], 2);
+        assert_eq!(run.progress()["status"], "won");
+        assert!(run.finished() && run.paused());
     }
 
     #[test]

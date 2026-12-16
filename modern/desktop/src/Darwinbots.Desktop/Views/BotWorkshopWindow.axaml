@@ -1,9 +1,31 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:Darwinbots.Desktop.Controls"
         xmlns:desktop="using:Darwinbots.Desktop"
-        x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Bot workshop"
-        Width="740" Height="660" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
+        x:Class="Darwinbots.Desktop.Views.BotWorkshopWindow" Title="Cell workshop"
+        Width="950" Height="690" MinWidth="380" MinHeight="360" WindowStartupLocation="CenterOwner">
   <Window.Styles>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="8,5"/>
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="12,7"/>
+    </Style>
+    <Style Selector="Button.experiment">
+      <Setter Property="Background" Value="#193B39"/>
+      <Setter Property="Foreground" Value="#D5F3DF"/>
+      <Setter Property="BorderBrush" Value="#39726B"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.experiment.chosen">
+      <Setter Property="Background" Value="#9DE8BC"/>
+      <Setter Property="Foreground" Value="#09231F"/>
+      <Setter Property="BorderBrush" Value="#9DE8BC"/>
+    </Style>
     <Style Selector="ToggleButton.rackDisclosure">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -15,15 +37,50 @@
     </Style>
   </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource WindowBrush}">
-    <StackPanel Margin="18,16,18,8" Spacing="4">
-      <TextBlock x:Name="WorkshopTitle" Text="Build a founder" FontSize="23" FontWeight="SemiBold"/>
-      <TextBlock x:Name="WorkshopBrief" Text="Choose how it lives. Its offspring inherit its DNA and can evolve from there."
-                 TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
-    </StackPanel>
-    <TabControl x:Name="WorkshopModeTabs" Grid.Row="1" Margin="14,2,14,6">
-      <TabItem Header="Snap-In Genes">
+    <Grid Margin="20,15,20,12" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+      <StackPanel Spacing="5">
+        <TextBlock x:Name="WorkshopTitle" Text="Build a founder" FontSize="27" FontFamily="{x:Static desktop:DesktopFonts.Document}"/>
+        <TextBlock x:Name="WorkshopBrief" Text="Choose a way to live. Your cell passes its genes to its offspring."
+                   TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+      </StackPanel>
+      <Button x:Name="ExampleButton" Grid.Column="1" Content="Try example" IsVisible="False" VerticalAlignment="Center"
+              Background="#1B4840" BorderBrush="#49886D" Foreground="#B4F4CC" Click="TryExample_Click"/>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="16,0,12,10">
+      <Border x:Name="SpecimenPanel" Width="236" Margin="0,4,14,0" Background="#06191B" CornerRadius="9"
+              BorderThickness="1" BorderBrush="#2C554E" ClipToBounds="True">
+        <Grid RowDefinitions="*,Auto">
+          <Grid>
+            <Image Source="/Assets/Microscopy/pond-water.png" Stretch="UniformToFill" Opacity=".8"/>
+            <controls:FounderPreview x:Name="Specimen" MinHeight="130" AutomationProperties.Name="Founder appearance"/>
+            <TextBlock Text="PREVIEW" FontWeight="SemiBold" FontSize="11" LetterSpacing="1.7" Foreground="#A1DCC6" Margin="14,14,0,0"/>
+          </Grid>
+          <StackPanel Grid.Row="1" Margin="14,4,14,14" Spacing="9">
+            <TextBlock x:Name="PreviewName" FontFamily="{x:Static desktop:DesktopFonts.Document}" FontSize="22" TextTrimming="CharacterEllipsis"
+                       Foreground="#FFF7DF"/>
+            <TextBlock x:Name="PreviewTraits" TextWrapping="Wrap" Foreground="#B7DCD0" FontSize="13"/>
+            <TextBlock x:Name="PreviewSplit" TextWrapping="Wrap" Foreground="#FFD38A" FontSize="13"/>
+            <Button x:Name="JumpGenes" Content="Choose genes" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Foreground="#C6FFDB" Background="#163D37" BorderBrush="#305D54" Click="JumpGenes_Click"/>
+            <Button Content="Back to traits" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Foreground="#C6E7DB" Click="JumpTraits_Click"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    <TabControl x:Name="WorkshopModeTabs" Grid.Column="1">
+      <TabItem Header="Traits &amp; genes">
         <ScrollViewer x:Name="WorkshopContentsScroll" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="4,8,4,8" Spacing="8">
+        <Border x:Name="Experiment" IsVisible="False" Background="#0D2D2F" BorderBrush="#2D5852" BorderThickness="1" Padding="12,10" CornerRadius="9">
+          <StackPanel Spacing="8">
+            <TextBlock x:Name="Question" FontSize="15" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#FFE0A6"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Button x:Name="LeftTactic" Classes="experiment" Click="Tactic_Click"/>
+              <Button x:Name="RightTactic" Grid.Column="1" Classes="experiment" Click="Tactic_Click"/>
+            </Grid>
+            <TextBlock x:Name="ExperimentHint" Text="Pick an approach above or tune your own genes below." TextWrapping="Wrap" Foreground="#AFCDC3"/>
+          </StackPanel>
+        </Border>
         <StackPanel x:Name="StartingRecipePanel" IsVisible="False" Spacing="4">
           <TextBlock x:Name="StartingRecipeSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
           <TextBlock Text="This makes a new draft. It won’t change the selected cell or copy its later DNA changes."
@@ -37,7 +94,7 @@
             <TextBox x:Name="FounderName" Watermark="Your bot’s name" MaxLength="36" AutomationProperties.Name="Founder name"/>
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="4">
-            <TextBlock Text="How it survives" FontWeight="SemiBold"/>
+            <TextBlock Text="Base behavior" FontWeight="SemiBold"/>
             <ComboBox x:Name="StyleSelector" SelectionChanged="StyleChanged" HorizontalAlignment="Stretch"
                       AutomationProperties.Name="Founder behavior">
               <ComboBoxItem Content="Grazer"/>
@@ -72,18 +129,20 @@
         <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1" CornerRadius="6" Padding="10,8">
           <StackPanel Spacing="4">
-            <TextBlock Text="Divide When Full" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Division" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock x:Name="SplitReadout" FontWeight="SemiBold"/>
             <Slider x:Name="SplitSlider" Minimum="4000" Maximum="24000" Value="12000" SmallChange="50" LargeChange="500"
                     TickFrequency="50" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
                     AutomationProperties.Name="Energy threshold to try dividing"/>
             <TextBlock x:Name="SplitHint" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+            <CheckBox x:Name="TurnBeforeDivision" Content="Turn before dividing" MinHeight="28"
+                      ToolTip.Tip="Turn to give the next daughter room to grow."/>
             <TextBlock x:Name="OffspringShareReadout" FontWeight="SemiBold" Margin="0,3,0,0"/>
             <Slider x:Name="OffspringShareSlider" Minimum="10" Maximum="90" Value="35" SmallChange="5" LargeChange="10"
                     TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SliderChanged"
                     AutomationProperties.Name="Energy and body share for offspring"
                     AutomationProperties.HelpText="The percent that goes to the offspring, not the chance of dividing."/>
-            <TextBlock Text="The percent of the parent’s energy and body given to the offspring. It isn’t the chance of dividing."
+            <TextBlock Text="Higher shares give daughters a stronger start and leave less for the parent."
                        TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
           </StackPanel>
         </Border>
@@ -95,22 +154,23 @@
       </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="Raw RPN Code">
+      <TabItem Header="DNA editor">
         <Grid RowDefinitions="Auto,*" RowSpacing="6" Margin="4,8,4,4">
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <CheckBox x:Name="UseCustomRawRpnToggle" Content="Release edited raw RPN code"
+          <WrapPanel Orientation="Horizontal" ItemSpacing="10">
+            <CheckBox x:Name="UseCustomRawRpnToggle" Content="Use my edited DNA"
                       ToolTip.Tip="When checked, releasing uses your hand-edited RPN code below instead of regenerating from Snap-In sliders."/>
-            <Button x:Name="SyncRawRpnFromRackButton" Content="Sync from Snap-In Genes" Click="SyncRawRpnClicked"/>
-          </StackPanel>
+            <Button x:Name="SyncRawRpnFromRackButton" Content="Restore generated DNA" Click="SyncRawRpnClicked"/>
+          </WrapPanel>
           <controls:RpnCodeEditor x:Name="RawRpnEditor" Grid.Row="1" MinHeight="260"/>
         </Grid>
       </TabItem>
     </TabControl>
+    </Grid>
     <Border Grid.Row="2" Background="{DynamicResource ToolbarBrush}" Padding="10,8">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <TextBlock x:Name="ErrorText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         <Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" IsCancel="True" Click="CancelClicked"/>
-        <Button x:Name="ReleaseButton" Grid.Column="2" Content="Release into pond" IsDefault="True" Click="ReleaseClicked"/>
+        <Button x:Name="ReleaseButton" Grid.Column="2" Content="Release into pond" Background="#A1EDBD" Foreground="#09251F" FontWeight="SemiBold" IsDefault="True" Click="ReleaseClicked"/>
       </Grid>
     </Border>
   </Grid>

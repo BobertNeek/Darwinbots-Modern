@@ -190,6 +190,9 @@ mod staged_evolution;
 
 #[path = "world/native_random_world.rs"]
 mod native_random_world;
+#[path = "world/gpu_turbo_bridge.rs"]
+mod gpu_turbo_bridge;
+pub(crate) mod resident_starter;
 use native_random_world::NativeStartBoundary;
 #[path = "world/native_scene_palette.rs"]
 mod native_scene_palette;
@@ -682,6 +685,10 @@ pub struct Snapshot {
     pub phase_timings: PhaseTimings,
     #[serde(default)]
     pub local_mode: LocalModeState,
+    #[serde(default)]
+    pub gpu_turbo_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_turbo_adapter: Option<String>,
 }
 
 impl Default for Snapshot {
@@ -724,6 +731,8 @@ impl Default for Snapshot {
             file_teleporters: Vec::new(),
             phase_timings: PhaseTimings::default(),
             local_mode: LocalModeState::default(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         }
     }
 }
@@ -760,6 +769,8 @@ impl PartialEq for Snapshot {
             && self.player_bot == other.player_bot
             && self.restriction_options == other.restriction_options
             && self.local_mode == other.local_mode
+            && self.gpu_turbo_active == other.gpu_turbo_active
+            && self.gpu_turbo_adapter == other.gpu_turbo_adapter
     }
 }
 
@@ -2137,6 +2148,8 @@ impl From<Db3sV2Snapshot> for Snapshot {
             teleporters: value.teleporters.into_iter().map(Into::into).collect(),
             file_teleporters: Vec::new(),
             phase_timings: value.phase_timings.into(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         }
     }
 }
@@ -2628,6 +2641,8 @@ pub struct Engine {
     #[serde(skip, default)]
     pending_gpu_collision_pairs: Option<Vec<(usize, usize)>>,
     #[serde(skip, default)]
+    gpu_turbo: Option<gpu_turbo_bridge::GpuTurboSession>,
+    #[serde(skip, default)]
     snapshot_publication_count: u64,
     #[serde(skip)]
     live_campaign: Option<live_campaign::LiveCampaignAttempt>,
@@ -2877,6 +2892,7 @@ impl Engine {
             phase_timings: PhaseTimings::default(),
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
+            gpu_turbo: None,
             snapshot_publication_count: 0,
             live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
@@ -3070,6 +3086,8 @@ impl Engine {
                 teleporters: Vec::new(),
                 file_teleporters: Vec::new(),
                 phase_timings: PhaseTimings::default(),
+                gpu_turbo_active: false,
+                gpu_turbo_adapter: None,
             },
             stats: SimulationStats::default(),
             capabilities,
@@ -3116,6 +3134,7 @@ impl Engine {
             phase_timings: PhaseTimings::default(),
             pending_gpu_render_instances: None,
             pending_gpu_collision_pairs: None,
+            gpu_turbo: None,
             snapshot_publication_count: 0,
             live_campaign: None,
             dynamic_cost_state: DynamicCostRuntimeState::default(),
@@ -4925,7 +4944,12 @@ impl Engine {
         // never a newly born occupant of a reused slot.
         self.player_bot.focus = focus.filter(|id| self.slots.get(*id).is_ok());
         self.player_bot_input.highlights = highlights;
-        self.publish_snapshot();
+        if self.is_gpu_turbo_active() {
+            // The live GPU frame owns the positions and ids until the next tick.
+            self.snapshot.player_bot.focus = self.player_bot.focus.and_then(|id| self.live_display_id(id));
+        } else {
+            self.publish_snapshot();
+        }
     }
 
     fn transfer_player_bot_focus_after_death(&mut self, id: OrganismId) {
@@ -6223,11 +6247,17 @@ impl Engine {
     }
 
     pub fn tick(&mut self) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            return self.tick_gpu_turbo(1);
+        }
         self.tick_transactional(true, false, None, NativeRedrawCadence::Off)
             .map(|_| ())
     }
 
     pub fn tick_with_trace(&mut self) -> Result<crate::CycleTrace, EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.set_gpu_turbo_mode(false)?;
+        }
         self.tick_transactional(true, true, None, NativeRedrawCadence::Off)?
             .ok_or_else(|| EngineError::Invariant("cycle tracing was not enabled".to_owned()))
     }
@@ -6251,6 +6281,10 @@ impl Engine {
         mut graph_samples: Option<&mut Vec<native_graphs::NativeGraphRecordingSample>>,
         native_redraw: NativeRedrawCadence,
     ) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.tick_gpu_turbo(count)?;
+            return Ok(());
+        }
         for index in 0..count {
             if self.campaign_paused() {
                 break;
@@ -6864,6 +6898,7 @@ impl Engine {
             phase_timings: self.phase_timings.clone(),
             pending_gpu_render_instances: self.pending_gpu_render_instances.clone(),
             pending_gpu_collision_pairs: self.pending_gpu_collision_pairs.clone(),
+            gpu_turbo: None,
             snapshot_publication_count: self.snapshot_publication_count,
             live_campaign: self.live_campaign.clone(),
         }))
@@ -6910,6 +6945,9 @@ impl Engine {
     }
 
     pub fn switch_backend(&mut self, preference: BackendPreference) -> Result<(), EngineError> {
+        if self.gpu_turbo.is_some() {
+            self.set_gpu_turbo_mode(false)?;
+        }
         let previous = self.config.backend;
         self.config.backend = preference;
         let selected = select_backend(&self.config);
@@ -7573,7 +7611,7 @@ impl Engine {
                 .unwrap_or("Unknown");
             living.push((
                 robot.phenotype.lineage_id,
-                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                self.lineage_observatory.parent(robot.phenotype.lineage_id),
                 species_name,
                 robot.program.mutation_metadata.total_mutations,
                 robot.program.dna.blocks().len(),
@@ -7590,11 +7628,10 @@ impl Engine {
                 EngineError::Invariant(format!(
                     "No saved DB3S checkpoint found for milestone #{milestone_id}"
                 ))
-            })?
-            .to_vec();
-        let observatory = self.lineage_observatory.clone();
-        let mut restored = crate::SaveFile::decode_db3s_with_backend(&bytes, self.config.backend)?;
-        restored.lineage_observatory = observatory;
+            })?;
+        let mut restored = crate::SaveFile::decode_db3s_with_backend(bytes, self.config.backend)?;
+        restored.lineage_observatory = std::mem::take(&mut self.lineage_observatory);
+        restored.lineage_observatory.rewind_to(restored.tick);
         restored.publish_snapshot();
         *self = restored;
         Ok(())
@@ -7981,7 +8018,7 @@ impl Engine {
             let ids = self.lineage_observatory.evaluate_organism(
                 tick,
                 robot.phenotype.lineage_id,
-                (robot.identity.parent_absolute_id != 0).then_some(robot.identity.parent_absolute_id),
+                self.lineage_observatory.parent(robot.phenotype.lineage_id),
                 species_name,
                 OrganismId::new(slot as u32, generation),
                 &robot.program.dna,
@@ -7990,12 +8027,13 @@ impl Engine {
             newly_unlocked.extend(ids);
         }
 
-        if let Some(&first_id) = newly_unlocked.first()
+        if !newly_unlocked.is_empty()
             && let Ok(bytes) = crate::SaveFile::encode(self)
         {
+            let checkpoint: std::sync::Arc<[u8]> = bytes.into();
             for id in newly_unlocked {
                 self.lineage_observatory
-                    .attach_checkpoint(id, if id == first_id { bytes.clone() } else { bytes.clone() });
+                    .attach_shared_checkpoint(id, checkpoint.clone());
             }
         }
     }
@@ -13850,12 +13888,7 @@ impl Engine {
                 feeding.delta * tide_factor
             } else {
                 let sample = crate::biomes::sample_biomes(&self.biomes, organism.kinematics.position);
-                let scaled = if sample.has_light_or_thermal_zones {
-                    feeding.delta * tide_factor * sample.light_multiplier
-                } else {
-                    feeding.delta * tide_factor
-                };
-                scaled + sample.thermal_energy
+                sample.plant_delta(feeding.delta * tide_factor, self.live_campaign.is_some())
             };
             let (energy_gain, body_gain) = if native {
                 organism
@@ -15315,6 +15348,13 @@ impl Engine {
         definition.custom_skin = false;
         let new_species = self.register_species(definition);
         let definition = self.species[new_species.0 as usize].clone();
+        // Parent cell numbers and family IDs use separate namespaces.
+        self.lineage_observatory.register_lineage(
+            definition.lineage_id,
+            Some(self.species[source_species.0 as usize].lineage_id),
+            &definition.name,
+            self.tick,
+        );
         if let Ok(organism) = self.slots.get_mut(id) {
             organism.identity.species = new_species;
             organism.identity.species_file = definition.name.clone();
@@ -15590,6 +15630,8 @@ impl Engine {
             file_teleporters: self.file_teleporters.clone(),
             phase_timings: self.phase_timings.clone(),
             local_mode: self.local_mode.presentation(),
+            gpu_turbo_active: false,
+            gpu_turbo_adapter: None,
         };
         self.snapshot_publication_count += 1;
     }

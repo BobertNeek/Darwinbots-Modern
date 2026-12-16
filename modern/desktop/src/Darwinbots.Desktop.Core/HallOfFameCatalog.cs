@@ -11,7 +11,11 @@ public sealed record HallOfFameSpecimen(
     string Summary,
     string RpnTrickExplanation,
     string? BundledFileRelativePath,
-    string FallbackDna);
+    string FallbackDna)
+{
+    public int? FounderEnergy { get; init; }
+    public int ReleaseEnergy => FounderEnergy ?? (IsVegetable ? 7_000 : 5_000);
+}
 
 /// <summary>
 /// Built-in Hall of Fame Bestiary bundling classic historical Darwinbots 2 specimens

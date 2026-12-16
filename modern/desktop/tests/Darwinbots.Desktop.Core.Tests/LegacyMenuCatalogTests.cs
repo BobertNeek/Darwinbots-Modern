@@ -15,7 +15,7 @@ public sealed class LegacyMenuCatalogTests
             Assert.False(Enum.IsDefined(typeof(LegacyCommandId), retired));
         Assert.DoesNotContain(LegacyMenuCatalog.FlattenLeaves(),
             item => item.Label.Contains("internet", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(new[] { "SPECIES", "GENERAL", "PHYSICS AND COSTS", "MUTATIONS", "RESTART AND LEAGUE" },
+        Assert.Equal(new[] { "Species", "General", "Physics & Costs", "Mutations", "Restart & League" },
             SimulationSettingsWorkflow.Tabs.Select(tab => tab.Header));
     }
 

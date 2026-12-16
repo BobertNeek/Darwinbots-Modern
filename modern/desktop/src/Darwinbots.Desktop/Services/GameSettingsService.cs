@@ -27,7 +27,6 @@ public sealed record DisplayPreferences
 public sealed record GraphicsPreferences
 {
     public GraphicsPresetOption Preset { get; init; } = GraphicsPresetOption.High;
-    public bool BioLabHudByDefault { get; init; } = true;
     public bool OrganicMicroscopy { get; init; } = true;
     public bool AmbientWaterMotion { get; init; } = true;
     public bool ShowShotImpacts { get; init; } = true;
@@ -193,10 +192,7 @@ public static class GamePreferences
     public static AccessibilityPreferences Accessibility => _current.Accessibility;
     public static IReadOnlyList<KeyBindingEntry> KeyBindings => _current.KeyBindings;
 
-    public static string ConfigFilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Darwinbots Modern",
-        "game-settings.json");
+    public static string ConfigFilePath => Path.Combine(AvaloniaDesktopStorageService.DefaultProfileDirectory(), "game-settings.json");
 
     public static event Action? Changed;
 
@@ -344,7 +340,7 @@ public static class GamePreferences
             foreach (var def in defaults)
             {
                 var found = parsed.KeyBindings?.FirstOrDefault(b => b.Id == def.Id);
-                merged.Add(found ?? def);
+                merged.Add(found is null ? def : found with { Category = def.Category, Action = def.Action });
             }
             return parsed with
             {
@@ -371,6 +367,8 @@ public static class GamePreferences
                 },
                 Interface = parsed.Interface with
                 {
+                    // A former layout name can still be present in an existing preferences file.
+                    HudPreset = parsed.Interface.HudPreset == HudPresetOption.Minimal ? HudPresetOption.Minimal : HudPresetOption.FullBioLab,
                     HudOpacityPercent = Math.Clamp(parsed.Interface.HudOpacityPercent, 40, 100),
                     UiScalePercent = Math.Clamp(parsed.Interface.UiScalePercent, 85, 125),
                 },
@@ -446,13 +444,15 @@ public static class GamePreferences
         new("zoom_in", "Camera", "Zoom In", Key.OemPlus, KeyModifiers.None, Key.Add),
         new("zoom_out", "Camera", "Zoom Out", Key.OemMinus, KeyModifiers.None, Key.Subtract),
         new("auto_director", "Camera", "Toggle Auto-Cam", Key.A),
-        new("toggle_hud", "Interface", "Toggle Bio-Lab HUD / Classic Lab", Key.H),
+        new("toggle_hud", "Interface", "Hide / Show pond controls", Key.H),
         new("open_settings", "Interface", "Open Game Settings", Key.F4, KeyModifiers.None, Key.G, KeyModifiers.Control | KeyModifiers.Shift),
         new("mute_audio", "Audio", "Mute / Unmute All Audio", Key.M),
-        new("tool_select", "Dish Tools", "Select / Pan Cursor", Key.D1),
-        new("tool_nutrients", "Dish Tools", "Nutrient Dropper Tool", Key.D2),
-        new("tool_mutagen", "Dish Tools", "Mutagen Radiation Brush", Key.D3),
-        new("tool_barrier", "Dish Tools", "Quarantine Barrier Tool", Key.D4),
-        new("open_workshop", "Lab Modules", "Open Bot Workshop", Key.W, KeyModifiers.Control),
+        new("field_guide", "Interface", "Open field guide", Key.F1),
+        new("tool_select", "Pond tools", "Inspect and pan", Key.D1),
+        new("tool_nutrients", "Pond tools", "Feed", Key.D2),
+        new("tool_mutagen", "Pond tools", "Mutate", Key.D3),
+        new("tool_barrier", "Pond tools", "Barrier", Key.D4),
+        new("tool_habitat", "Pond tools", "Habitat and portals", Key.D5),
+        new("open_workshop", "Pond tools", "Build a founder", Key.W, KeyModifiers.Control, Key.D6),
     ];
 }

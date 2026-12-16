@@ -5,14 +5,14 @@
              x:Class="Darwinbots.Desktop.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <SolidColorBrush x:Key="WindowBrush" Color="#2C343A" />
-    <SolidColorBrush x:Key="HeaderBrush" Color="#343D44" />
-    <SolidColorBrush x:Key="ToolbarBrush" Color="#434E57" />
-    <SolidColorBrush x:Key="PanelBrush" Color="#3A444C" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#566570" />
-    <SolidColorBrush x:Key="TextBrush" Color="#F1F5F7" />
-    <SolidColorBrush x:Key="MutedBrush" Color="#BCC8D0" />
-    <SolidColorBrush x:Key="FieldBrush" Color="#262E34" />
+    <SolidColorBrush x:Key="WindowBrush" Color="#081E21" />
+    <SolidColorBrush x:Key="HeaderBrush" Color="#0A272A" />
+    <SolidColorBrush x:Key="ToolbarBrush" Color="#103235" />
+    <SolidColorBrush x:Key="PanelBrush" Color="#102D30" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#385F59" />
+    <SolidColorBrush x:Key="TextBrush" Color="#F5F6EC" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#B4D0C6" />
+    <SolidColorBrush x:Key="FieldBrush" Color="#06191C" />
     <SolidColorBrush x:Key="AccentCyanBrush" Color="#6DC2B3" />
     <SolidColorBrush x:Key="AccentEmeraldBrush" Color="#4CA378" />
     <SolidColorBrush x:Key="AccentAmberBrush" Color="#DFA053" />
@@ -60,6 +60,7 @@
     <FluentTheme DensityStyle="Compact" />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <Style Selector="Window">
+      <Setter Property="Icon" Value="avares://Darwinbots.Desktop/Assets/Microscopy/Darwinbots.ico" />
       <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>

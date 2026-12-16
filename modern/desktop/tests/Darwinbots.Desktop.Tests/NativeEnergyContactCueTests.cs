@@ -40,6 +40,8 @@ public sealed class NativeEnergyContactCueTests
             {
                 FixedRatio = true, ShowSelectedVision = false, ShowMovementVectors = false,
                 ShowResourceGauges = false, ShowDeathPoffs = false, AmbientWaterMotion = false,
+                // Compare the impact with the next tick without animating the underlying membrane.
+                DisableCellPulse = true,
             };
             var window = new Window { Content = view, Width = width, Height = height };
             using var frame = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));

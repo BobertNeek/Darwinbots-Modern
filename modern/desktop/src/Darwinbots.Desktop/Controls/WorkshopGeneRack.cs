@@ -20,7 +20,6 @@ public sealed class WorkshopGeneRack : StackPanel
     private readonly SettingSlider _solarTarget, _solarRate;
     private readonly SettingSlider _virusGeneSlot, _virusProximity;
 
-    // 10 new 5th-grade cellular power controls
     private readonly SettingSlider _hairDensity;
     private readonly CheckBox _hairPullFood;
     private readonly ComboBox _scentDropKind;
@@ -45,17 +44,22 @@ public sealed class WorkshopGeneRack : StackPanel
     public WorkshopGeneRack()
     {
         Spacing = 6;
-        Children.Add(new TextBlock { Text = "Snap-in cell powers & genes", FontSize = 15, FontWeight = FontWeight.SemiBold });
+        var title = new TextBlock { Text = "Genes", FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var filter = new Grid { ColumnDefinitions = new("*,Auto"), Children = { title, Category } };
+        Grid.SetColumn(Category, 1);
+        AutomationProperties.SetName(Category, "Show genes");
+        Children.Add(filter);
         Children.Add(new TextBlock
         {
-            Text = "Pick body parts and powers like building a creature! Body parts (tails, swim hairs, harpoons, air bubbles) work right alongside any starter; big hunting or swimming cards swap out the starter's basic AI.",
+            Text = "Check a gene to add it. Open its name to tune it.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
             Opacity = 0.85,
         });
+        Children.Add(EmptySelection);
 
-        // ── MOVE & SWIM ───────────────────────────────────────────────────────
-        AddSectionHeader("MOVE & SWIM");
+        // ── MOVEMENT ───────────────────────────────────────────────────────
+        AddSectionHeader("MOVEMENT");
 
         _flagPreset = Choice("FlagellaPreset", "Tail layout preset",
         [
@@ -90,8 +94,8 @@ public sealed class WorkshopGeneRack : StackPanel
         };
         _flagella = AddCard(
             "Flagella",
-            "Tail Swimmers (Flagella)",
-            "Grow 1–6 real swimming tails anywhere on your cell! Back tails boost speed, side tails make you curve and turn, and works with every swimming gene.",
+            "Flagella",
+            "Grow one to six tails. Rear tails add thrust. Side tails steer.",
             Field("Tail layout preset", _flagPreset),
             Field("How many tails (1–6)", _flagCount),
             Field("Where to put them (0 = back, +314 = right side, -314 = left side, 628 = front)", _flagAngle),
@@ -102,8 +106,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _hairPullFood = OptionCheck("HairPullFood", "Turn on Food Puller (gently pulls nearby food right toward your mouth)", true);
         _swimHairs = AddCard(
             "SwimHairs",
-            "Tiny Swim Hairs & Food Puller",
-            "Covers your edge in wiggly little hairs for snappy grip in thick water—and can vacuum nearby food cells toward your mouth!",
+            "Cilia",
+            "Beat tiny hairs to swim in thick water or pull food closer.",
             Field("Hair thickness (1 = light, 3 = thick fringe)", _hairDensity),
             _hairPullFood);
 
@@ -111,8 +115,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _bubbleOnlyWhenHungry = OptionCheck("BubbleOnlyWhenHungry", "Only inflate bubbles to float up when hungry", false);
         _airBubbles = AddCard(
             "AirBubbles",
-            "Air Bubbles (Float & Dive)",
-            "Pumps shiny air bubbles inside your cell to float up toward bright sunlight at the top of the pond, or deflate to sink down.",
+            "Buoyancy",
+            "Inflate air pockets to rise. Release the air to sink.",
             Field("How big to fill air bubbles (5–100)", _bubbleLevel),
             _bubbleOnlyWhenHungry);
 
@@ -120,8 +124,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _turn = Setting("CruiseTurn", "Turning speed", 1, 140, 35);
         _cruise = AddCard(
             "Cruise",
-            "Explore & Turn Toward Motion",
-            "Swims around open water and steers toward any cell spotted out of the corner of its eye.",
+            "Cruising",
+            "Swim ahead and turn toward movement at the edge of sight.",
             Field("Swimming speed", _cruiseThrust),
             Field("How fast to turn toward movement", _turn));
 
@@ -136,22 +140,22 @@ public sealed class WorkshopGeneRack : StackPanel
         _fleeTurn = Setting("FleeTurn", "Turn-away angle", 60, 628, 314);
         _flee = AddCard(
             "Flee",
-            "Run Away From Bigger Cells",
-            "Spins away and bursts forward at top speed when hurt or facing a bigger predator.",
+            "Escape response",
+            "Turn away and sprint when hurt or facing a larger stranger.",
             Field("When to run away", _fleeTrigger),
             Field("Escape sprint speed", _fleeThrust),
             Field("How far to turn (314 = quarter turn, 628 = full U-turn)", _fleeTurn));
 
-        // ── HUNT & EAT ────────────────────────────────────────────────────────
-        AddSectionHeader("HUNT & EAT");
+        // ── FEEDING ────────────────────────────────────────────────────────
+        AddSectionHeader("FEEDING");
 
         _huntProximity = Setting("HuntProximity", "Bite range (higher = closer)", 1, 32_000, 50);
         _shot = Choice("HuntShot", "Bite style", ["Drain energy (-1)", "Chomp body mass (-6)"]);
         _approach = Setting("HuntApproach", "Chase speed", 0, 60, 30);
         _hunt = AddCard(
             "Hunt",
-            "Chase & Bite Nearby Food",
-            "Locks onto a target ahead, matches its speed, zooms in, and fires feeding bites when close.",
+            "Hunting",
+            "Close in on a target and fire a feeding shot when it comes within reach.",
             Field("How close before biting (higher = closer)", _huntProximity),
             Field("Bite style", _shot),
             Field("Chase speed", _approach));
@@ -161,8 +165,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _harpoonDist = Setting("HarpoonDist", "Fire range (center eye)", 5, 200, 28);
         _harpoon = AddCard(
             "Harpoon",
-            "Sticky Harpoon (Hook & Pull)",
-            "Fires a barbed grappling dart that hooks a passing target and yanks it straight into biting range!",
+            "Hook and pull",
+            "Pull another cell into feeding range.",
             Field("Harpoon yank power (10–100)", _harpoonPower),
             Field("Aim angle offset (0 = straight ahead)", _harpoonOffset),
             Field("How close target must be to fire", _harpoonDist));
@@ -170,17 +174,17 @@ public sealed class WorkshopGeneRack : StackPanel
         _armAngle = Setting("ArmAngle", "Arm reach direction (0 = straight ahead)", -628, 628, 0);
         _stretchyArm = AddCard(
             "StretchyArm",
-            "Stretchy Arm (Grab & Crawl)",
-            "Stretches your soft body out into a grabby arm that slows bumped prey and siphons extra energy up close.",
+            "Grasping arm",
+            "Slow prey on contact and draw energy at close range.",
             Field("Which way the arm reaches (0 = front, ±314 = side)", _armAngle));
 
         _solarThief = AddCard(
             "SolarThief",
-            "Solar Thief (Steal Plant Power)",
-            "Whenever you bite a green plant, you steal some of its solar blobs so your hunter makes free bonus sunlight energy!",
+            "Chloroplast theft",
+            "Take chloroplasts from plants as you feed.",
             new TextBlock
             {
-                Text = "Stolen green solar blobs appear inside your cell and generate extra energy whenever the sun is shining.",
+                Text = "Stolen chloroplasts work in sunlight and fade over time.",
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 11.5,
                 Opacity = 0.85,
@@ -190,13 +194,13 @@ public sealed class WorkshopGeneRack : StackPanel
         _transfer = Setting("TieTransfer", "Energy per tick", 1, 1_000, 100);
         _tie = AddCard(
             "Tie",
-            "Linking Ties (Drain or Share)",
-            "Shoots a living rope to latch onto another cell—either draining energy like a leech or sharing food as a multi-cell team.",
+            "Energy tie",
+            "Connect to another cell to drain or share energy.",
             Field("What the link does", _tieMode),
             Field("Energy moved each tick", _transfer),
             new TextBlock
             {
-                Text = "Tip: Ties automatically avoid draining family even if Protect Your Family is turned off.",
+                Text = "Draining ties spare family even without kin recognition.",
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 11,
                 Opacity = 0.8,
@@ -206,20 +210,20 @@ public sealed class WorkshopGeneRack : StackPanel
         _solarRate = Setting("SolarRate", "Growth speed", 10, 320, 120);
         _solar = AddCard(
             "Solar",
-            "Grow Solar Blobs (Make Sunlight Food)",
-            "Grows green solar blobs to make free energy from light—lets any swimmer or hunter live partly like a plant.",
+            "Photosynthesis",
+            "Grow chloroplasts to collect energy from light.",
             Field("Target solar blobs", _solarTarget),
             Field("How fast to grow them", _solarRate));
 
-        // ── SURVIVE & DEFEND ──────────────────────────────────────────────────
-        AddSectionHeader("SURVIVE & DEFEND");
+        // ── DEFENSE ──────────────────────────────────────────────────
+        AddSectionHeader("DEFENSE");
 
         _sleepBelow = Setting("SleepBelow", "Curl up when energy drops below", 100, 15_000, 1_400);
         _wakeAbove = Setting("WakeAbove", "Wake up once energy reaches", 200, 24_000, 2_800);
         _hibernation = AddCard(
             "Hibernation",
-            "Hibernation Shell (Sleep Through Famine)",
-            "Curls into a tough amber resting pod when starving—saves huge energy until food or sunlight returns.",
+            "Dormancy",
+            "Slow your metabolism when energy runs low.",
             Field("Go to sleep below energy", _sleepBelow),
             Field("Wake back up above energy", _wakeAbove));
 
@@ -228,8 +232,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _reserve = Setting("ArmorReserve", "Only build when energy is above", 100, 24_000, 3000);
         _armor = AddCard(
             "Armor",
-            "Hard Shell & Slippery Slime",
-            "Grows tough armor plates that block bites and a gooey slime coat that stops harpoons, ties, and viruses.",
+            "Shell and slime",
+            "Shell absorbs bites. Slime helps block ties and viral shots.",
             Field("Hard shell armor target", _shell),
             Field("Slippery slime coat target", _slime),
             Field("Keep at least this much energy first", _reserve));
@@ -240,8 +244,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _fireVenom = OptionCheck("FireVenomToggle", "Shoot dizzying venom darts at close strangers", true);
         _venomPoison = AddCard(
             "VenomPoison",
-            "Venom Darts & Poison Skin",
-            "Makes bitter poison skin that hurts predators who bite you, plus venom darts to scramble close attackers.",
+            "Venom and poison",
+            "Disrupt other cells when you fire or when they bite.",
             Field("Poison skin reserve", _poisonTarget),
             Field("Venom dart reserve", _venomTarget),
             Field("Keep at least this much energy first", _toxinReserve),
@@ -252,8 +256,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _disguiseCopyColor = OptionCheck("DisguiseCopyColor", "Color Disguise: copy the color of the closest cell", true);
         _glowDisguise = AddCard(
             "GlowDisguise",
-            "Glow Flash & Color Disguise",
-            "Flashes bright light to spook and shove back close attackers, and copies nearby cell colors to blend in!",
+            "Flash and camouflage",
+            "Flash to push attackers away or copy a neighbor’s color.",
             Field("Flash power (30+ pushes attackers back)", _glowPower),
             _glowOnlyWhenHurt,
             _disguiseCopyColor);
@@ -263,8 +267,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _bodyTransfer = Setting("BodyTransfer", "Save/burn speed", 10, 500, 80);
         _bodyStore = AddCard(
             "BodyStore",
-            "Fat Energy Bank (Save For Later)",
-            "Saves extra food as sturdy body size during good times, then burns it back into energy if you start starving.",
+            "Energy reserves",
+            "Store surplus energy in body mass. Draw on it when food runs out.",
             Field("Save into body when energy is above", _bodyStoreAbove),
             Field("Burn back into energy when below", _bodyBurnBelow),
             Field("Conversion speed", _bodyTransfer));
@@ -272,12 +276,12 @@ public sealed class WorkshopGeneRack : StackPanel
         _wasteThreshold = Setting("WasteThreshold", "Dump trash above", 20, 390, 150);
         _wasteFlush = AddCard(
             "WasteFlush",
-            "Flush Out Trash (Stay Smart)",
-            "Spits out built-up cell trash before it hits 400 and starts scrambling your cell's brain!",
+            "Waste removal",
+            "Expel waste before it interferes with other genes.",
             Field("Spit out trash when level passes", _wasteThreshold));
 
-        // ── TEAMWORK & TRICKS ─────────────────────────────────────────────────
-        AddSectionHeader("TEAMWORK & TRICKS");
+        // ── COOPERATION ─────────────────────────────────────────────────
+        AddSectionHeader("COOPERATION");
 
         _scentDropKind = Choice("ScentDropKind", "Scent trail to drop",
         [
@@ -291,8 +295,8 @@ public sealed class WorkshopGeneRack : StackPanel
         _smellAvoidDanger = OptionCheck("SmellAvoidDanger", "Steer away from Danger Scent puffs", true);
         _smellTrails = AddCard(
             "SmellTrails",
-            "Smell & Scent Trails",
-            "Drops glowing scent puffs as you swim and lets your cell sniff out food trails or dodge danger clouds—even behind you!",
+            "Scent trails",
+            "Leave chemical signals, follow food or avoid danger.",
             Field("Scent to leave behind", _scentDropKind),
             _smellFollowFood,
             _smellAvoidDanger);
@@ -300,36 +304,38 @@ public sealed class WorkshopGeneRack : StackPanel
         _packMinFriends = Setting("PackMinFriends", "Friends needed to lock into a nest", 2, 12, 2);
         _packNest = AddCard(
             "PackNest",
-            "Pack Sense & Sticky Nest",
-            "Counts nearby family friends and locks together in a tough sticky slime nest whenever the pack huddles up!",
+            "Colony nest",
+            "Form a protective layer of slime when relatives gather.",
             Field("How many nearby friends before locking down", _packMinFriends));
 
-        _familyMode = Choice("FamilyMode", "How to spot family", ["Match eye gene count", "Secret team password"]);
-        _signal = Setting("FamilySignal", "Secret team password", 1, 32_000, 1897);
+        _familyMode = Choice("FamilyMode", "How to spot family", ["Match eye gene count", "Family signal"]);
+        _signal = Setting("FamilySignal", "Family signal", 1, 32_000, 1897);
         _signal.IsEnabled = false;
         _familyMode.SelectionChanged += (_, _) => _signal.IsEnabled = _familyMode.SelectedIndex == 1;
         _family = AddCard(
             "Family",
-            "Protect Your Family",
-            "Stops your cells from accidentally biting their own children by matching eyes or broadcasting a secret team number.",
+            "Kin recognition",
+            "Identify family by eye genes or a shared signal. Spare them when hunting.",
             Field("How to spot family", _familyMode),
-            Field("Secret team number", _signal));
+            Field("Family signal", _signal));
 
         _buddyGeneSlot = Setting("BuddyGeneSlot", "Which gene number to share", 1, 12, 1);
         _geneBuddy = AddCard(
             "GeneBuddy",
-            "Gene Buddy (Share Best Gene)",
-            "Kindly copies one of your genes into touching family friends without hurting them—spreading good upgrades across the pack!",
+            "Gene sharing",
+            "Copy one of your genes to a relative on contact.",
             Field("Gene slot to share (1 = first gene)", _buddyGeneSlot));
 
         _virusGeneSlot = Setting("VirusGeneSlot", "Which gene number to shoot", 1, 12, 1);
         _virusProximity = Setting("VirusProximity", "Shooting distance (higher = closer)", 5, 200, 45);
         _virus = AddCard(
             "Virus",
-            "Gene Virus (Infect Strangers)",
-            "Packs one of your genes into a viral shot and injects it into passing strangers to hijack their DNA!",
+            "Viral transfer",
+            "Pass one gene to a stranger in a viral shot.",
             Field("Gene slot to pack (1 = first gene)", _virusGeneSlot),
             Field("How close before shooting", _virusProximity));
+        Category.SelectionChanged += (_, _) => FilterCards();
+        FilterCards();
     }
 
     internal event EventHandler? RecipeChanged;
@@ -459,7 +465,7 @@ public sealed class WorkshopGeneRack : StackPanel
             _glowOnlyWhenHurt.IsChecked = rack?.GlowDisguise?.FlashOnlyWhenHurt ?? true;
             _disguiseCopyColor.IsChecked = rack?.GlowDisguise?.CopyNeighborColor ?? true;
         }
-        finally { _restoring = false; }
+        finally { _restoring = false; FilterCards(); }
     }
 
     private CheckBox OptionCheck(string name, string text, bool isChecked)
@@ -469,8 +475,21 @@ public sealed class WorkshopGeneRack : StackPanel
         return box;
     }
 
-    private Grid? _activeSectionGrid;
-    private int _activeSectionCount;
+    internal ComboBox Category { get; } = new()
+    {
+        Name = "GeneCategory", Width = 182, ItemsSource = new[] { "All genes", "Equipped", "Movement", "Feeding", "Defense", "Cooperation" },
+        SelectedIndex = 0,
+    };
+    private TextBlock EmptySelection { get; } = new()
+    {
+        Text = "No optional genes yet. Choose a category to add one.",
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12),
+    };
+
+    private sealed record Card(CheckBox Include, Border Body);
+    private sealed record Section(TextBlock Label, Grid Grid, List<Card> Cards);
+    private readonly List<Section> _sections = [];
+    private int _columns = 2;
 
     private void AddSectionHeader(string title)
     {
@@ -485,14 +504,44 @@ public sealed class WorkshopGeneRack : StackPanel
         };
         label.Classes.Add("section");
         Children.Add(label);
-        _activeSectionGrid = new Grid
+        var grid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, RowSpacing = 7 };
+        _sections.Add(new Section(label, grid, []));
+        Children.Add(grid);
+    }
+
+    internal void SetCompact(bool compact)
+    {
+        var columns = compact ? 1 : 2;
+        if (columns == _columns) return;
+        _columns = columns;
+        foreach (var section in _sections) section.Grid.ColumnDefinitions = new(compact ? "*" : "*,*");
+        FilterCards();
+    }
+
+    private void FilterCards()
+    {
+        // Reflow the existing controls. Moving between categories must never discard an edit.
+        var filter = Category.SelectedIndex;
+        var visible = 0;
+        for (var i = 0; i < _sections.Count; i++)
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            ColumnSpacing = 6,
-            RowSpacing = 5,
-        };
-        _activeSectionCount = 0;
-        Children.Add(_activeSectionGrid);
+            var section = _sections[i];
+            var grid = section.Grid;
+            var position = 0;
+            grid.RowDefinitions.Clear();
+            foreach (var card in section.Cards)
+            {
+                card.Body.IsVisible = filter <= 0 || filter == i + 2 || (filter == 1 && card.Include.IsChecked == true);
+                if (!card.Body.IsVisible) continue;
+                if (position % _columns == 0) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                Grid.SetColumn(card.Body, position % _columns);
+                Grid.SetRow(card.Body, position / _columns);
+                position++;
+            }
+            grid.IsVisible = section.Label.IsVisible = position > 0;
+            visible += position;
+        }
+        EmptySelection.IsVisible = visible == 0;
     }
 
     private CheckBox AddCard(string key, string title, string summary, params Control[] fields)
@@ -526,6 +575,7 @@ public sealed class WorkshopGeneRack : StackPanel
         include.IsCheckedChanged += (_, _) =>
         {
             fieldsPanel.IsEnabled = include.IsChecked == true;
+            if (!_restoring && Category.SelectedIndex == 1) FilterCards();
             Changed();
         };
 
@@ -535,20 +585,9 @@ public sealed class WorkshopGeneRack : StackPanel
         var border = new Border { Child = body, Padding = new Thickness(7, 5), CornerRadius = new CornerRadius(7), VerticalAlignment = VerticalAlignment.Top };
         border.Classes.Add("panel");
 
-        if (_activeSectionGrid is not null)
-        {
-            var row = _activeSectionCount / 2;
-            var col = _activeSectionCount % 2;
-            if (col == 0) _activeSectionGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            Grid.SetRow(border, row);
-            Grid.SetColumn(border, col);
-            _activeSectionGrid.Children.Add(border);
-            _activeSectionCount++;
-        }
-        else
-        {
-            Children.Add(border);
-        }
+        var section = _sections[^1];
+        section.Cards.Add(new(include, border));
+        section.Grid.Children.Add(border);
         return include;
     }
 

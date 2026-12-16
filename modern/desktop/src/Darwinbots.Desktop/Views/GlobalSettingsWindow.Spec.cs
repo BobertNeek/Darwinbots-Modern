@@ -21,6 +21,43 @@ namespace Darwinbots.Desktop.Views;
 /// </summary>
 public sealed partial class GlobalSettingsWindow
 {
+    private bool _playerSettings;
+
+    internal GlobalSettingsWindow ForPond(Size available)
+    {
+        _playerSettings = true;
+        AdvancedMutationTab.IsVisible = LeagueTab.IsVisible = EvolutionTab.IsVisible = false;
+        CompatibilitySettings.IsVisible = EngineSettings.IsVisible = false;
+        MinWidth = 700;
+        MinHeight = 440;
+        Width = Math.Clamp(available.Width - 20, MinWidth, Width);
+        Height = Math.Clamp(available.Height - 36, MinHeight, Height);
+        SizeChanged += (_, e) => UpdatePondLayout(e.NewSize.Width);
+        UpdatePondLayout(Width);
+        return this;
+    }
+
+    private void UpdatePondLayout(double width)
+    {
+        var details = width >= 990;
+        SettingDetails.IsVisible = SettingsFooter.IsVisible = details;
+        SettingsBody.ColumnDefinitions[1].Width = new GridLength(details ? 264 : 0);
+        SettingsBody.ColumnSpacing = details ? 14 : 0;
+        SettingsHint.Text = details ? "Q and E switch tabs. Hover over a setting to see what it changes."
+            : "Q and E switch tabs. Save to keep your changes.";
+    }
+
+    private void ChangeTab(int direction)
+    {
+        for (var step = 1; step <= Tabs.ItemCount; ++step)
+        {
+            var index = (Tabs.SelectedIndex + Tabs.ItemCount + step * direction) % Tabs.ItemCount;
+            if (Tabs.Items[index] is not TabItem { IsVisible: true, IsEnabled: true }) continue;
+            Tabs.SelectedIndex = index;
+            break;
+        }
+    }
+
     private GameSettingsDocument _initialGameDoc = GamePreferences.Snapshot;
     private GameSettingsDocument _workingGameDoc = GamePreferences.Snapshot;
     private string _initialGameDocJson = string.Empty;
@@ -41,7 +78,6 @@ public sealed partial class GlobalSettingsWindow
     {
         _initialGameDoc = GamePreferences.Snapshot;
         _workingGameDoc = _initialGameDoc;
-        ConfigPathHint.Text = GamePreferences.ConfigFilePath;
 
         PopulateMonitorDropdown();
         DisplayResolutionBox.ItemsSource = ResolutionChoices;
@@ -110,7 +146,6 @@ public sealed partial class GlobalSettingsWindow
 
         // Graphics
         GraphicsPresetBox.SelectedIndex = (int)doc.Graphics.Preset;
-        BioLabHudDefault.IsChecked = doc.Graphics.BioLabHudByDefault;
         OrganicMicroscopy.IsChecked = doc.Graphics.OrganicMicroscopy;
         AmbientWaterMotion.IsChecked = doc.Graphics.AmbientWaterMotion;
         ShowShotImpactsPref.IsChecked = doc.Graphics.ShowShotImpacts;
@@ -150,7 +185,7 @@ public sealed partial class GlobalSettingsWindow
         InvertPanToggle.IsChecked = doc.Mouse.InvertPanDrag;
 
         // Interface (HUD)
-        HudPresetBox.SelectedIndex = (int)doc.Interface.HudPreset;
+        HudPresetBox.SelectedIndex = doc.Interface.HudPreset == HudPresetOption.Minimal ? 1 : 0;
         HudOpacitySlider.Value = doc.Interface.HudOpacityPercent;
         HudOpacityLabel.Text = $"{doc.Interface.HudOpacityPercent}%";
         UiScaleSlider.Value = doc.Interface.UiScalePercent;
@@ -220,7 +255,7 @@ public sealed partial class GlobalSettingsWindow
                 return;
             }
             _syncingPreset = true;
-            var preset = GraphicsPreferences.FromPreset(chosen) with { BioLabHudByDefault = BioLabHudDefault.IsChecked == true };
+            var preset = GraphicsPreferences.FromPreset(chosen);
             _workingGameDoc = _workingGameDoc with { Graphics = preset };
             LoadGameDocIntoControls(_workingGameDoc);
             _syncingPreset = false;
@@ -238,7 +273,6 @@ public sealed partial class GlobalSettingsWindow
                 Graphics = new GraphicsPreferences
                 {
                     Preset = GraphicsPresetOption.Custom,
-                    BioLabHudByDefault = BioLabHudDefault.IsChecked == true,
                     OrganicMicroscopy = OrganicMicroscopy.IsChecked == true,
                     AmbientWaterMotion = AmbientWaterMotion.IsChecked == true,
                     ShowShotImpacts = ShowShotImpactsPref.IsChecked == true,
@@ -249,7 +283,6 @@ public sealed partial class GlobalSettingsWindow
                 },
             });
         }
-        BioLabHudDefault.IsCheckedChanged += (_, _) => PushGfxSubToggle();
         OrganicMicroscopy.IsCheckedChanged += (_, _) => PushGfxSubToggle();
         AmbientWaterMotion.IsCheckedChanged += (_, _) => PushGfxSubToggle();
         ShowShotImpactsPref.IsCheckedChanged += (_, _) => PushGfxSubToggle();
@@ -421,16 +454,16 @@ public sealed partial class GlobalSettingsWindow
         ["ResetBindingsButton"] = ("Reset Keybindings", "Restores all Primary and Secondary keyboard shortcuts to their factory defaults.", "Applies Live"),
 
         // Tab 6: Interface (HUD) checkboxes
-        ["ShowTelemetryPillToggle"] = ("Top Transport & Telemetry Bar", "Shows or hides the floating play/pause, speed, cycle, and population bar at the top of the dish.", "Applies Live"),
-        ["ShowToolsDrawerToggle"] = ("Left Dish Tools Drawer", "Shows or hides the collapsible left Bio-Lab module drawer (DNA Workshop, Campaign, Observatory, League).", "Applies Live"),
-        ["ShowInspectorDrawerToggle"] = ("Right Specimen Inspector", "Shows or hides the right-hand organism telemetry, firing genes, and Gene Card panel.", "Applies Live"),
+        ["ShowTelemetryPillToggle"] = ("Population and speed", "Shows live population and cycles per second. Wide windows also show the cycle number.", "Applies Live"),
+        ["ShowToolsDrawerToggle"] = ("Pond tool shelf", "Show the tools under the pond. You can also bring them back from the Lab.", "Applies Live"),
+        ["ShowInspectorDrawerToggle"] = ("Cell inspector", "Click a cell to see its energy, active genes, family and gene card.", "Applies Live"),
         ["ShowContextualTipsToggle"] = ("Contextual Tooltips & Tips", "Displays helpful plain-English hints when hovering controls, tools, and DNA blocks.", "Applies Live"),
 
         // Footer buttons
         ["ResetTabButton"] = ("Reset Current Tab", "Resets only the settings on the currently open tab back to their defaults (asks for confirmation).", "Confirmation"),
         ["ResetAllButton"] = ("Reset All Settings", "Resets every Game Settings tab — Display, Graphics, Audio, Controls, HUD, and Accessibility — to defaults.", "Confirmation"),
         ["CancelButton"] = ("Cancel", "Discards unsaved previews and restores your previous settings before closing.", "Reverts Preview"),
-        ["ApplyButton"] = ("Save Settings", "Persists all settings to game-settings.json and runs a 15-second confirm check if display layout changed.", "Persists to Disk"),
+        ["ApplyButton"] = ("Save Settings", "Keeps your choices for every pond. If you change the display, confirm it within 15 seconds.", "Persists to Disk"),
     };
 
     private static readonly (string Title, string Body, string Badge)[] TabOverviewHelp =
@@ -441,7 +474,7 @@ public sealed partial class GlobalSettingsWindow
         ("Staged Evolution & Zerobots", "Configure staged survival progression, LFOR reduction steps, baseline intervals, and initial Zerobot DNA length. Hover any row to inspect it.", "Evolution Lab"),
         ("Audio Mix & Classical Score", "Balance Master, Chamber Music, Pond SFX, Ambient Hush, and UI Sounds independently with live preview and dynamic range modes.", "Applies Live"),
         ("Controls & Keybindings", "Tune camera pan/zoom feel and customize Primary & Secondary keyboard shortcuts with automatic duplicate conflict swapping.", "Applies Live"),
-        ("Interface (HUD) & Telemetry", "Choose Bio-Lab HUD presets, glass opacity, UI scale, real-time performance overlay, and background auto-save cadence.", "Applies Live"),
+        ("Interface (HUD) & Telemetry", "Adjust the size and opacity of the controls, choose which tools to show and set the autosave interval.", "Applies Live"),
         ("Accessibility & Comfort", "Enable colorblind-safe palettes, high-contrast outlines, larger UI text, photosensitivity/reduced-motion filters, and mono audio.", "Applies Live"),
     ];
 
@@ -655,12 +688,12 @@ public sealed partial class GlobalSettingsWindow
         {
             if (e.Key == Key.Q)
             {
-                Tabs.SelectedIndex = (Tabs.SelectedIndex - 1 + Tabs.ItemCount) % Tabs.ItemCount;
+                ChangeTab(-1);
                 e.Handled = true;
             }
             else if (e.Key == Key.E)
             {
-                Tabs.SelectedIndex = (Tabs.SelectedIndex + 1) % Tabs.ItemCount;
+                ChangeTab(1);
                 e.Handled = true;
             }
         }
@@ -710,7 +743,7 @@ public sealed partial class GlobalSettingsWindow
             return false;
         }
 
-        Settings = ReadSettings();
+        Settings = _playerSettings ? _originalSettings : ReadSettings();
         _initialGameDoc = _workingGameDoc;
         CaptureInitialBaselines();
         RefreshDirtyState();
@@ -758,7 +791,7 @@ public sealed partial class GlobalSettingsWindow
         var specControls = new HashSet<Control>
         {
             DisplayModeBox, DisplayMonitorBox, DisplayResolutionBox, GameplayFpsBox, BackgroundFpsBox,
-            BrightnessSlider, GraphicsPresetBox, BioLabHudDefault, OrganicMicroscopy, AmbientWaterMotion,
+            BrightnessSlider, GraphicsPresetBox, OrganicMicroscopy, AmbientWaterMotion,
             ShowShotImpactsPref, ShowVisionConesPref, ShowDeathPoffsPref, ShowResourceGaugesPref, ShowVignettePref,
         };
         foreach (var tab in new[] { MainTab, AdvancedMutationTab, LeagueTab, EvolutionTab })
@@ -986,7 +1019,7 @@ public sealed partial class GlobalSettingsWindow
         {
             case 0:
                 _workingGameDoc = _workingGameDoc with { Display = def.Display, Graphics = def.Graphics };
-                PopulateMain(legacyDef.Main);
+                if (!_playerSettings) PopulateMain(legacyDef.Main);
                 if (Owner is Window ownerWindow && IsVisible && !IsHeadless())
                     ApplyDisplayToWindow(ownerWindow, _workingGameDoc.Display);
                 break;
@@ -1023,7 +1056,7 @@ public sealed partial class GlobalSettingsWindow
         if (!await ConfirmResetAsync("Reset ALL game settings (display, graphics, audio, keybindings, HUD, and accessibility) to defaults?")) return;
         _workingGameDoc = new GameSettingsDocument();
         _specUiReady = false;
-        Populate(new GlobalSettings());
+        if (!_playerSettings) Populate(new GlobalSettings());
         LoadGameDocIntoControls(_workingGameDoc);
         GamePreferences.ApplyDocument(_workingGameDoc, persist: false);
         if (Owner is Window ownerWindow && IsVisible && !IsHeadless())

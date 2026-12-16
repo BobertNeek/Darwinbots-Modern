@@ -148,7 +148,7 @@ public sealed class World05ObstaclesMazeRenderedTests
                 editor.FindControl<NumericUpDown>("DriftY")!.Value = -3.5m;
                 editor.FindControl<ComboBox>("VisionPolicy")!.SelectedIndex = 1;
                 editor.FindControl<ComboBox>("ShotPolicy")!.SelectedIndex = 1;
-                Click(editor, editor.GetVisualDescendants().OfType<Button>().Single(button => button.Content?.ToString() == "APPLY"));
+                Click(editor, editor.GetVisualDescendants().OfType<Button>().Single(button => button.Content?.ToString() == "Apply"));
                 await WaitFor(() => engine.Calls.Contains("UpdateObstacle"));
                 await WaitFor(() => ((Darwinbots.Desktop.ViewModels.MainWindowViewModel)player.DataContext!).Status.StartsWith("SHAPE ", StringComparison.Ordinal)
                     && ((Darwinbots.Desktop.ViewModels.MainWindowViewModel)player.DataContext!).Status.EndsWith(" UPDATED", StringComparison.Ordinal));

@@ -93,6 +93,12 @@ public interface IEngineClient : IDisposable
     void DragHighlightedRobots(HighlightedRobotDrag drag) =>
         throw new NotSupportedException("This engine client does not support dragging highlighted robots.");
     OrganismKey CloneOrganism(uint slot, uint generation, float[] position);
+    OrganismKey CloneOrganismWithDna(uint slot, uint generation, float[] position, string dna)
+    {
+        var clone = CloneOrganism(slot, generation, position);
+        ReplaceDna(clone.Slot, clone.Generation, dna);
+        return clone;
+    }
     void ReplaceDna(uint slot, uint generation, string dna);
     int TagOrganismsByName(string founderName, string tag) =>
         throw new NotSupportedException("Robot tagging is unavailable in this engine client.");
@@ -120,6 +126,14 @@ public interface IEngineClient : IDisposable
     OrganismKey? ReproduceNativeRobotInfo(OrganismKey parent) =>
         throw new NotSupportedException("Native Robot Info reproduction is unavailable in this engine client.");
     void SwitchBackend(string backend);
+    void SetGpuTurboMode(bool enabled) =>
+        throw new NotSupportedException("Live GPU Turbo Mode is unavailable in this engine client.");
+    OrganismKey?[] SetGpuTurboModeAndTrack(bool enabled, IReadOnlyList<OrganismKey> track)
+    {
+        SetGpuTurboMode(enabled);
+        return track.Select(key => (OrganismKey?)key).ToArray();
+    }
+    void SyncGpuTurbo() { }
     void AddObstacle(ObstacleSnapshot obstacle);
     (int Added, Db2ShapeDriftOptions Drift)? AddNativePolarIce() => null;
     int? AddNativeSimpleMaze(bool horizontal, MazeDimensions dimensions) => null;

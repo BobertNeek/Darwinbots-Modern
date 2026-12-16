@@ -143,6 +143,21 @@ pub struct BiomeSample {
     pub toxin_waste: i32,
 }
 
+impl BiomeSample {
+    /// Sandbox tools add local light to daylight. Authored missions can instead
+    /// limit all photosynthesis to the lit patches of a dark pond.
+    pub(crate) fn plant_delta(self, daylight: f32, authored_lighting: bool) -> f32 {
+        let gain = if !self.has_light_or_thermal_zones {
+            daylight
+        } else if authored_lighting {
+            daylight * self.light_multiplier
+        } else {
+            daylight + daylight.max(0.0) * self.light_multiplier
+        };
+        gain + self.thermal_energy
+    }
+}
+
 /// Evaluates all biome zones at a given world coordinate.
 /// When no LightZone/ThermalVent exists in `zones`, `light_multiplier` defaults to 1.0
 /// so standard simulations without biome zones preserve exact classic DB2 behavior.
@@ -235,6 +250,7 @@ mod tests {
         assert_eq!(s.viscosity_multiplier, 1.0);
         assert_eq!(s.current_force, [0.0, 0.0]);
         assert_eq!(s.toxin_damage, 0);
+        assert_eq!(s.plant_delta(10.0, false), 10.0);
     }
 
     #[test]
@@ -268,6 +284,10 @@ mod tests {
         assert!(dark_void.has_light_or_thermal_zones);
         assert_eq!(dark_void.light_multiplier, 0.0);
         assert_eq!(dark_void.thermal_energy, 0.0);
+        assert_eq!(dark_void.plant_delta(10.0, true), 0.0);
+        assert_eq!(dark_void.plant_delta(10.0, false), 10.0);
+        assert_eq!(inside_light.plant_delta(10.0, false), 24.0);
+        assert_eq!(inside_light.plant_delta(-2.0, false), -2.0);
 
         let inside_vent = sample_biomes(&zones, [3000.0, 1000.0]);
         assert!(inside_vent.thermal_energy >= 29.0);

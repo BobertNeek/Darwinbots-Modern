@@ -1,0 +1,90 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fonts="using:Darwinbots.Desktop"
+        x:Class="Darwinbots.Desktop.Views.PondHomeWindow"
+        Title="Darwinbots" Width="1280" Height="800" MinWidth="720" MinHeight="520"
+        WindowStartupLocation="CenterScreen" Background="#031315" Foreground="#FAF6E7"
+        RequestedThemeVariant="Dark">
+  <Window.Styles>
+    <Style Selector="Button.home">
+      <Setter Property="Width" Value="256"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#F6F2DD"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="21,5"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="FontSize" Value="19"/>
+      <Setter Property="LetterSpacing" Value="1.6"/>
+      <Setter Property="FontFamily" Value="{x:Static fonts:DesktopFonts.Document}"/>
+    </Style>
+    <Style Selector="Button.home:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#B3184844"/>
+      <Setter Property="Foreground" Value="#C2FFDC"/>
+    </Style>
+    <Style Selector="Button.home:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="#A8F0C3"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Button#DiveButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#C4FFDE"/>
+      <Setter Property="Foreground" Value="#042C27"/>
+    </Style>
+  </Window.Styles>
+  <Grid ClipToBounds="True">
+    <Image Source="/Assets/Microscopy/pond-title.png" Stretch="UniformToFill" IsHitTestVisible="False"/>
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+          <GradientStop Color="#B3010F12" Offset="0"/>
+          <GradientStop Color="#93041316" Offset="0.29"/>
+          <GradientStop Color="#00041316" Offset="0.65"/>
+        </LinearGradientBrush>
+      </Border.Background>
+    </Border>
+    <Grid x:Name="HomeLayout" RowDefinitions="*,Auto" Margin="86,44,38,32">
+      <StackPanel x:Name="HomeChoices" Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <Viewbox x:Name="TitleMark" Width="560" HorizontalAlignment="Left" Margin="0,0,0,38" Stretch="Uniform">
+          <StackPanel Orientation="Horizontal" Spacing="19">
+            <Canvas Width="82" Height="66" VerticalAlignment="Center">
+              <Path Stroke="#AEF5CB" StrokeThickness="1.9" Data="M 13,47 C 18,25 30,14 58,14 C 65,25 48,53 19,50 Z M 17,45 C 5,43 7,60 0,59 M 58,14 Q 77,15 79,0 M 58,19 Q 70,28 81,21"/>
+              <Ellipse Canvas.Left="27" Canvas.Top="29" Width="14" Height="14" Stroke="#F6C36D" StrokeThickness="2"/>
+              <Ellipse Canvas.Left="44" Canvas.Top="21" Width="8" Height="8" Fill="#F6C36D"/>
+              <Ellipse Canvas.Left="24" Canvas.Top="24" Width="4" Height="4" Fill="#AEF5CB"/>
+              <Ellipse Canvas.Left="42" Canvas.Top="34" Width="4" Height="4" Fill="#AEF5CB"/>
+            </Canvas>
+            <Border Width="1" Height="44" Background="#DBAC65" VerticalAlignment="Center"/>
+            <TextBlock Text="DARWINBOTS" FontFamily="{x:Static fonts:DesktopFonts.Document}"
+                       FontSize="54" LetterSpacing="9" VerticalAlignment="Center" Foreground="#FCF7E6"/>
+          </StackPanel>
+        </Viewbox>
+        <Button x:Name="DiveButton" Classes="home" Click="Dive_Click" IsDefault="True"
+                Height="54" Margin="0,0,0,10" AutomationProperties.Name="Dive in">
+          <Button.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,80%">
+              <GradientStop Color="#C1FBD4" Offset="0"/>
+              <GradientStop Color="#7CE1B4" Offset="1"/>
+            </LinearGradientBrush>
+          </Button.Background>
+          <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+            <PathIcon Data="M3,1 L19,10 L3,19 Z" Foreground="#082925" Width="16" Height="17"/>
+            <TextBlock Text="DIVE IN" Foreground="#082925" FontSize="21" FontWeight="SemiBold" LetterSpacing="3"/>
+            <PathIcon x:Name="BloomMark" IsVisible="False" VerticalAlignment="Center" Margin="6,0,0,0"
+                      Width="18" Height="18" Foreground="#14543B" Data="M10,0 L16,6 L10,12 L4,6 Z M2,10 L8,16 L14,10 L14,14 L8,20 L2,14 Z"
+                      AutomationProperties.Name="First Bloom complete"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="EvolutionButton" Classes="home" Click="Evolution_Click" Content="Evolution quests"/>
+        <Button x:Name="PlayCellButton" Classes="home" Click="PlayCell_Click" Content="Play a cell"/>
+        <Button x:Name="MissionsButton" Classes="home" Click="Missions_Click" Content="Missions"/>
+        <Button x:Name="CustomButton" Classes="home" Click="Custom_Click" Content="Custom pond"/>
+        <Button x:Name="OpenButton" Classes="home" Click="Open_Click" Content="Open save"/>
+        <Button x:Name="SettingsButton" Classes="home" Click="Settings_Click" Content="Settings"/>
+        <Button x:Name="ExitButton" Classes="home" Click="Exit_Click" Content="Quit"/>
+      </StackPanel>
+      <TextBlock Grid.Row="1" x:Name="HomeMessage" Foreground="#F1C280" FontSize="14" TextWrapping="Wrap"
+                 MaxWidth="520" HorizontalAlignment="Left" AutomationProperties.LiveSetting="Polite"/>
+    </Grid>
+  </Grid>
+</Window>

@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
+using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
 
@@ -16,83 +17,56 @@ public sealed class HallOfFameWindow : Window
     private readonly SimulationSession? _session;
     private readonly Action<HallOfFameSpecimen, string>? _onExportGeneCard;
     private readonly ListBox _specimenList = new() { Name = "HallOfFameList" };
-    private readonly TextBlock _nameText = new() { FontSize = 22, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#F1F5F7")) };
-    private readonly TextBlock _metaText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#7ED0C1")) };
-    private readonly TextBlock _summaryText = new() { FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#E6EEF2")), TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _rpnTrickText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#D5E0E6")), TextWrapping = TextWrapping.Wrap };
-    private readonly RpnCodeEditor _codeView = new() { Name = "HallOfFameCodeView", IsReadOnly = true, MinHeight = 220 };
-    private readonly TextBlock _statusText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#8AD4A8")) };
-    private readonly Button _releaseButton = new() { Name = "ReleaseBestiaryBotButton", Content = "Release into Pond" };
-    private readonly Button _exportCardButton = new() { Name = "ExportBestiaryCardButton", Content = "Export PNG Gene Card" };
+    private readonly TextBlock _nameText = new() { FontSize = 22, FontWeight = FontWeight.Bold, Foreground = FieldLab.Title };
+    private readonly TextBlock _metaText = new() { FontSize = 12, Foreground = FieldLab.Mint, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _summaryText = new() { FontSize = 13, Foreground = FieldLab.Title, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _rpnTrickText = new() { FontSize = 12, Foreground = FieldLab.Hint, TextWrapping = TextWrapping.Wrap };
+    private readonly RpnCodeEditor _codeView = new() { Name = "HallOfFameCodeView", IsReadOnly = true, MinHeight = 130 };
+    private readonly TextBlock _statusText = new() { FontSize = 12, Foreground = FieldLab.Mint };
+    private readonly Button _releaseButton = new() { Name = "ReleaseBestiaryBotButton", Content = "Release into pond" };
+    private readonly Button _exportCardButton = new() { Name = "ExportBestiaryCardButton", Content = "Export gene card" };
 
+    private readonly IReadOnlyList<HallOfFameSpecimen> _specimens;
     private HallOfFameSpecimen _selected = HallOfFameCatalog.Specimens[0];
     private string _selectedDna = string.Empty;
 
-    public HallOfFameWindow(SimulationSession? session, Action<HallOfFameSpecimen, string>? onExportGeneCard = null)
+    public HallOfFameWindow(SimulationSession? session, Action<HallOfFameSpecimen, string>? onExportGeneCard = null,
+        IReadOnlyList<HallOfFameSpecimen>? winners = null)
     {
         _session = session;
         _onExportGeneCard = onExportGeneCard;
 
-        Title = "Hall of Fame · Classic Darwinbots Bestiary";
         Width = 960;
         Height = 680;
         MinWidth = 760;
         MinHeight = 540;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#2C343A"));
-        Foreground = new SolidColorBrush(Color.Parse("#F1F5F7"));
 
-        _specimenList.ItemsSource = HallOfFameCatalog.Specimens
-            .Select(s => $"{s.Name}  [{s.Division}]")
+        _specimens = winners is { Count: > 0 } ? [.. winners, .. HallOfFameCatalog.Specimens] : HallOfFameCatalog.Specimens;
+        _specimenList.ItemsSource = _specimens
+            .Select(s => s.FounderEnergy.HasValue ? $"★  {s.Name}" : s.Name)
             .ToArray();
         _specimenList.SelectionChanged += (_, _) => SelectSpecimen(_specimenList.SelectedIndex);
 
-        _releaseButton.Background = new SolidColorBrush(Color.Parse("#3F8E67"));
-        _releaseButton.BorderBrush = new SolidColorBrush(Color.Parse("#6CC093"));
-        _releaseButton.Foreground = Brushes.White;
+        _releaseButton.Background = FieldLab.Mint;
+        _releaseButton.BorderBrush = FieldLab.Edge;
+        _releaseButton.Foreground = FieldLab.Water;
         _releaseButton.FontWeight = FontWeight.SemiBold;
         _releaseButton.IsEnabled = _session is not null;
         _releaseButton.Click += async (_, _) => await ReleaseSelectedAsync();
 
-        _exportCardButton.Background = new SolidColorBrush(Color.Parse("#3F4C56"));
-        _exportCardButton.BorderBrush = new SolidColorBrush(Color.Parse("#5F7280"));
+        _exportCardButton.Background = FieldLab.Jade;
+        _exportCardButton.BorderBrush = FieldLab.Edge;
         _exportCardButton.Foreground = Brushes.White;
         _exportCardButton.IsVisible = _onExportGeneCard is not null;
         _exportCardButton.Click += (_, _) => _onExportGeneCard?.Invoke(_selected, _selectedDna);
 
-        var header = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#343D44")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#566570")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 12),
-            Child = new StackPanel
-            {
-                Spacing = 3,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = "HALL OF FAME · HISTORICAL SPECIMEN BESTIARY",
-                        FontSize = 17,
-                        FontWeight = FontWeight.Bold,
-                        LetterSpacing = 1.0,
-                        Foreground = new SolidColorBrush(Color.Parse("#E4B96E")),
-                    },
-                    new TextBlock
-                    {
-                        Text = "Study legendary Darwinbots 2 champions, inspect their RPN techniques in plain English, or release them directly into your pond.",
-                        FontSize = 12,
-                        Foreground = new SolidColorBrush(Color.Parse("#BCC8D0")),
-                    },
-                },
-            },
-        };
+        var header = FieldLab.Header(this, "Bestiary",
+            "Explore a champion’s DNA, release its strain in your pond, or save it as a gene card.");
 
         var sidebar = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#343D44")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#566570")),
+            Background = FieldLab.Paper,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(8),
@@ -101,8 +75,8 @@ public sealed class HallOfFameWindow : Window
 
         var trickCard = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#37434B")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#566875")),
+            Background = FieldLab.Paper,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 10),
@@ -113,21 +87,21 @@ public sealed class HallOfFameWindow : Window
                 {
                     new TextBlock
                     {
-                        Text = "HOW ITS RPN TRICKS WORK",
+                        Text = "HOW IT LIVES",
                         FontSize = 11,
                         FontWeight = FontWeight.SemiBold,
                         LetterSpacing = 1.0,
-                        Foreground = new SolidColorBrush(Color.Parse("#7ED0C1")),
+                        Foreground = FieldLab.Mint,
                     },
                     _rpnTrickText,
                 },
             },
         };
 
-        var actionRow = new StackPanel
+        var actionRow = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 10,
+            ItemSpacing = 10, LineSpacing = 6,
             Children = { _releaseButton, _exportCardButton, _statusText },
         };
         _statusText.VerticalAlignment = VerticalAlignment.Center;
@@ -169,14 +143,14 @@ public sealed class HallOfFameWindow : Window
 
     private void SelectSpecimen(int index)
     {
-        if (index < 0 || index >= HallOfFameCatalog.Specimens.Count) return;
-        _selected = HallOfFameCatalog.Specimens[index];
+        if (index < 0 || index >= _specimens.Count) return;
+        _selected = _specimens[index];
         _selectedDna = HallOfFameCatalog.ResolveDna(_selected);
         var analysis = DnaStaticAnalyzer.Analyze(_selectedDna);
         _nameText.Text = _selected.Name;
-        _metaText.Text = $"{_selected.Archetype} · Division: {_selected.Division} · Author: {_selected.Author} · {analysis.BasePairs} bp · {analysis.Genes.Count} genes";
+        _metaText.Text = $"{_selected.Archetype}   ·   {_selected.Division}   ·   by {_selected.Author}   ·   {analysis.BasePairs} bp   ·   {analysis.Genes.Count} genes";
         _summaryText.Text = _selected.Summary;
-        _rpnTrickText.Text = _selected.RpnTrickExplanation;
+        _rpnTrickText.Text = _selected.RpnTrickExplanation.Replace("`", "");
         _codeView.Text = _selectedDna;
         _statusText.Text = string.Empty;
     }
@@ -186,19 +160,16 @@ public sealed class HallOfFameWindow : Window
         if (_session is null) return;
         try
         {
-            _releaseButton.IsEnabled = false;
-            var import = new SpeciesImport(
-                _selected.Name,
-                _selectedDna,
-                _selected.IsVegetable,
-                _selected.AccentArgb,
-                _selected.IsVegetable ? 8 : 5,
-                _selected.IsVegetable ? 7_000 : 5_000,
-                _selected.IsVegetable ? 6 : 0,
-                _selected.IsVegetable,
-                0.01f);
+            _releaseButton.IsEnabled = _specimenList.IsEnabled = false;
+            var snapshot = _session.LatestSnapshot;
+            var name = FounderPlacement.AvailableName(snapshot, _selected.Name);
+            var winner = _selected.FounderEnergy.HasValue;
+            var import = new SpeciesImport(name, _selectedDna, _selected.IsVegetable, _selected.AccentArgb,
+                winner ? 1 : _selected.IsVegetable ? 8 : 5, _selected.ReleaseEnergy,
+                !winner && _selected.IsVegetable ? 6 : 0, !winner && _selected.IsVegetable, winner ? 1f : .01f);
+            if (winner) import = import with { Placement = FounderPlacement.Find(snapshot), MutationProfile = MutationProfileUpdate.Default };
             await _session.ImportSpeciesAsync(import);
-            _statusText.Text = $"Released {_selected.Name} into the live pond!";
+            Close();
         }
         catch (Exception ex)
         {
@@ -206,7 +177,7 @@ public sealed class HallOfFameWindow : Window
         }
         finally
         {
-            _releaseButton.IsEnabled = true;
+            _releaseButton.IsEnabled = _specimenList.IsEnabled = true;
         }
     }
 }

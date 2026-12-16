@@ -35,7 +35,7 @@ public sealed class RpnCodeEditor : UserControl
             WordWrap = false,
             FontFamily = DesktopFonts.Editor,
             FontSize = 13,
-            Background = new SolidColorBrush(Color.Parse("#242C32")),
+            Background = new SolidColorBrush(Color.Parse("#0A1F22")),
             Foreground = new SolidColorBrush(Color.Parse("#EDF3F6")),
             LineNumbersForeground = new SolidColorBrush(Color.Parse("#8A9AA6")),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
@@ -68,7 +68,7 @@ public sealed class RpnCodeEditor : UserControl
             Foreground = new SolidColorBrush(Color.Parse("#9FB3C8")),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
-            Text = "Hover any DB2 sysvar (.eye5, .up, .shoot, .repro, .tieloc) for inline reference.",
+            Text = "Hover over a command or variable for its definition.",
         };
 
         _diagnosticsList = new ItemsControl
@@ -78,7 +78,7 @@ public sealed class RpnCodeEditor : UserControl
 
         var headerTitle = new TextBlock
         {
-            Text = "DB2 RPN IDE",
+            Text = "DNA EDITOR",
             FontSize = 11,
             FontWeight = FontWeight.SemiBold,
             LetterSpacing = 1.0,
@@ -90,8 +90,8 @@ public sealed class RpnCodeEditor : UserControl
 
         var headerBar = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#343E46")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#53636F")),
+            Background = new SolidColorBrush(Color.Parse("#123333")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#30524E")),
             BorderThickness = new Thickness(1, 1, 1, 0),
             CornerRadius = new CornerRadius(6, 6, 0, 0),
             Padding = new Thickness(10, 5),
@@ -105,17 +105,17 @@ public sealed class RpnCodeEditor : UserControl
 
         var editorFrame = new Border
         {
-            BorderBrush = new SolidColorBrush(Color.Parse("#53636F")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#30524E")),
             BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(Color.Parse("#242C32")),
+            Background = new SolidColorBrush(Color.Parse("#0A1F22")),
             Child = _editor,
         };
         Grid.SetRow(editorFrame, 1);
 
         var footer = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#343E46")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#53636F")),
+            Background = new SolidColorBrush(Color.Parse("#123333")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#30524E")),
             BorderThickness = new Thickness(1, 0, 1, 1),
             CornerRadius = new CornerRadius(0, 0, 6, 6),
             Padding = new Thickness(10, 6),

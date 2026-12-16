@@ -989,6 +989,48 @@ public sealed class SafeModeAutosaveRenderedTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task TurboBatchesCaptureCycleBoundariesAndTimedCheckpointsWithoutLeavingThePond()
+    {
+        await DesktopTestApplication.Session.Dispatch(async () =>
+        {
+            var setup = Setup(false) with { Recording = new Db2RecordingOptions(AutosaveInterval: 7) };
+            var storage = new AuditStorageService();
+            var preferences = GamePreferences.Snapshot;
+            var window = new MainWindow([], setup, NativeEngineClientFactory.Instance, storage);
+            try
+            {
+                GamePreferences.UpdateInterface(GamePreferences.Interface with { AutoSaveMinutes = 5 }, persist: false);
+                Show(window);
+                await Ready(window);
+                var session = Field<SimulationSession>(window, "_session");
+                await session.SetGpuTurboModeAsync(true);
+                await InvokeTask(window, "AdvanceSimulationAsync", 18u);
+                Assert.Equal(18ul, session.LatestSnapshot.Tick);
+                Assert.True(session.LatestSnapshot.GpuTurboActive);
+
+                window.SetLastTimedAutosaveUtcForTest(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(6));
+                await InvokeTask(window, "AdvanceSimulationAsync", 1u);
+                await InvokeTask(window, "AdvanceSimulationAsync", 1u);
+                Assert.Equal(20ul, session.LatestSnapshot.Tick);
+                Assert.True(session.LatestSnapshot.GpuTurboActive);
+
+                using var reopened = new NativeEngineClient(setup);
+                var ticks = storage.AutosaveWrites.Select(bytes =>
+                {
+                    reopened.Load(bytes);
+                    return reopened.Snapshot().Tick;
+                }).ToArray();
+                Assert.Equal(new ulong[] { 7, 14, 19 }, ticks);
+            }
+            finally
+            {
+                window.Close();
+                GamePreferences.ApplyDocument(preferences, persist: false);
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

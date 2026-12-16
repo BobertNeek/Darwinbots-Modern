@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:typography="using:Darwinbots.Desktop"
         xmlns:controls="using:Darwinbots.Desktop.Controls"
+        xmlns:views="using:Darwinbots.Desktop.Views"
         xmlns:vm="using:Darwinbots.Desktop.ViewModels"
         x:Class="Darwinbots.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -332,24 +333,52 @@
     <Border x:Name="PlayfieldPanel" Grid.Row="2" Grid.Column="1" Classes="panel" Margin="4,8,4,4" ClipToBounds="True">
       <Grid>
         <controls:WorldViewport x:Name="Viewport" Focusable="True" AutomationProperties.Name="Simulation playfield" AutomationProperties.HelpText="Click a robot to select it. Click an empty world position for insertion or placement tools." />
-        <Border x:Name="CampaignProgressOverlay" IsVisible="False" IsHitTestVisible="False"
-                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"
-                MaxWidth="200" CornerRadius="6" Background="#F2252C2B" BorderBrush="#56605B" BorderThickness="1" Padding="8,5">
-          <StackPanel Spacing="4">
-            <TextBlock x:Name="CampaignProgressTitle" Foreground="#F0F3EE" FontWeight="SemiBold"
-                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-            <TextBlock x:Name="CampaignProgressObjective" Foreground="#B0B9B2" FontSize="11" TextWrapping="Wrap" />
-            <Button x:Name="CampaignContinueButton" IsVisible="False" Click="ContinueCampaign_Click"/>
+        <views:PondHud x:Name="Hud" IsVisible="False" ZIndex="12"/>
+        <Border x:Name="CampaignProgressOverlay" IsVisible="False"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16,76,16,18"
+                Width="282" CornerRadius="10" Background="#F5092425" BorderBrush="#416C60" BorderThickness="1" Padding="14,12">
+          <Border.Styles>
+            <Style Selector="Button">
+              <Setter Property="HorizontalAlignment" Value="Stretch"/>
+              <Setter Property="HorizontalContentAlignment" Value="Center"/>
+              <Setter Property="MinHeight" Value="31"/>
+              <Setter Property="Foreground" Value="#DFF3E8"/>
+              <Setter Property="Background" Value="#204641"/>
+              <Setter Property="BorderBrush" Value="#3F6962"/>
+              <Setter Property="CornerRadius" Value="6"/>
+            </Style>
+            <Style Selector="Button.lampOn:disabled /template/ ContentPresenter">
+              <Setter Property="Background" Value="#373722"/>
+              <Setter Property="BorderBrush" Value="#A48650"/>
+              <Setter Property="Foreground" Value="#FFDA88"/>
+            </Style>
+          </Border.Styles>
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8">
+            <TextBlock x:Name="CampaignPhase" Foreground="#F6BE6E" FontWeight="SemiBold" FontSize="11.5" LetterSpacing="1.1"/>
+            <TextBlock x:Name="CampaignProgressTitle" Foreground="#FFF9E8" FontFamily="{x:Static typography:DesktopFonts.Document}"
+                       FontSize="21" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+            <TextBlock x:Name="CampaignProgressObjective" Foreground="#D4E8DE" FontSize="14" TextWrapping="Wrap" />
+            <ProgressBar x:Name="CampaignMeter" IsVisible="False" Height="4" Background="#304D46" Foreground="#F5BB62"/>
+            <Button x:Name="CampaignContinueButton" IsVisible="False" Click="ContinueCampaign_Click"
+                    Background="#9DE9BC" Foreground="#07211D" FontWeight="SemiBold"/>
             <Button x:Name="CampaignReviseButton" Content="Revise draft" IsVisible="False" Click="ReviseCampaign_Click"/>
             <StackPanel x:Name="FenActions" IsVisible="False" Spacing="3">
               <ComboBox x:Name="FenDonorSelector" IsVisible="False" HorizontalAlignment="Stretch"
                         AutomationProperties.Name="Choose an expedition daughter"/>
-              <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
-              <Button x:Name="FenSecondaryButton" Click="FenSecondary_Click"/>
-              <Button x:Name="FenTreatButton" Click="FenTreat_Click"/>
-              <Button x:Name="FenExportButton" Click="FenExport_Click"/>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button x:Name="FenPrimaryButton" Click="FenPrimary_Click"/>
+                <Button x:Name="FenSecondaryButton" Grid.Column="1" Click="FenSecondary_Click"/>
+              </Grid>
+              <Button x:Name="FenTreatButton" Click="FenTreat_Click"
+                      AutomationProperties.HelpText="Restore the lit bank’s pigment so its cells can collect more light."/>
+              <Button x:Name="FenExportButton" Click="FenExport_Click"
+                      AutomationProperties.HelpText="Transfer energy from the lit bank into its next sample. Leave enough for the colony."/>
             </StackPanel>
+            <Button x:Name="MissionReturnButton" IsVisible="False" Content="Return to pond" Click="CampaignPond_Click"/>
+            <Button x:Name="CampaignListButton" IsVisible="False" Content="Choose mission" Click="Campaign_Click"/>
           </StackPanel>
+          </ScrollViewer>
         </Border>
         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Spacing="6" IsHitTestVisible="False">
           <Border x:Name="RuntimeOverlay" IsVisible="False" Background="#EAF7E6" BorderBrush="#3E7B36" BorderThickness="1" Padding="8,4">
@@ -357,10 +386,6 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="CameraToolsPanel" HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,12,12,0" Spacing="4">
-          <Button x:Name="BioLabHudButton" Classes="cameraTool" Content="Bio-Lab HUD" Click="BioLabHud_Click"
-                  Background="#CC0D1117" Foreground="#39D0D8"
-                  AutomationProperties.Name="Toggle Sci-Fi Bio-Lab HUD"
-                  ToolTip.Tip="Switch to full-bleed Sci-Fi Bio-Lab HUD with floating dark-glass drawers, Dish Tools, Biomes, Bestiary, Observatory, and Leagues." />
           <Button x:Name="BuildFounderButton" Classes="cameraTool" Content="Build bot" Click="BuildFounder_Click"
                   Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextBrush}"
                   AutomationProperties.Name="Build a custom bot"

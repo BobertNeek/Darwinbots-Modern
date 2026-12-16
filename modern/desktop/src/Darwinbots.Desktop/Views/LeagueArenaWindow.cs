@@ -3,98 +3,153 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Avalonia.Threading;
+using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
 
 namespace Darwinbots.Desktop.Views;
 
-/// <summary>
-/// Phase 8.2: Automated F1 / F2 / Shortbot / Multibot League & King-of-the-Hill ELO Arena.
-/// Pits player strains (or imported PNG Gene Cards) against Hall of Fame bots in deterministic
-/// best-of-5 matches on the headless Rust engine and computes ELO ratings automatically.
-/// </summary>
+// A ladder belongs to one pond. A visit to the workshop should not wipe the opposition.
+internal sealed class PondLeague
+{
+    internal Dictionary<LeagueDivision, List<LeagueEntrant>> Rosters { get; } = [];
+    internal LeagueDivision Division { get; set; }
+    internal int Completed { get; set; }
+}
+
 public sealed class LeagueArenaWindow : Window
 {
     private readonly SimulationSession? _session;
     private readonly ComboBox _divisionSelector = new() { Name = "LeagueDivisionSelector", Width = 160 };
     private readonly ComboBox _challengerSelector = new() { Name = "LeagueChallengerSelector", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _defenderSelector = new() { Name = "LeagueDefenderSelector", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _runMatchButton = new() { Name = "RunLeagueMatchButton", Content = "Run Best-of-5 Match" };
-    private readonly Button _runLadderButton = new() { Name = "RunFullLadderButton", Content = "Run King-of-the-Hill Round" };
-    private readonly Button _addSelectedButton = new() { Name = "AddPondBotToLeagueButton", Content = "+ Add Selected Pond Bot" };
-    private readonly Button _importCardButton = new() { Name = "ImportGeneCardToLeagueButton", Content = "+ Import PNG Gene Card" };
+    private readonly Button _runMatchButton = new() { Name = "RunLeagueMatchButton", Content = "Play best of five" };
+    private readonly Button _runLadderButton = new() { Name = "RunFullLadderButton", Content = "Play ladder round" };
+    private readonly Button _addSelectedButton = new() { Name = "AddPondBotToLeagueButton", Content = "Add selected cell" };
+    private readonly Button _importCardButton = new() { Name = "ImportGeneCardToLeagueButton", Content = "Import gene card" };
 
     private readonly StackPanel _standingsPanel = new() { Name = "LeagueStandingsPanel", Spacing = 5 };
     private readonly StackPanel _matchLogPanel = new() { Name = "LeagueMatchLogPanel", Spacing = 5 };
-    private readonly TextBlock _statusText = new() { Name = "LeagueArenaStatus", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#8B949E")) };
+    private readonly TextBlock _statusText = new() { Name = "LeagueArenaStatus", FontSize = 13, Foreground = FieldLab.Hint, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _rules = new() { Name = "DivisionRules", FontSize = 13, Foreground = FieldLab.Hint, TextWrapping = TextWrapping.Wrap };
+    private readonly WorldViewport _track = new()
+    {
+        Name = "LeaguePond", IsVisible = false, IsHitTestVisible = false, DarkFieldBackdrop = true,
+        ShowSelectionDiagnostics = false, ShowResourceGauges = false, RenderSkins = true, ClipToBounds = true,
+        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+    };
+    private static readonly IBrush Blue = new SolidColorBrush(Color.FromUInt32(AsyncLeagueRunner.ChallengerColor));
+    private static readonly IBrush Amber = new SolidColorBrush(Color.FromUInt32(AsyncLeagueRunner.DefenderColor));
+    private readonly TextBlock _leftCount = SideLabel(Blue);
+    private readonly TextBlock _rightCount = SideLabel(Amber);
+    private readonly TextBlock _gameClock = new() { Name = "LeagueGameClock", FontSize = 12, Foreground = FieldLab.Hint, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _matchIntro = new() { VerticalAlignment = VerticalAlignment.Center, Spacing = 10, Margin = new Thickness(8, 0) };
+    private readonly ScrollViewer _introScroll = new();
+    private readonly ScrollViewer _results = new();
+    private readonly bool _hasSelectedCell;
+    private string? _activeMatch;
+    internal LeagueEntrant? PickedWinner { get; private set; }
 
-    private readonly Dictionary<LeagueDivision, List<LeagueEntrant>> _rostersByDivision = [];
+    private readonly BalanceRow _survivors = new("Survivors");
+    private readonly BalanceRow _reserves = new("Reserves");
+    private readonly TextBlock _verdict = new()
+    {
+        Name = "LeagueLeader", Foreground = FieldLab.Title, FontSize = 14,
+        FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+    private readonly ScrollViewer _live = new() { IsVisible = false };
+
+    private sealed class BalanceRow : StackPanel
+    {
+        private readonly TextBlock _left = SideLabel(Blue);
+        private readonly TextBlock _right = SideLabel(Amber);
+        private readonly ProgressBar _bar = new()
+        {
+            Minimum = 0, Maximum = 1, Height = 5, MinHeight = 0, Foreground = Blue, Background = Amber,
+        };
+
+        public BalanceRow(string label)
+        {
+            Spacing = 4;
+            var title = new TextBlock { Text = label, FontSize = 12, Foreground = FieldLab.Hint };
+            _right.TextAlignment = TextAlignment.Right;
+            Grid.SetColumn(title, 1);
+            Grid.SetColumn(_right, 2);
+            Children.Add(new Grid { ColumnDefinitions = new("*,Auto,*"), Children = { _left, title, _right } });
+            Children.Add(_bar);
+        }
+
+        public void ShowTotals(long left, long right)
+        {
+            _left.Text = left.ToString("N0");
+            _right.Text = right.ToString("N0");
+            var total = Math.Max(0, left) + Math.Max(0, right);
+            _bar.Value = total == 0 ? .5 : (double)Math.Max(0, left) / total;
+        }
+    }
+    private sealed record Choice(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static TextBlock SideLabel(IBrush color) => new()
+    {
+        FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = color, TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+
+    private readonly PondLeague _league;
+    private readonly CheckBox _watch = new() { Name = "WatchMatch", Content = "Watch live", IsChecked = true };
+    private readonly Dictionary<LeagueDivision, List<LeagueEntrant>> _rostersByDivision;
     private int _divisionGeneration;
     private List<LeagueEntrant> _roster = [];
     private CancellationTokenSource? _runCts;
 
     public LeagueArenaWindow(SimulationSession? session, OrganismKey? selectedPondBot = null)
+        : this(session, selectedPondBot, new PondLeague()) { }
+
+    internal LeagueArenaWindow(SimulationSession? session, OrganismKey? selectedPondBot, PondLeague league)
     {
         _session = session;
-        Title = "Darwinbots League Arena · F1 / F2 / Shortbot / Multibot ELO Ladder";
+        _league = league;
+        _rostersByDivision = _league.Rosters;
         Width = 960;
         Height = 680;
         MinWidth = 760;
         MinHeight = 540;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#0B0F14"));
-        Foreground = new SolidColorBrush(Color.Parse("#E6EDF3"));
 
         _divisionSelector.ItemsSource = Enum.GetNames<LeagueDivision>();
-        _divisionSelector.SelectedIndex = 0;
+        _divisionSelector.SelectedIndex = (int)_league.Division;
         _divisionSelector.SelectionChanged += (_, _) => RebuildDivisionRoster();
 
-        _runMatchButton.Background = new SolidColorBrush(Color.Parse("#238636"));
-        _runMatchButton.Foreground = Brushes.White;
+        _runMatchButton.Background = FieldLab.Mint;
+        _runMatchButton.Foreground = FieldLab.Water;
         _runMatchButton.FontWeight = FontWeight.Bold;
-        _runMatchButton.Click += async (_, _) => await RunSelectedMatchAsync();
+        _runMatchButton.Click += async (_, _) =>
+        {
+            if (_runCts is { } running) running.Cancel();
+            else await RunSelectedMatchAsync();
+        };
 
-        _runLadderButton.Background = new SolidColorBrush(Color.Parse("#1F6FEB"));
+        _runLadderButton.Background = FieldLab.Jade;
         _runLadderButton.Foreground = Brushes.White;
         _runLadderButton.FontWeight = FontWeight.SemiBold;
         _runLadderButton.Click += async (_, _) => await RunLadderRoundAsync();
 
-        _addSelectedButton.IsEnabled = _session is not null && selectedPondBot is not null;
+        _hasSelectedCell = _session is not null && selectedPondBot is not null;
+        _addSelectedButton.IsEnabled = _hasSelectedCell;
+        if (!_hasSelectedCell) ToolTip.SetTip(_addSelectedButton, "Select a cell in the pond before opening the league.");
         _addSelectedButton.Click += async (_, _) =>
         {
             if (selectedPondBot is { } key) await AddPondBotAsync(key);
         };
 
-        _importCardButton.Click += async (_, _) => await ImportGeneCardAsync();
-
-        var header = new Border
+        _importCardButton.Click += async (_, _) =>
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 12),
-            Child = new StackPanel
-            {
-                Spacing = 3,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = "ASYNC AUTO-BATTLER LEAGUES · ELO LADDER",
-                        FontSize = 18,
-                        FontWeight = FontWeight.Bold,
-                        LetterSpacing = 1.2,
-                        Foreground = new SolidColorBrush(Color.Parse("#F59E0B")),
-                    },
-                    new TextBlock
-                    {
-                        Text = "Deterministic Best-of-5 Rust matches across F1, F2, Shortbot (≤60 bp), and Multibot divisions with automatic ELO updates.",
-                        FontSize = 12,
-                        Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                    },
-                },
-            },
+            try { await ImportGeneCardAsync(); }
+            catch (Exception ex) { _statusText.Text = $"Could not read the gene card. {ex.Message}"; }
         };
+
+        var header = FieldLab.Header(this, "League arena",
+            "Play a best of five or test neighbours on the ladder. These are copies. Your pond stays intact.");
 
         var controlsBar = new WrapPanel
         {
@@ -103,11 +158,12 @@ public sealed class LeagueArenaWindow : Window
             LineSpacing = 8,
             Children =
             {
-                new TextBlock { Text = "Division:", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#9FB3C8")) },
+                new TextBlock { Text = "Division", VerticalAlignment = VerticalAlignment.Center, Foreground = FieldLab.Hint },
                 _divisionSelector,
                 _addSelectedButton,
                 _importCardButton,
                 _runLadderButton,
+                _watch,
             },
         };
         Grid.SetRow(controlsBar, 1);
@@ -118,6 +174,8 @@ public sealed class LeagueArenaWindow : Window
             ColumnSpacing = 10,
             Margin = new Thickness(14, 0, 14, 8),
         };
+        _challengerSelector.Foreground = Blue;
+        _defenderSelector.Foreground = Amber;
         matchupBar.Children.Add(_challengerSelector);
         var vsText = new TextBlock { Text = "VS", FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#F59E0B")), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(vsText, 1);
@@ -128,13 +186,13 @@ public sealed class LeagueArenaWindow : Window
         matchupBar.Children.Add(_runMatchButton);
         Grid.SetRow(matchupBar, 2);
 
-        var standingsCard = Card("KING-OF-THE-HILL ELO STANDINGS", "#39D0D8", _standingsPanel);
-        var logCard = Card("MATCH RESULTS & GAME RECEIPTS", "#7EE787", _matchLogPanel);
+        var standingsCard = Card("STANDINGS", "#92EAB5", _standingsPanel);
+        var logCard = BuildMatchCard();
         Grid.SetColumn(logCard, 1);
 
         var split = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnDefinitions = new ColumnDefinitions("0.92*,1.08*"),
             ColumnSpacing = 12,
             Margin = new Thickness(14, 4, 14, 10),
             Children = { standingsCard, logCard },
@@ -143,8 +201,8 @@ public sealed class LeagueArenaWindow : Window
 
         var footer = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = FieldLab.Paper,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(14, 8),
             Child = _statusText,
@@ -157,7 +215,7 @@ public sealed class LeagueArenaWindow : Window
             Children = { header, controlsBar, matchupBar, split, footer },
         };
 
-        Closed += (_, _) => { _runCts?.Cancel(); _runCts?.Dispose(); };
+        Closed += (_, _) => { _divisionGeneration++; _runCts?.Cancel(); };
         RebuildDivisionRoster();
     }
 
@@ -170,8 +228,8 @@ public sealed class LeagueArenaWindow : Window
         Grid.SetRow(scroll, 1);
         return new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#111720")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = FieldLab.Water,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12),
@@ -188,11 +246,65 @@ public sealed class LeagueArenaWindow : Window
         };
     }
 
+    private Border BuildMatchCard()
+    {
+        _matchIntro.Children.Add(new TextBlock { Text = "How to win", FontFamily = DesktopFonts.Document, FontSize = 21, Foreground = FieldLab.Title });
+        _matchIntro.Children.Add(_rules);
+        _matchIntro.Children.Add(new TextBlock
+        {
+            Text = $"Each side starts with {AsyncLeagueRunner.StartingCells} cells. Grow the larger family in {GameLength} cycles or drive your rival extinct. In a tie, the family with more energy and body mass wins.",
+            TextWrapping = TextWrapping.Wrap, Foreground = FieldLab.Title, FontSize = 14,
+        });
+        _matchIntro.Children.Add(new TextBlock
+        {
+            Text = "Try a different strategy by selecting one of your own cells in the pond, then adding it here.",
+            Foreground = FieldLab.Hint, TextWrapping = TextWrapping.Wrap, FontSize = 13,
+        });
+        _rightCount.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(_gameClock, 1);
+        Grid.SetColumn(_rightCount, 2);
+        var header = new Grid
+        {
+            ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 6,
+            Children = { _leftCount, _gameClock, _rightCount },
+        };
+        var body = new Grid { RowDefinitions = new("Auto,1.2*,*"), RowSpacing = 8, Children = { header } };
+        _live.Content = new StackPanel
+        {
+            Spacing = 10, Margin = new Thickness(4, 4),
+            Children =
+            {
+                _verdict, _survivors, _reserves,
+                new TextBlock
+                {
+                    Text = "If both sides have the same number of cells, energy and body mass break the tie.",
+                    TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = FieldLab.Hint,
+                },
+            },
+        };
+        Grid.SetRow(_live, 2);
+        body.Children.Add(_live);
+        _results.Content = _matchLogPanel;
+        Grid.SetRow(_track, 1);
+        Grid.SetRow(_results, 2);
+        body.Children.Add(_track);
+        body.Children.Add(_results);
+        _introScroll.Content = _matchIntro;
+        Grid.SetRowSpan(_introScroll, 3);
+        body.Children.Add(_introScroll);
+        return new Border
+        {
+            Background = FieldLab.Water, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Child = body,
+        };
+    }
+
     private void RebuildDivisionRoster()
     {
         _runCts?.Cancel();
         _divisionGeneration++;
         var division = CurrentDivision;
+        _league.Division = division;
         if (!_rostersByDivision.TryGetValue(division, out var cached))
         {
             cached = [];
@@ -208,22 +320,33 @@ public sealed class LeagueArenaWindow : Window
             _rostersByDivision[division] = cached;
         }
         _roster = cached;
-        RefreshRosterUi();
-        _statusText.Text = $"Loaded {_roster.Count} eligible Hall of Fame entrants for {division} division.";
+        _live.IsVisible = _track.IsVisible = false;
+        _results.IsVisible = true;
+        _leftCount.Text = _rightCount.Text = _gameClock.Text = "";
+        _matchLogPanel.Children.Clear();
+        _introScroll.IsVisible = true;
+        _rules.Text = division switch
+        {
+            LeagueDivision.F2 => "F2   ·   No ties or viruses. Win on movement, feeding and timing.",
+            LeagueDivision.Shortbot => "Shortbot   ·   Fit your entire survival strategy into 60 base pairs.",
+            LeagueDivision.Multibot => "Multibot   ·   Every entrant must use ties to connect cells.",
+            _ => "F1   ·   All strains welcome. Every trick in the bestiary is fair game.",
+        };
+        RefreshRosterUi(reset: true);
+        _statusText.Text = $"{division}   ·   {_roster.Count} entrants   ·   Your standings stay with this pond.";
     }
 
-    private void RefreshRosterUi()
+    private void RefreshRosterUi(bool reset = false, string? challenger = null)
     {
-        var names = _roster.Select(e => $"{e.Name} (ELO {e.Elo:0.0})").ToArray();
-        var prevLeft = _challengerSelector.SelectedIndex;
-        var prevRight = _defenderSelector.SelectedIndex;
-        _challengerSelector.ItemsSource = names;
-        _defenderSelector.ItemsSource = names;
-        if (_roster.Count > 0)
-        {
-            _challengerSelector.SelectedIndex = Math.Clamp(prevLeft >= 0 ? prevLeft : 0, 0, _roster.Count - 1);
-            _defenderSelector.SelectedIndex = Math.Clamp(prevRight >= 0 ? prevRight : Math.Min(1, _roster.Count - 1), 0, _roster.Count - 1);
-        }
+        var leftId = challenger ?? (reset ? null : (_challengerSelector.SelectedItem as Choice)?.Id);
+        var rightId = reset ? null : (_defenderSelector.SelectedItem as Choice)?.Id;
+        var choices = _roster.Select(e => new Choice(e.Id, $"{e.Name}  ·  {e.Elo:0}")).ToArray();
+        _challengerSelector.ItemsSource = choices;
+        _defenderSelector.ItemsSource = choices;
+        var left = choices.FirstOrDefault(e => e.Id == leftId) ?? choices.FirstOrDefault();
+        _challengerSelector.SelectedItem = left;
+        _defenderSelector.SelectedItem = choices.FirstOrDefault(e => e.Id == rightId && e != left)
+            ?? choices.FirstOrDefault(e => e != left);
 
         _standingsPanel.Children.Clear();
         for (var i = 0; i < _roster.Count; i++)
@@ -231,8 +354,8 @@ public sealed class LeagueArenaWindow : Window
             var e = _roster[i];
             _standingsPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse(i == 0 ? "#1C2B1E" : "#161B22")),
-                BorderBrush = new SolidColorBrush(Color.Parse(i == 0 ? "#3FB950" : "#30363D")),
+                Background = i == 0 && e.Wins > 0 ? FieldLab.Jade : FieldLab.Paper,
+                BorderBrush = i == 0 && e.Wins > 0 ? FieldLab.Mint : FieldLab.Edge,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 7),
@@ -241,7 +364,7 @@ public sealed class LeagueArenaWindow : Window
                     ColumnDefinitions = new ColumnDefinitions("34,*,Auto"),
                     Children =
                     {
-                        new TextBlock { Text = $"#{i + 1}", FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse(i == 0 ? "#F2CC60" : "#8B949E")) },
+                        new TextBlock { Text = $"#{i + 1}", FontWeight = FontWeight.Bold, Foreground = i == 0 && e.Wins > 0 ? Amber : FieldLab.Hint },
                         CreateStandingsName(e),
                         CreateStandingsScore(e),
                     },
@@ -252,7 +375,7 @@ public sealed class LeagueArenaWindow : Window
 
     private static TextBlock CreateStandingsName(LeagueEntrant e)
     {
-        var tb = new TextBlock { Text = e.Name, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White };
+        var tb = new TextBlock { Text = e.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = FieldLab.Title, Margin = new Thickness(0,0,5,0) };
         Grid.SetColumn(tb, 1);
         return tb;
     }
@@ -261,9 +384,9 @@ public sealed class LeagueArenaWindow : Window
     {
         var tb = new TextBlock
         {
-            Text = $"ELO {e.Elo:0.0}  ({e.Wins}W-{e.Losses}L-{e.Draws}D)",
+            Text = $"{e.Elo:0}   ·   {e.Wins}W {e.Losses}L {e.Draws}D",
             FontSize = 12,
-            Foreground = new SolidColorBrush(Color.Parse("#39D0D8")),
+            Foreground = FieldLab.Mint,
         };
         Grid.SetColumn(tb, 2);
         return tb;
@@ -280,15 +403,18 @@ public sealed class LeagueArenaWindow : Window
             var name = bot is not null && bot.Species < snap.Species.Count
                 ? $"{snap.Species[(int)bot.Species].Name} [{key.Slot}:{key.Generation}]"
                 : $"Pond Bot [{key.Slot}:{key.Generation}]";
-            var entrant = new LeagueEntrant($"pond-{key.Slot}-{key.Generation}", name, dna, bot?.Phenotype.Color ?? 0xff38bdf8u, 1200.0);
+            var signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dna)))[..12];
+            var entrant = new LeagueEntrant($"pond-{key.Slot}-{key.Generation}-{signature}", name, dna, bot?.Phenotype.Color ?? 0xff38bdf8u, 1200.0)
+            {
+                IsVegetable = bot?.Vegetable == true,
+            };
             if (AsyncLeagueRunner.ValidateEntrant(CurrentDivision, entrant) is { } err)
             {
                 _statusText.Text = err;
                 return;
             }
-            _roster.Insert(0, entrant);
-            RefreshRosterUi();
-            _challengerSelector.SelectedIndex = 0;
+            if (_roster.All(e => e.Id != entrant.Id)) _roster.Add(entrant);
+            RefreshRosterUi(challenger: entrant.Id);
             _statusText.Text = $"Added '{name}' to {CurrentDivision} league roster.";
         }
         catch (Exception ex)
@@ -316,15 +442,17 @@ public sealed class LeagueArenaWindow : Window
             _statusText.Text = "Selected PNG does not contain embedded Darwinbots Gene Card DNA.";
             return;
         }
-        var entrant = new LeagueEntrant($"card-{Guid.NewGuid():N}", $"{payload.SpeciesName} (Card)", payload.Dna, payload.ColorArgb, 1200.0);
+        var entrant = new LeagueEntrant($"card-{Guid.NewGuid():N}", $"{payload.SpeciesName} (Card)", payload.Dna, payload.ColorArgb, 1200.0)
+        {
+            IsVegetable = payload.IsVegetable,
+        };
         if (AsyncLeagueRunner.ValidateEntrant(CurrentDivision, entrant) is { } err)
         {
             _statusText.Text = err;
             return;
         }
-        _roster.Insert(0, entrant);
-        RefreshRosterUi();
-        _challengerSelector.SelectedIndex = 0;
+        _roster.Add(entrant);
+        RefreshRosterUi(challenger: entrant.Id);
         _statusText.Text = $"Imported PNG Gene Card '{payload.SpeciesName}' into {CurrentDivision} roster!";
     }
 
@@ -338,94 +466,178 @@ public sealed class LeagueArenaWindow : Window
             _statusText.Text = "Select two distinct entrants to battle.";
             return;
         }
-        await ExecuteMatchAsync(_roster[leftIdx], _roster[rightIdx]);
+        await RunScheduleAsync([(_roster[leftIdx].Id, _roster[rightIdx].Id)]);
     }
 
     private async Task RunLadderRoundAsync()
     {
-        if (_roster.Count < 2) { _statusText.Text = "Need at least 2 eligible entrants."; return; }
-        var gen = _divisionGeneration;
-        for (var i = _roster.Count - 1; i > 0; i--)
-        {
-            if (gen != _divisionGeneration) break;
-            await ExecuteMatchAsync(_roster[i], _roster[i - 1]);
-            if (gen != _divisionGeneration || _runCts?.IsCancellationRequested == true) break;
-        }
+        if (_roster.Count < 2) { _statusText.Text = "Add two eligible entrants first."; return; }
+        // Pair neighbours at the start. Results can reorder the display between matches.
+        var pairings = Enumerable.Range(1, _roster.Count - 1).Reverse()
+            .Select(i => (_roster[i].Id, _roster[i - 1].Id)).ToArray();
+        await RunScheduleAsync(pairings);
     }
 
-    private async Task ExecuteMatchAsync(LeagueEntrant left, LeagueEntrant right)
+    private const int GameLength = 240;
+
+    private void ShowLeaders(LeagueFrame frame, string left, string right)
     {
-        _runCts?.Cancel();
-        var cts = new CancellationTokenSource();
+        _results.IsVisible = false;
+        _live.IsVisible = true;
+        _survivors.ShowTotals(frame.LeftPopulation, frame.RightPopulation);
+        _reserves.ShowTotals(frame.LeftReserves, frame.RightReserves);
+        var gap = frame.LeftPopulation - frame.RightPopulation;
+        _verdict.Text = gap != 0
+            ? $"{(gap > 0 ? left : right)} leads by {Math.Abs(gap)} {(Math.Abs(gap) == 1 ? "cell" : "cells")}"
+            : frame.LeftReserves == frame.RightReserves ? "Even on cells and reserves"
+            : $"Even on cells   ·   {(frame.LeftReserves > frame.RightReserves ? left : right)} has more reserves";
+    }
+
+    private void SetRunning(bool running)
+    {
+        _results.IsEnabled = !running;
+        if (!running)
+        {
+            _live.IsVisible = false;
+            _results.IsVisible = true;
+        }
+        _runMatchButton.Content = running ? "Stop match" : "Play best of five";
+        _runLadderButton.IsEnabled = _divisionSelector.IsEnabled = !running;
+        _challengerSelector.IsEnabled = _defenderSelector.IsEnabled = !running;
+        _addSelectedButton.IsEnabled = !running && _hasSelectedCell;
+        _importCardButton.IsEnabled = _watch.IsEnabled = !running;
+    }
+
+    private async Task RunScheduleAsync(IReadOnlyList<(string Left, string Right)> pairs)
+    {
+        if (_runCts is not null) return;
+        using var cts = new CancellationTokenSource();
         _runCts = cts;
-        var matchDivision = CurrentDivision;
-        var gen = _divisionGeneration;
-        _runMatchButton.IsEnabled = _runLadderButton.IsEnabled = false;
+        var generation = _divisionGeneration;
+        var watch = _watch.IsChecked == true;
+        SetRunning(true);
         try
         {
-            var progress = new Progress<string>(msg =>
+            foreach (var pair in pairs)
             {
-                if (!cts.IsCancellationRequested && gen == _divisionGeneration)
-                    _statusText.Text = msg;
-            });
-            var summary = await AsyncLeagueRunner.RunBestOfFiveAsync(
-                matchDivision, left, right,
-                bestOf: 5, maxCyclesPerGame: 600, stepBatch: 100,
-                progress: progress, cancellationToken: cts.Token);
-
-            if (cts.IsCancellationRequested || gen != _divisionGeneration)
-                return;
-
-            var updated = AsyncLeagueRunner.RunKingOfTheHillUpdate(_rostersByDivision[matchDivision], summary).ToList();
-            _rostersByDivision[matchDivision] = updated;
-            _roster = updated;
-            RefreshRosterUi();
-
-            var winnerLabel = summary.WinnerId == summary.LeftId ? summary.LeftName
-                : summary.WinnerId == summary.RightId ? summary.RightName
-                : "DRAW";
-            _matchLogPanel.Children.Insert(0, new Border
-            {
-                Background = new SolidColorBrush(Color.Parse("#161B22")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 7),
-                Child = new StackPanel
+                cts.Token.ThrowIfCancellationRequested();
+                var left = _roster.Single(e => e.Id == pair.Left);
+                var right = _roster.Single(e => e.Id == pair.Right);
+                var division = CurrentDivision;
+                var frames = new Progress<LeagueFrame>(frame =>
                 {
-                    Spacing = 2,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = $"[{summary.Division}] {summary.LeftName} ({summary.LeftWins}) vs {summary.RightName} ({summary.RightWins}) → Winner: {winnerLabel}",
-                            FontWeight = FontWeight.SemiBold,
-                            FontSize = 12,
-                            Foreground = Brushes.White,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                        new TextBlock
-                        {
-                            Text = $"ELO Δ: {summary.LeftName} {summary.LeftEloDelta:+0.0;-0.0;0.0} · {summary.RightName} {summary.RightEloDelta:+0.0;-0.0;0.0} · {summary.Games.Count} games",
-                            FontSize = 11,
-                            Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                        },
-                    },
-                },
-            });
-            _statusText.Text = $"Match complete: {winnerLabel} wins {summary.LeftWins}-{summary.RightWins}!";
+                    if (cts.IsCancellationRequested || _activeMatch != pair.Left || generation != _divisionGeneration) return;
+                    _introScroll.IsVisible = false;
+                    _track.IsVisible = true;
+                    _track.SetSnapshot(frame.Snapshot);
+                    ShowLeaders(frame, left.Name, right.Name);
+                    _leftCount.Text = $"{frame.LeftPopulation}  {left.Name}";
+                    _rightCount.Text = $"{frame.RightPopulation}  {right.Name}";
+                    _gameClock.Text = $"Game {frame.GameNumber}  ·  {frame.Snapshot.Tick}/{GameLength}";
+                });
+                var progress = new Progress<string>(message =>
+                {
+                    if (!cts.IsCancellationRequested && _activeMatch == pair.Left && generation == _divisionGeneration)
+                        _statusText.Text = message;
+                });
+                _activeMatch = pair.Left;
+                var summary = await AsyncLeagueRunner.RunBestOfFiveAsync(
+                    division, left, right, bestOf: 5, maxCyclesPerGame: GameLength, stepBatch: watch ? 4 : 12,
+                    baseSeed: 77_001UL + 10_000UL * (ulong)_league.Completed,
+                    progress: progress, cancellationToken: cts.Token, frames: frames,
+                    frameInterval: watch ? TimeSpan.FromMilliseconds(50) : TimeSpan.Zero);
+                cts.Token.ThrowIfCancellationRequested();
+                if (generation != _divisionGeneration) return;
+                _activeMatch = null;
+                _league.Completed++;
+                _roster = AsyncLeagueRunner.RunKingOfTheHillUpdate(_roster, summary).ToList();
+                _rostersByDivision[division] = _roster;
+                RefreshRosterUi();
+                ShowResults(summary);
+            }
         }
         catch (OperationCanceledException)
         {
-            _statusText.Text = "Match cancelled.";
+            if (generation == _divisionGeneration)
+            {
+                _statusText.Text = "Stopped. Only completed matches count towards the standings.";
+                _gameClock.Text = "Stopped";
+            }
         }
         catch (Exception ex)
         {
-            _statusText.Text = $"League match failed: {ex.Message}";
+            if (generation == _divisionGeneration) _statusText.Text = $"The match could not finish. {ex.Message}";
         }
         finally
         {
-            _runMatchButton.IsEnabled = _runLadderButton.IsEnabled = true;
+            _activeMatch = null;
+            _runCts = null;
+            SetRunning(false);
         }
+    }
+
+    private void ShowResults(LeagueMatchSummary summary)
+    {
+        var result = summary.WinnerId is null
+            ? $"Draw   ·   {summary.LeftWins} – {summary.RightWins}"
+            : $"{(summary.WinnerId == summary.LeftId ? summary.LeftName : summary.RightName)} wins   " +
+                $"{Math.Max(summary.LeftWins, summary.RightWins)} – {Math.Min(summary.LeftWins, summary.RightWins)}";
+        if (summary.Draws > 0) result += $"   ·   {summary.Draws} tied";
+        _statusText.Text = result;
+        _gameClock.Text = $"Final   ·   {summary.Games.Count} games";
+        var body = new StackPanel { Spacing = 4 };
+        body.Children.Add(new TextBlock
+        {
+            Name = "LeagueResult", Text = result, Foreground = FieldLab.Title, FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = $"{summary.LeftName} {summary.LeftEloDelta:+0.#;-0.#;0}   /   {summary.RightName} {summary.RightEloDelta:+0.#;-0.#;0} Elo",
+            Foreground = FieldLab.Hint, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+        });
+        var games = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
+        foreach (var game in summary.Games)
+        {
+            var score = new Border
+            {
+                Background = FieldLab.Water, CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 4),
+                Child = new TextBlock
+                {
+                    Text = $"{game.LeftPopulation} – {game.RightPopulation}",
+                    FontWeight = FontWeight.SemiBold, FontSize = 13,
+                    Foreground = game.WinnerId is null ? FieldLab.Hint : game.WinnerId == summary.LeftId ? Blue : Amber,
+                },
+            };
+            var tieBreak = game.LeftPopulation == game.RightPopulation
+                ? $"   ·   Reserves {game.LeftReserves:N0} – {game.RightReserves:N0}" : "";
+            ToolTip.SetTip(score, $"Game {game.GameNumber}   ·   {game.Cycles} cycles   ·   Surviving cells{tieBreak}");
+            games.Children.Add(score);
+        }
+        body.Children.Add(new TextBlock { Text = "Survivors by game", FontSize = 11, Foreground = FieldLab.Hint });
+        body.Children.Add(games);
+        if (_session is not null && summary.WinnerId is { } id && _roster.Find(e => e.Id == id) is { } winner)
+        {
+            var release = new Button
+            {
+                Name = "ReleaseLeagueWinner", Content = "Release winner into pond",
+                Background = FieldLab.Mint, Foreground = FieldLab.Water, FontWeight = FontWeight.SemiBold,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            ToolTip.SetTip(release, $"Release one {winner.Name} with the DNA it entered with.");
+            release.Click += (_, _) =>
+            {
+                if (_runCts is not null) return;
+                PickedWinner = winner;
+                Close();
+            };
+            body.Children.Add(release);
+        }
+        _matchLogPanel.Children.Insert(0, new Border
+        {
+            Background = FieldLab.Paper, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7), Child = body,
+        });
+        _results.ScrollToHome();
     }
 }

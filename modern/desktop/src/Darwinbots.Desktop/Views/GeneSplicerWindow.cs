@@ -18,14 +18,14 @@ public sealed class GeneSplicerWindow : Window
     private readonly List<OrganismSnapshot> _living;
     private readonly ComboBox _botASelector = new() { Name = "SplicerBotASelector", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _botBSelector = new() { Name = "SplicerBotBSelector", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ListBox _genesAList = new() { Name = "SplicerGenesAList", MaxHeight = 200 };
-    private readonly ListBox _genesBList = new() { Name = "SplicerGenesBList", MaxHeight = 200 };
+    private readonly ListBox _genesAList = new() { Name = "SplicerGenesAList", MaxHeight = 150 };
+    private readonly ListBox _genesBList = new() { Name = "SplicerGenesBList", MaxHeight = 150 };
     private readonly TextBox _hybridName = new() { Name = "SplicerHybridName", Text = "Hybrid Strain", MaxLength = 36 };
     private readonly RpnCodeEditor _hybridEditor = new() { Name = "SplicerHybridEditor", MinHeight = 200 };
-    private readonly TextBlock _status = new() { Name = "SplicerStatus", Foreground = new SolidColorBrush(Color.Parse("#8B949E")), FontSize = 12 };
-    private readonly Button _spliceButton = new() { Name = "SpliceGeneButton", Content = "Splice Selected Gene A → B" };
-    private readonly Button _resetButton = new() { Name = "ResetHybridButton", Content = "Reset to Bot B" };
-    private readonly Button _releaseButton = new() { Name = "ReleaseHybridButton", Content = "Release Hybrid Strain" };
+    private readonly TextBlock _status = new() { Name = "SplicerStatus", Foreground = FieldLab.Hint, FontSize = 12 };
+    private readonly Button _spliceButton = new() { Name = "SpliceGeneButton", Content = "Add donor gene" };
+    private readonly Button _resetButton = new() { Name = "ResetHybridButton", Content = "Reset hybrid" };
+    private readonly Button _releaseButton = new() { Name = "ReleaseHybridButton", Content = "Release hybrid" };
 
     private IReadOnlyList<DnaGeneBlock> _genesA = [];
     private IReadOnlyList<DnaGeneBlock> _genesB = [];
@@ -38,24 +38,20 @@ public sealed class GeneSplicerWindow : Window
         var snapshot = session.LatestSnapshot;
         _living = snapshot.Organisms
             .Where(o => o.Exists && !o.IsCorpse && !o.IsHidden)
-            .OrderBy(o => o.Vegetable)
+            .OrderByDescending(o => initialBotA is { } key && key == new OrganismKey(o.Slot, o.Generation))
+            .ThenBy(o => o.Vegetable)
             .ThenByDescending(o => o.Energy)
-            .Take(64)
             .ToList();
 
-        Title = "In-Pond Gene Splicer · Selective Breeder";
         Width = 920;
         Height = 720;
         MinWidth = 760;
         MinHeight = 580;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#0B0F14"));
-        Foreground = new SolidColorBrush(Color.Parse("#E6EDF3"));
 
         var labels = _living.Select(o =>
         {
             var species = o.Species < snapshot.Species.Count ? snapshot.Species[(int)o.Species].Name : $"Species {o.Species}";
-            return $"{species} [{o.Slot}:{o.Generation}] · NRG {o.Energy} · {o.GeneCount} genes";
+            return $"{species}  ·  Cell {o.UniqueId}  ·  {o.Energy:N0} E  ·  {o.GeneCount} genes";
         }).ToArray();
 
         _botASelector.ItemsSource = labels;
@@ -63,50 +59,23 @@ public sealed class GeneSplicerWindow : Window
         _botASelector.SelectionChanged += async (_, _) => await LoadBotAAsync();
         _botBSelector.SelectionChanged += async (_, _) => await LoadBotBAsync();
 
-        _spliceButton.Background = new SolidColorBrush(Color.Parse("#1F6FEB"));
+        _spliceButton.Background = FieldLab.Jade;
         _spliceButton.Foreground = Brushes.White;
         _spliceButton.FontWeight = FontWeight.SemiBold;
         _spliceButton.Click += (_, _) => SpliceSelectedGene();
 
         _resetButton.Click += (_, _) => ResetHybrid();
 
-        _releaseButton.Background = new SolidColorBrush(Color.Parse("#238636"));
-        _releaseButton.Foreground = Brushes.White;
+        _releaseButton.Background = FieldLab.Mint;
+        _releaseButton.Foreground = FieldLab.Water;
         _releaseButton.FontWeight = FontWeight.SemiBold;
         _releaseButton.Click += async (_, _) => await ReleaseHybridAsync();
 
-        var header = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 12),
-            Child = new StackPanel
-            {
-                Spacing = 3,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = "IN-POND GENE SPLICER",
-                        FontSize = 18,
-                        FontWeight = FontWeight.Bold,
-                        LetterSpacing = 1.2,
-                        Foreground = new SolidColorBrush(Color.Parse("#39D0D8")),
-                    },
-                    new TextBlock
-                    {
-                        Text = "Pick Donor Bot A and Recipient Bot B from the live dish, inspect their gene blocks side-by-side, splice traits, and release your hybrid strain.",
-                        FontSize = 12,
-                        Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                },
-            },
-        };
+        var header = FieldLab.Header(this, "Gene splicer",
+            "Pick a donor gene to add to the recipient’s DNA. You can edit the hybrid before releasing it.");
 
-        var panelA = BuildBotPanel("DONOR · BOT A", "#39D0D8", _botASelector, _genesAList);
-        var panelB = BuildBotPanel("RECIPIENT · BOT B", "#7EE787", _botBSelector, _genesBList);
+        var panelA = BuildBotPanel("DONOR", "#92EAB5", _botASelector, _genesAList);
+        var panelB = BuildBotPanel("RECIPIENT", "#EDC47B", _botBSelector, _genesBList);
         Grid.SetColumn(panelB, 1);
 
         var splitGrid = new Grid
@@ -125,7 +94,7 @@ public sealed class GeneSplicerWindow : Window
             {
                 _spliceButton,
                 _resetButton,
-                new TextBlock { Text = "Hybrid Name:", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#9FB3C8")) },
+                new TextBlock { Text = "Hybrid name", VerticalAlignment = VerticalAlignment.Center, Foreground = FieldLab.Hint },
                 _hybridName,
             },
         };
@@ -155,8 +124,8 @@ public sealed class GeneSplicerWindow : Window
 
         var footer = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = FieldLab.Paper,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(14, 10),
             Child = footerGrid,
@@ -175,13 +144,14 @@ public sealed class GeneSplicerWindow : Window
                 ? _living.FindIndex(o => o.Slot == key.Slot && o.Generation == key.Generation)
                 : 0;
             if (indexA < 0) indexA = 0;
-            var indexB = _living.Count > 1 ? (indexA + 1) % _living.Count : indexA;
+            var indexB = _living.FindIndex(o => o.Species != _living[indexA].Species);
+            if (indexB < 0) indexB = _living.Count > 1 ? (indexA + 1) % _living.Count : indexA;
             _botASelector.SelectedIndex = indexA;
             _botBSelector.SelectedIndex = indexB;
         }
         else
         {
-            _status.Text = "No living organisms in the pond yet. Release bots first to splice their genomes.";
+            _status.Text = "Release a cell in the pond before splicing.";
             _spliceButton.IsEnabled = false;
             _releaseButton.IsEnabled = false;
         }
@@ -191,8 +161,8 @@ public sealed class GeneSplicerWindow : Window
     {
         return new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#111720")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Background = FieldLab.Water,
+            BorderBrush = FieldLab.Edge,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10),
@@ -219,37 +189,51 @@ public sealed class GeneSplicerWindow : Window
     private async Task LoadBotAAsync()
     {
         if (_botASelector.SelectedIndex < 0 || _botASelector.SelectedIndex >= _living.Count) return;
-        var bot = _living[_botASelector.SelectedIndex];
+        var slot = _botASelector.SelectedIndex;
+        var bot = _living[slot];
+        _genesA = [];
+        _genesAList.ItemsSource = null;
+        _spliceButton.IsEnabled = false;
         try
         {
             var dna = await _session.ExportDnaAsync(bot.Slot, bot.Generation);
+            if (slot != _botASelector.SelectedIndex) return;
             _genesA = DnaStaticAnalyzer.ParseGenes(dna);
-            _genesAList.ItemsSource = _genesA.Select(g => $"#{g.Index} · {g.Title} ({g.Summary})").ToArray();
+            _spliceButton.IsEnabled = _genesA.Count > 0 && _botBDna.Length > 0;
+            _genesAList.ItemsSource = _genesA.Select(g => $"{g.Index}  ·  {g.Title.Replace($"Gene {g.Index}: ", "")}").ToArray();
             if (_genesA.Count > 0) _genesAList.SelectedIndex = 0;
-            _status.Text = $"Loaded Donor Bot A [{bot.Slot}:{bot.Generation}] ({_genesA.Count} genes).";
+            _status.Text = $"Donor ready  ·  {_genesA.Count} genes";
         }
         catch (Exception ex)
         {
-            _status.Text = $"Could not read Bot A DNA: {ex.Message}";
+            _status.Text = $"Couldn’t read the donor’s DNA. {ex.Message}";
         }
     }
 
     private async Task LoadBotBAsync()
     {
         if (_botBSelector.SelectedIndex < 0 || _botBSelector.SelectedIndex >= _living.Count) return;
-        var bot = _living[_botBSelector.SelectedIndex];
+        var slot = _botBSelector.SelectedIndex;
+        var bot = _living[slot];
+        _releaseButton.IsEnabled = _spliceButton.IsEnabled = _resetButton.IsEnabled = false;
+        _genesBList.ItemsSource = null;
+        _botBDna = _hybridEditor.Text = string.Empty;
         try
         {
-            _botBDna = await _session.ExportDnaAsync(bot.Slot, bot.Generation);
+            var dna = await _session.ExportDnaAsync(bot.Slot, bot.Generation);
+            if (slot != _botBSelector.SelectedIndex) return;
+            _botBDna = DnaStaticAnalyzer.FormatForSplicing(dna);
+            _spliceButton.IsEnabled = _genesA.Count > 0;
+            _releaseButton.IsEnabled = _resetButton.IsEnabled = true;
             _genesB = DnaStaticAnalyzer.ParseGenes(_botBDna);
-            _genesBList.ItemsSource = _genesB.Select(g => $"#{g.Index} · {g.Title} ({g.Summary})").ToArray();
+            _genesBList.ItemsSource = _genesB.Select(g => $"{g.Index}  ·  {g.Title.Replace($"Gene {g.Index}: ", "")}").ToArray();
             _splicedCount = 0;
             _hybridEditor.Text = _botBDna;
-            _status.Text = $"Loaded Recipient Bot B [{bot.Slot}:{bot.Generation}] ({_genesB.Count} genes).";
+            _status.Text = $"Recipient ready  ·  {_genesB.Count} genes";
         }
         catch (Exception ex)
         {
-            _status.Text = $"Could not read Bot B DNA: {ex.Message}";
+            _status.Text = $"Couldn’t read the recipient’s DNA. {ex.Message}";
         }
     }
 
@@ -257,21 +241,21 @@ public sealed class GeneSplicerWindow : Window
     {
         if (_genesAList.SelectedIndex < 0 || _genesAList.SelectedIndex >= _genesA.Count)
         {
-            _status.Text = "Select a gene from Donor Bot A first.";
+            _status.Text = "Select a donor gene first.";
             return;
         }
         var donorGene = _genesA[_genesAList.SelectedIndex];
         var current = string.IsNullOrWhiteSpace(_hybridEditor.Text) ? _botBDna : _hybridEditor.Text;
         _hybridEditor.Text = DnaStaticAnalyzer.SpliceGene(current, donorGene);
         _splicedCount++;
-        _status.Text = $"Spliced '{donorGene.Title}' from Bot A into Hybrid ({_splicedCount} gene{(_splicedCount == 1 ? "" : "s")} spliced).";
+        _status.Text = $"Added {donorGene.Title}  ·  {_splicedCount} added";
     }
 
     private void ResetHybrid()
     {
         _splicedCount = 0;
         _hybridEditor.Text = _botBDna;
-        _status.Text = "Reset hybrid genome back to Recipient Bot B.";
+        _status.Text = "Restored the recipient’s original DNA.";
     }
 
     private async Task ReleaseHybridAsync()
@@ -286,10 +270,11 @@ public sealed class GeneSplicerWindow : Window
         try
         {
             _releaseButton.IsEnabled = false;
-            var species = new SpeciesImport(name, dna, false, 0xffc084fc, 4, 5_000, 0, false, 0.02f);
+            var vegetable = _botBSelector.SelectedIndex >= 0 && _living[_botBSelector.SelectedIndex].Vegetable;
+            var species = new SpeciesImport(name, dna, vegetable, 0xffc084fc, 4, 5_000, 0, false, 0.02f);
             await _session.ImportSpeciesAsync(species);
             _status.Text = $"Released hybrid strain '{name}' into the pond!";
-            Close(true);
+            Close();
         }
         catch (Exception ex)
         {

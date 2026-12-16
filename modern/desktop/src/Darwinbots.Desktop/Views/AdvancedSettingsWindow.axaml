@@ -13,7 +13,7 @@
   <Grid RowDefinitions="72,*,62">
     <Border Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="24,13">
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="2"><TextBlock x:Name="SettingsHeading" Text="Simulation Settings" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/><TextBlock x:Name="SettingsSubheading" Text="Tune the running ecosystem without interrupting evolution" Foreground="{DynamicResource MutedBrush}" FontSize="12"/></StackPanel>
+        <StackPanel Spacing="2"><TextBlock x:Name="SettingsHeading" Text="Pond settings" FontFamily="{x:Static typography:DesktopFonts.Document}" FontSize="24" Foreground="{DynamicResource TextBrush}"/><TextBlock x:Name="SettingsSubheading" Text="Adjust mutation, movement, light and the cost of living." Foreground="{DynamicResource MutedBrush}" FontSize="12"/></StackPanel>
         <Border x:Name="DirtyBadge" Grid.Column="1" Background="{DynamicResource AccentSubtleBrush}" BorderBrush="{DynamicResource AccentCyanBrush}" BorderThickness="1" CornerRadius="12" Padding="10,4" VerticalAlignment="Center" IsVisible="False"><TextBlock x:Name="DirtyIndicator" Text="●  Staged Changes" Foreground="{DynamicResource AccentCyanBrush}" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="11" FontWeight="SemiBold"/></Border>
       </Grid>
     </Border>
@@ -158,6 +158,6 @@
        </StackPanel></ScrollViewer></TabItem>
     </TabControl>
 
-    <Border Grid.Row="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,10"><Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SettingsApplyScope" Text="Changes apply to the running simulation on the engine thread." VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"/><Button x:Name="ApplyButton" Classes="primary" Content="Apply Changes" Click="Apply_Click"/></StackPanel></Grid></Border>
+    <Border Grid.Row="2" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,10"><Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SettingsApplyScope" Text="Changes affect this pond as soon as you apply them." VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"/><Button x:Name="ApplyButton" Classes="primary" Content="Apply Changes" Click="Apply_Click"/></StackPanel></Grid></Border>
   </Grid>
 </Window>

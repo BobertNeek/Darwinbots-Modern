@@ -398,13 +398,26 @@ pub struct GpuPhysicsBackend {
     fail_next_submission_for_tests: std::sync::atomic::AtomicBool,
 }
 
+// Both compute clients are headless. On Windows, probing every backend starts
+// a WGL window thread even when Vulkan wins. Concurrent pond creation and
+// teardown can strand that thread while the other instances wait for it.
+pub(crate) fn compute_instance() -> wgpu::Instance {
+    let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    #[cfg(target_os = "windows")]
+    let descriptor = wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..descriptor
+    };
+    wgpu::Instance::new(descriptor)
+}
+
 impl GpuPhysicsBackend {
     pub fn new() -> Result<Self, EngineError> {
         pollster::block_on(Self::new_async())
     }
 
     async fn new_async() -> Result<Self, EngineError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = compute_instance();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,

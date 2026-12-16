@@ -676,7 +676,7 @@ public sealed class RenderedWorldToolsCausalTests
                 mutationWindow.FindControl<NumericUpDown>("OneIn")!.Value = 2;
                 var expectedProfile = mutationBefore with { Point = mutationBefore.Point with { OneIn = 2 } };
                 var applyMutation = mutationWindow.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Content?.ToString() == "APPLY");
+                    .Single(button => button.Content?.ToString() == "Apply");
                 applyMutation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitFor(
                     () => !mutationWindow.IsVisible && session.LatestSnapshot.Organisms.Any(robot =>

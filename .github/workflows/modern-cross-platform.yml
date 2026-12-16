@@ -39,6 +39,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Provide headless Vulkan for the GPU tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+          mkdir -m 700 "$RUNNER_TEMP/xdg"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-dotnet@v4
         with:
@@ -49,8 +57,9 @@ jobs:
           DARWINBOTS_GPU_FFI_TRACE: ${{ runner.os == 'Windows' && '1' || '0' }}
         shell: pwsh
         run: |
-          # The Windows hosted adapter can crash when several FFI tests initialize it at once.
-          if ($IsWindows) { $env:RUST_TEST_THREADS = '1' }
+          # The hosted graphics adapters share a small resource budget. Each
+          # GPU test owns a device, including those using software Vulkan.
+          $env:RUST_TEST_THREADS = '1'
           cargo test --release --workspace --no-fail-fast
           exit $LASTEXITCODE
       - name: Diagnose Windows GPU FFI test failures
@@ -156,7 +165,7 @@ jobs:
           } finally {
             $process.Dispose()
           }
-      - name: Verify Linux desktop opens its setup window
+      - name: Verify Linux desktop opens the pond home screen
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -175,11 +184,11 @@ jobs:
           trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do
             kill -0 "$app_pid" 2>/dev/null || break
-            window="$(xwininfo -root -tree | awk '/"Darwinbots Modern .*New World"/ && !found { print $1; found=1 }')"
+            window="$(xwininfo -root -tree | awk '/"Darwinbots"/ && !found { print $1; found=1 }')"
             if [[ -n "$window" ]] && xwininfo -id "$window" | grep -F 'Map State: IsViewable'; then
               sleep 1
               if kill -0 "$app_pid" 2>/dev/null; then
-                echo 'Darwinbots setup window is visible.'
+                echo 'Darwinbots home screen is visible.'
                 exit 0
               fi
               break
@@ -187,7 +196,7 @@ jobs:
             sleep 1
           done
           cat "$DARWINBOTS_GUI_LOG"
-          echo 'Darwinbots did not open a usable setup window.' >&2
+          echo 'Darwinbots did not open the home screen.' >&2
           exit 1
           BASH
       - name: Upload verified desktop package

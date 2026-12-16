@@ -37,7 +37,8 @@ public sealed class MicroscopeContactTests
                     Packet(288,119,292,115,-7,false,0xffdb9b8d),
                 ],
             };
-            var viewport = new WorldViewport { ShowResourceGauges=false, ShowMovementVectors=false, ShowSelectedVision=false, ToroidalWorld=false };
+            // Compare successive frames without the living cells changing shape between ticks.
+            var viewport = new WorldViewport { DisableCellPulse=true, ShowResourceGauges=false, ShowMovementVectors=false, ShowSelectedVision=false, ToroidalWorld=false };
             viewport.SetSnapshot(snapshot);
             var window=new Window { Content=viewport,Width=w,Height=h };
             window.Show();

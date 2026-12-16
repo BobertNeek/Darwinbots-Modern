@@ -17,8 +17,8 @@
     <Border Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="24,13">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Spacing="2">
-          <TextBlock Text="Game Settings" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
-          <TextBlock Text="Display, graphics, audio buses, key bindings, HUD, accessibility, and simulation rules  ·  Press Q / E to switch tabs" Classes="muted" FontSize="11.5"/>
+          <TextBlock Text="Game settings" FontFamily="{x:Static typography:DesktopFonts.Document}" FontSize="25" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock x:Name="SettingsHint" Text="Use Q and E to switch tabs. Hover over a setting to see what it changes." Classes="muted" FontSize="11.5"/>
         </StackPanel>
         <Border x:Name="UnsavedBadge" Grid.Column="1" IsVisible="False" Background="#3A473E" BorderBrush="#DFA255" BorderThickness="1" CornerRadius="12" Padding="11,4" VerticalAlignment="Center">
           <TextBlock Text="● Unsaved Changes" FontSize="11" FontWeight="SemiBold" Foreground="#F0C57D"/>
@@ -27,7 +27,7 @@
     </Border>
 
     <!-- Main Body: Left Tabs + Content + Right Dynamic Description Pane -->
-    <Grid Grid.Row="1" ColumnDefinitions="*,264" Margin="16,14,16,12" ColumnSpacing="14">
+    <Grid x:Name="SettingsBody" Grid.Row="1" ColumnDefinitions="*,264" Margin="16,14,16,12" ColumnSpacing="14">
       <TabControl x:Name="Tabs" TabStripPlacement="Left" Background="Transparent">
         <!-- Tab 0: Display & Graphics -->
         <TabItem x:Name="MainTab" Header="Display &amp; Graphics">
@@ -47,7 +47,7 @@
               </Grid>
               <Grid ColumnDefinitions="*,210"><TextBlock Text="Frame Rate Limit (Gameplay)" VerticalAlignment="Center"/>
                 <ComboBox Grid.Column="1" x:Name="GameplayFpsBox" HorizontalAlignment="Stretch" Tag="Gameplay FPS Limit|Caps active render pacing to reduce GPU heat and coil whine.|Applies Live · Low Impact">
-                  <ComboBoxItem Content="Unlimited / Monitor Refresh"/><ComboBoxItem Content="30 FPS"/><ComboBoxItem Content="60 FPS"/><ComboBoxItem Content="120 FPS"/><ComboBoxItem Content="144 FPS"/>
+                  <ComboBoxItem Content="Default"/><ComboBoxItem Content="30 FPS"/><ComboBoxItem Content="60 FPS"/><ComboBoxItem Content="120 FPS"/><ComboBoxItem Content="144 FPS"/>
                 </ComboBox>
               </Grid>
               <Grid ColumnDefinitions="*,210"><TextBlock Text="Background FPS Limit" VerticalAlignment="Center"/>
@@ -56,7 +56,7 @@
                 </ComboBox>
               </Grid>
               <Grid ColumnDefinitions="*,165,44" ColumnSpacing="8">
-                <TextBlock Text="Dish Brightness / Contrast" VerticalAlignment="Center"/>
+                <TextBlock Text="Pond brightness" VerticalAlignment="Center"/>
                 <Slider Grid.Column="1" x:Name="BrightnessSlider" Minimum="75" Maximum="125" VerticalAlignment="Center" Tag="Dish Brightness|Adjusts wet-lab slide brightness for comfortable viewing on any monitor.|Applies Live · Zero Impact"/>
                 <TextBlock Grid.Column="2" x:Name="BrightnessLabel" Text="100%" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="{x:Static typography:DesktopFonts.Inspector}"/>
               </Grid>
@@ -69,26 +69,26 @@
                   <ComboBoxItem Content="Low"/><ComboBoxItem Content="Medium"/><ComboBoxItem Content="High"/><ComboBoxItem Content="Ultra"/><ComboBoxItem Content="Custom"/>
                 </ComboBox>
               </Grid>
-              <CheckBox x:Name="BioLabHudDefault" Content="Launch worlds in full-bleed Bio-Lab HUD" Tag="Bio-Lab HUD Default|Opens every new pond in the full-bleed floating glass microscopy HUD.|Applies on Launch"/>
-              <CheckBox x:Name="OrganicMicroscopy" Content="Organic cell microscopy (double membranes, nuclei, flagella &amp; vascular ties)" Tag="Organic Cell Microscopy|Renders realistic double-walled cells, organelles, flagella rotors, and organic ties.|Applies Live · Medium GPU"/>
+
+              <CheckBox x:Name="OrganicMicroscopy" Content="Detailed cell membranes, nuclei, tails and ties" Tag="Organic Cell Microscopy|Renders realistic double-walled cells, organelles, flagella rotors, and organic ties.|Applies Live · Medium GPU"/>
               <CheckBox x:Name="AmbientWaterMotion" Content="Ambient fluid shimmer &amp; motion cues" Tag="Ambient Fluid Shimmer|Subtle optical water motion and caustic highlights across biomes.|Applies Live · Low GPU"/>
-              <CheckBox x:Name="ShowShotImpactsPref" Content="Typed projectile splash impacts &amp; motion wakes" Tag="Shot Splash Impacts|Draws directional motion wakes and expanding radial splash droplets on hit.|Applies Live · Low GPU"/>
-              <CheckBox x:Name="ShowVisionConesPref" Content="Render selected cell retinal vision cones" Tag="Retinal Vision Cones|Projects the 9 optical eye cones and focus lock line for the inspected specimen.|Applies Live · Low GPU"/>
-              <CheckBox x:Name="ShowDeathPoffsPref" Content="Render deflated ghost corpses &amp; lysis bursts" Tag="Ghost Corpses &amp; Lysis|Shows translucent deflated membranes and lysis droplets where cells expire.|Applies Live · Low GPU"/>
-              <CheckBox x:Name="ShowResourceGaugesPref" Content="Floating energy &amp; body bars over selected cell" Tag="Floating Cell Gauges|Displays compact live energy, body, and defense bars above the selected organism.|Applies Live · Low CPU"/>
-              <CheckBox x:Name="ShowVignettePref" Content="Subtle microscope lens vignette" Tag="Lens Vignette|Soft dark-slate optical falloff around the outer edge of the petri dish.|Applies Live · Low GPU"/>
+              <CheckBox x:Name="ShowShotImpactsPref" Content="Show ripples and wakes on impact" Tag="Shot Splash Impacts|Draws directional motion wakes and expanding radial splash droplets on hit.|Applies Live · Low GPU"/>
+              <CheckBox x:Name="ShowVisionConesPref" Content="Show a selected cell’s field of view up close" Tag="Retinal Vision Cones|Projects the 9 optical eye cones and focus lock line for the inspected specimen.|Applies Live · Low GPU"/>
+              <CheckBox x:Name="ShowDeathPoffsPref" Content="Show fading cells and bursts when cells die" Tag="Ghost Corpses &amp; Lysis|Shows translucent deflated membranes and lysis droplets where cells expire.|Applies Live · Low GPU"/>
+              <CheckBox x:Name="ShowResourceGaugesPref" Content="Show energy and body bars up close" Tag="Floating Cell Gauges|Zoom in on a selected cell to see its energy, body and defenses.|Applies Live · Low CPU"/>
+              <CheckBox x:Name="ShowVignettePref" Content="Darken the edges of the lens" Tag="Lens Vignette|Soft dark-slate optical falloff around the outer edge of the petri dish.|Applies Live · Low GPU"/>
             </StackPanel></Border>
 
-            <Border Classes="card"><StackPanel Spacing="11"><TextBlock Classes="section" Text="SIMULATION DISPLAY &amp; COMPATIBILITY"/>
+            <Border x:Name="CompatibilitySettings" Classes="card"><StackPanel Spacing="11"><TextBlock Classes="section" Text="SIMULATION DISPLAY &amp; COMPATIBILITY"/>
               <CheckBox x:Name="FixedRatio" Content="Fixed ratio display" Tag="Fixed Ratio Display|Locks the pond aspect ratio instead of stretching non-square worlds to the window.|Applies on Save"/>
-              <CheckBox x:Name="OldColors" Content="Use classic simulation colors (Classic Lab / next launch)" Tag="Classic Simulation Colors|Uses classic Darwinbots 2 colors in Classic Lab and on the next launch. Active native worlds keep their launch-time palette.|Classic Lab · Next Launch"/>
+              <CheckBox x:Name="OldColors" Content="Use original species colors on launch" Tag="Species colors|Keep each species’ original palette when starting a pond.|Next Launch"/>
               <CheckBox x:Name="SuppressBuoyancy" Content="Suppress buoyancy warning"/><CheckBox x:Name="VideoOff" Content="Start new worlds with graphics off"/><CheckBox x:Name="HideTray" Content="Hide system tray icon"/>
               <Grid ColumnDefinitions="*,150"><TextBlock Text="Cycles between graph refreshes" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Graph Updates" Grid.Column="1" x:Name="GraphUpdates" Minimum="1" Maximum="1000"/></Grid>
               <CheckBox x:Name="KeepGraphsUpdatingOnClose" Content="Automatically assume to keep updating graphs" ToolTip.Tip="Takes effect the next time Darwinbots starts."/>
               <Grid ColumnDefinitions="*,150"><TextBlock Text="Body cutoff" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Body Cutoff" Grid.Column="1" x:Name="BodyCutoff" Minimum="0" Maximum="32000"/></Grid>
             </StackPanel></Border>
 
-            <Border Classes="card"><StackPanel Spacing="11"><TextBlock Classes="section" Text="STARTUP &amp; PROFILE"/>
+            <Border x:Name="EngineSettings" Classes="card"><StackPanel Spacing="11"><TextBlock Classes="section" Text="STARTUP &amp; PROFILE"/>
               <CheckBox x:Name="GreedyEnforcement" Content="Enforce greedy behavior rules"/><CheckBox x:Name="NewSeed" Content="Generate a new seed when starting"/>
               <CheckBox x:Name="NewSeedOnLoad" Content="Generate a new seed when you click 'Load Simulation'" ToolTip.Tip="Takes effect the next time Darwinbots starts."/>
               <CheckBox x:Name="SafeMode" Content="Safe-mode startup"/><TextBlock Text="Find Best weighting (0: population, 100: both, 200: energy)"/><controls:SettingSlider AutomationProperties.Name="Find Best Weight" x:Name="FindBestWeight" Minimum="0" Maximum="200" Increment="5"/>
@@ -121,7 +121,7 @@
               <CheckBox x:Name="EpigeneticReset" Content="Reset inherited epigenetic memory after overload"/><Grid ColumnDefinitions="*,150"><TextBlock Text="Mutation dose exponent" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Epigenetic Amplification" Grid.Column="1" x:Name="EpigeneticAmplification" Minimum="0" Maximum="100" Increment="0.1"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Overload threshold" VerticalAlignment="Center"/><controls:SettingSlider AutomationProperties.Name="Epigenetic Overload Threshold" Grid.Column="1" x:Name="EpigeneticOverloadThreshold" Minimum="1" Maximum="100000000"/></Grid><CheckBox x:Name="SaveAsTemporaryGene" Content="Export inherited memory as a temporary gene"/>
             </StackPanel></Border>
             <Button x:Name="CustomSimulationCostsButton" Content="Open Custom Simulation Costs" HorizontalAlignment="Left" Click="CustomSimulationCosts_Click"/>
-            <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="SIMULATION COSTS"/><TextBlock Classes="muted" Text="Rust owns these values at runtime. Zero leaves a cost disabled." TextWrapping="Wrap"/>
+            <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="SIMULATION COSTS"/><TextBlock Classes="muted" Text="Costs draw energy from each cell. Set a cost to zero to disable it." TextWrapping="Wrap"/>
               <Grid ColumnDefinitions="*,150"><TextBlock Text="Global cost multiplier"/><controls:SettingSlider AutomationProperties.Name="Global Cost Multiplier" Grid.Column="1" x:Name="GlobalCostMultiplier" Minimum="0" Maximum="100000" Increment="0.01"/></Grid>
               <Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Number"/><controls:SettingSlider AutomationProperties.Name="DNA Number" Grid.Column="1" x:Name="DnaNumber" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Dereference"/><controls:SettingSlider AutomationProperties.Name="DNA Dereference" Grid.Column="1" x:Name="DnaDereference" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Basic"/><controls:SettingSlider AutomationProperties.Name="DNA Basic" Grid.Column="1" x:Name="DnaBasic" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Advanced"/><controls:SettingSlider AutomationProperties.Name="DNA Advanced" Grid.Column="1" x:Name="DnaAdvanced" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Bitwise"/><controls:SettingSlider AutomationProperties.Name="DNA Bitwise" Grid.Column="1" x:Name="DnaBitwise" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Condition"/><controls:SettingSlider AutomationProperties.Name="DNA Condition" Grid.Column="1" x:Name="DnaCondition" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Logic"/><controls:SettingSlider AutomationProperties.Name="DNA Logic" Grid.Column="1" x:Name="DnaLogic" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Store"/><controls:SettingSlider AutomationProperties.Name="DNA Store" Grid.Column="1" x:Name="DnaStore" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA Flow"/><controls:SettingSlider AutomationProperties.Name="DNA Flow" Grid.Column="1" x:Name="DnaFlow" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid>
               <Grid ColumnDefinitions="*,150"><TextBlock Text="DNA upkeep"/><controls:SettingSlider AutomationProperties.Name="DNA Upkeep" Grid.Column="1" x:Name="DnaUpkeep" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="DNA copy"/><controls:SettingSlider AutomationProperties.Name="DNA Copy" Grid.Column="1" x:Name="DnaCopy" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Movement"/><controls:SettingSlider AutomationProperties.Name="Movement Cost" Grid.Column="1" x:Name="MovementCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Rotation"/><controls:SettingSlider AutomationProperties.Name="Rotation Cost" Grid.Column="1" x:Name="RotationCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Tie formation"/><controls:SettingSlider AutomationProperties.Name="Tie Formation Cost" Grid.Column="1" x:Name="TieFormationCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Shot formation"/><controls:SettingSlider AutomationProperties.Name="Shot Formation Cost" Grid.Column="1" x:Name="ShotFormationCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Venom"/><controls:SettingSlider AutomationProperties.Name="Venom Cost" Grid.Column="1" x:Name="VenomCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Poison"/><controls:SettingSlider AutomationProperties.Name="Poison Cost" Grid.Column="1" x:Name="PoisonCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Slime"/><controls:SettingSlider AutomationProperties.Name="Slime Cost" Grid.Column="1" x:Name="SlimeCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Shell"/><controls:SettingSlider AutomationProperties.Name="Shell Cost" Grid.Column="1" x:Name="ShellCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Body upkeep"/><controls:SettingSlider AutomationProperties.Name="Body Upkeep" Grid.Column="1" x:Name="BodyUpkeep" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Chloroplast construction"/><controls:SettingSlider AutomationProperties.Name="Chloroplast Construction Cost" Grid.Column="1" x:Name="ChloroplastConstructionCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid><Grid ColumnDefinitions="*,150"><TextBlock Text="Virus"/><controls:SettingSlider AutomationProperties.Name="Virus Cost" Grid.Column="1" x:Name="VirusCost" Minimum="-100000" Maximum="100000" Increment="0.01"/></Grid>
@@ -247,10 +247,10 @@
             <Border Classes="card"><StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="2">
-                  <TextBlock Classes="section" Text="KEYBINDINGS (PRIMARY &amp; SECONDARY)"/>
-                  <TextBlock x:Name="KeyBindingPrompt" Classes="muted" Text="Click Primary or Secondary to rebind. Press Escape to cancel, or Delete / Backspace to clear."/>
+                  <TextBlock Classes="section" Text="KEY BINDINGS"/>
+                  <TextBlock x:Name="KeyBindingPrompt" Classes="muted" TextWrapping="Wrap" Margin="0,0,10,0" Text="Click a key to rebind it. Esc cancels. Delete clears it."/>
                 </StackPanel>
-                <Button Grid.Column="1" x:Name="ResetBindingsButton" Content="Reset Keybinds" Click="ResetBindings_Click" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" x:Name="ResetBindingsButton" Content="Reset keys" Click="ResetBindings_Click" VerticalAlignment="Center"/>
               </Grid>
               <StackPanel x:Name="KeyBindingsRows" Spacing="6" Margin="0,4,0,0"/>
             </StackPanel></Border>
@@ -263,13 +263,13 @@
             <Border Classes="card"><StackPanel Spacing="11">
               <TextBlock Classes="section" Text="HUD LAYOUT &amp; VISIBILITY"/>
               <Grid ColumnDefinitions="*,210"><TextBlock Text="HUD Preset" VerticalAlignment="Center"/>
-                <ComboBox Grid.Column="1" x:Name="HudPresetBox" HorizontalAlignment="Stretch" Tag="HUD Preset|Full Bio-Lab shows both drawers; Minimal collapses side drawers for maximum petri dish view; Classic Lab uses the traditional lab workspace.|Applies Live">
-                  <ComboBoxItem Content="Full Bio-Lab"/><ComboBoxItem Content="Minimal (Dish Focus)"/><ComboBoxItem Content="Classic Lab"/>
+                <ComboBox Grid.Column="1" x:Name="HudPresetBox" HorizontalAlignment="Stretch" Tag="HUD Preset|Minimal hides the camera and tool shelf. Open Lab to bring them back.|Applies Live">
+                  <ComboBoxItem Content="Guided"/><ComboBoxItem Content="Minimal"/>
                 </ComboBox>
               </Grid>
               <Grid ColumnDefinitions="175,*,50" ColumnSpacing="10">
                 <TextBlock Text="HUD Glass Opacity" VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HudOpacitySlider" Minimum="40" Maximum="100" VerticalAlignment="Center" Tag="HUD Opacity|Adjusts translucency of floating Bio-Lab glass drawers and transport strip.|Applies Live"/>
+                <Slider Grid.Column="1" x:Name="HudOpacitySlider" Minimum="40" Maximum="100" VerticalAlignment="Center" Tag="HUD Opacity|Adjusts the opacity of the pond controls and cell inspector.|Applies Live"/>
                 <TextBlock Grid.Column="2" x:Name="HudOpacityLabel" Text="95%" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="{x:Static typography:DesktopFonts.Inspector}"/>
               </Grid>
               <Grid ColumnDefinitions="175,*,50" ColumnSpacing="10">
@@ -277,17 +277,17 @@
                 <Slider Grid.Column="1" x:Name="UiScaleSlider" Minimum="85" Maximum="125" VerticalAlignment="Center" Tag="UI Scale|Adjusts readability scaling for 1080p, 1440p, and 4K displays.|Applies Live"/>
                 <TextBlock Grid.Column="2" x:Name="UiScaleLabel" Text="100%" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="{x:Static typography:DesktopFonts.Inspector}"/>
               </Grid>
-              <CheckBox x:Name="ShowTelemetryPillToggle" Content="Show top transport &amp; cycle telemetry bar"/>
-              <CheckBox x:Name="ShowToolsDrawerToggle" Content="Show left Dish Tools &amp; Lab Modules drawer"/>
-              <CheckBox x:Name="ShowInspectorDrawerToggle" Content="Show right Specimen Inspector drawer"/>
-              <CheckBox x:Name="ShowContextualTipsToggle" Content="Show contextual tooltips &amp; first-run tips"/>
+              <CheckBox x:Name="ShowTelemetryPillToggle" Content="Show population and simulation speed"/>
+              <CheckBox x:Name="ShowToolsDrawerToggle" Content="Show pond tool shelf"/>
+              <CheckBox x:Name="ShowInspectorDrawerToggle" Content="Open the inspector when selecting a cell"/>
+              <CheckBox x:Name="ShowContextualTipsToggle" Content="Show tooltips and the field guide on Dive In"/>
             </StackPanel></Border>
 
             <Border Classes="card"><StackPanel Spacing="11">
               <TextBlock Classes="section" Text="PERFORMANCE OVERLAY &amp; AUTO-SAVE"/>
               <Grid ColumnDefinitions="*,210"><TextBlock Text="Performance Overlay" VerticalAlignment="Center"/>
-                <ComboBox Grid.Column="1" x:Name="PerfOverlayBox" HorizontalAlignment="Stretch" Tag="Performance Overlay|Shows real-time TPS/FPS or detailed Sim Tick / FFI Transfer / Avalonia Draw millisecond breakdown on the pond.|Applies Live">
-                  <ComboBoxItem Content="Off"/><ComboBoxItem Content="TPS &amp; FPS Only"/><ComboBoxItem Content="Detailed (TPS + Frame Breakdown)"/>
+                <ComboBox Grid.Column="1" x:Name="PerfOverlayBox" HorizontalAlignment="Stretch" Tag="Performance Overlay|See how many cycles the pond runs per second. The detailed view also counts shots and ties.|Applies Live">
+                  <ComboBoxItem Content="Off"/><ComboBoxItem Content="Cycles per second"/><ComboBoxItem Content="Cycles, shots and ties"/>
                 </ComboBox>
               </Grid>
               <Grid ColumnDefinitions="*,210"><TextBlock Text="Overlay Position" VerticalAlignment="Center"/>
@@ -334,18 +334,18 @@
       </TabControl>
 
       <!-- Right-Hand Dynamic Setting Description Panel -->
-      <Border Grid.Column="1" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+      <Border x:Name="SettingDetails" Grid.Column="1" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
         <StackPanel Spacing="10">
           <TextBlock Classes="section" Text="SETTING DETAILS"/>
           <TextBlock x:Name="DescTitle" Text="Hover or focus any setting" FontFamily="{x:Static typography:DesktopFonts.Heading}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
           <Border x:Name="DescBadgeBorder" Background="{DynamicResource ToolbarBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
-            <TextBlock x:Name="DescImpactBadge" Text="Versioned Config · JSON" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyanBrush}"/>
+            <TextBlock x:Name="DescImpactBadge" Text="Your preferences" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyanBrush}"/>
           </Border>
-          <TextBlock x:Name="DescBody" Text="Select any option on the left to inspect what it does and whether it applies live or on Save. All game settings save to game-settings.json outside your simulation saves."
+          <TextBlock x:Name="DescBody" Text="Try a setting to preview its effect. Save to keep your choices for every pond, or cancel to undo the changes."
                      FontSize="12" LineHeight="18" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
           <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,6"/>
-          <TextBlock Text="CONFIG FILE" FontSize="10" FontWeight="SemiBold" LetterSpacing="1.1" Foreground="{DynamicResource MutedBrush}"/>
-          <TextBlock x:Name="ConfigPathHint" Text="%LOCALAPPDATA%\Darwinbots Modern\game-settings.json" FontSize="10.5" FontFamily="{x:Static typography:DesktopFonts.Inspector}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+          <TextBlock Classes="section" Text="DISPLAY CHANGES"/>
+          <TextBlock Text="If the screen goes blank after you save, wait 15 seconds. The previous display settings will return automatically." FontSize="12" LineHeight="18" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
     </Grid>
@@ -357,7 +357,7 @@
           <Button x:Name="ResetTabButton" Content="Reset Tab" Click="ResetTab_Click"/>
           <Button x:Name="ResetAllButton" Content="Reset All" Click="ResetAll_Click"/>
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="Audio, controls, HUD, and accessibility preview live; display changes include a 15s revert guard." Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="SettingsFooter" Grid.Column="1" Text="Preview changes here. Display changes revert after 15 seconds unless confirmed." Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
           <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"/>
           <Button x:Name="ApplyButton" Classes="primary" Content="Save Settings" Click="Apply_Click"/>

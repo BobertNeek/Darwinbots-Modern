@@ -468,6 +468,18 @@ public sealed partial class NativeEngineClient : IEngineClient
         return ReadKey(result.GetProperty("results")[0]);
     }
 
+    public OrganismKey CloneOrganismWithDna(uint slot, uint generation, float[] position, string dna)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dna);
+        ValidatePosition(position);
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "clone_organism", slot, generation, position, dna } },
+        }, "clone with edited DNA");
+        return ReadKey(result.GetProperty("results")[0]);
+    }
+
     public void ReplaceDna(uint slot, uint generation, string dna)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dna);
@@ -617,6 +629,28 @@ public sealed partial class NativeEngineClient : IEngineClient
         if (!new[] { "Auto", "Cpu", "Gpu" }.Contains(backend, StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException($"Unknown backend '{backend}'.", nameof(backend));
         ExecuteBatch(new { version = 1, commands = new[] { new { type = "switch_backend", backend } } }, "switch backend");
+    }
+
+    public void SetGpuTurboMode(bool enabled) => SetGpuTurboModeAndTrack(enabled, []);
+
+    public OrganismKey?[] SetGpuTurboModeAndTrack(bool enabled, IReadOnlyList<OrganismKey> track)
+    {
+        EnsureAlive();
+        var result = ExecuteBatchForResult(new
+        {
+            version = 1,
+            commands = new[] { new { type = "set_gpu_turbo_mode", enabled, track = track.Select(key => OrganismPayload(key)) } },
+        }, enabled ? "enable GPU Turbo Mode" : "disable GPU Turbo Mode");
+        return result.GetProperty("results")[0].GetProperty("tracked").EnumerateArray()
+            .Select(key => key.ValueKind == JsonValueKind.Null ? (OrganismKey?)null : ReadKey(key)).ToArray();
+    }
+
+    public void SyncGpuTurbo()
+    {
+        EnsureAlive();
+        ExecuteBatch(
+            new { version = 1, commands = new[] { new { type = "sync_gpu_turbo" } } },
+            "sync GPU Turbo state to CPU");
     }
 
     public void AddObstacle(ObstacleSnapshot obstacle)

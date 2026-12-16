@@ -3,307 +3,271 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Darwinbots.Desktop.Controls;
 using Darwinbots.Desktop.Core;
+using Darwinbots.Desktop.Services;
 
 namespace Darwinbots.Desktop.Views;
 
-/// <summary>
-/// Phase 7.1 & 7.2: "Hyper-Warp" Evolution Observatory.
-/// - Pauses viewport redrawing and runs headless Rust engine batches at maximum TPS
-/// - Live telemetry dashboard (TPS, Tick, Population, Mutations, Lineages)
-/// - Phylogenetic Lineage Tree + Auto-Bookmarked evolutionary milestones with DB3S time-travel restore.
-/// </summary>
 public sealed class EvolutionObservatoryWindow : Window
 {
     private readonly SimulationSession _session;
     private readonly Action<bool> _setViewportSuspended;
     private readonly Action<string>? _onRestoredMilestone;
-
-    private readonly Button _hyperWarpButton = new() { Name = "HyperWarpToggleButton", Content = "ENGAGE HYPER-WARP" };
-    private readonly Button _seedZerobotButton = new() { Name = "SeedZerobotsButton", Content = "Seed Zerobot Soup" };
-    private readonly Button _refreshButton = new() { Name = "RefreshObservatoryButton", Content = "Refresh Tree" };
-    private readonly NumericUpDown _batchSizeInput = new() { Name = "HyperWarpBatchSize", Minimum = 20, Maximum = 1_000, Increment = 50, Value = 150, Width = 110 };
-
-    private readonly TextBlock _tpsValue = MetricValue("0.0 TPS");
+    private readonly PondTimeline _timeline;
+    private readonly PondPlot _plot;
+    private readonly Button _hyperWarpButton = new() { Name = "HyperWarpToggleButton", Content = "Fast-forward" };
+    private readonly Button _seedZerobotButton = new() { Name = "SeedZerobotsButton", Content = "Add 12 zerobots" };
+    private readonly Button _export = new() { Name = "ExportPondHistory", Content = "Export CSV" };
+    private readonly NumericUpDown _batchSizeInput = new() { Name = "HyperWarpBatchSize", Minimum = 20, Maximum = 1_000, Increment = 20, Value = 60, Width = 108 };
+    private readonly TextBlock _tpsValue = MetricValue("Paused");
     private readonly TextBlock _tickValue = MetricValue("0");
     private readonly TextBlock _popValue = MetricValue("0");
     private readonly TextBlock _mutValue = MetricValue("0");
     private readonly TextBlock _lineageValue = MetricValue("0");
-    private readonly TextBlock _statusText = new() { Name = "ObservatoryStatus", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#8B949E")) };
-
+    private readonly TextBlock _statusText = new() { Name = "ObservatoryStatus", FontSize = 13, Foreground = FieldLab.Hint, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _treePanel = new() { Name = "LineageTreePanel", Spacing = 6 };
     private readonly StackPanel _milestonesPanel = new() { Name = "MilestoneBookmarksPanel", Spacing = 6 };
-
+    private readonly StackPanel _tabs = new() { Spacing = 6, Orientation = Orientation.Horizontal, Margin = new Thickness(14, 5) };
+    private readonly Grid _families;
+    private readonly Border _chart;
     private CancellationTokenSource? _warpCts;
-    private bool _warping;
+    private Task _pendingStep = Task.CompletedTask;
+    private Button? _confirmRewind;
+    private bool _restoring;
+    private bool _leaving;
 
-    public EvolutionObservatoryWindow(
-        SimulationSession session,
-        Action<bool> setViewportSuspended,
-        Action<string>? onRestoredMilestone = null)
+    public EvolutionObservatoryWindow(SimulationSession session, Action<bool> setViewportSuspended, Action<string>? onRestoredMilestone = null)
+        : this(session, setViewportSuspended, onRestoredMilestone, new PondTimeline()) { }
+
+    internal EvolutionObservatoryWindow(SimulationSession session, Action<bool> setViewportSuspended, Action<string>? onRestoredMilestone, PondTimeline timeline)
     {
         _session = session;
         _setViewportSuspended = setViewportSuspended;
         _onRestoredMilestone = onRestoredMilestone;
-
-        Title = "Hyper-Warp Evolution Observatory & Lineage Tree";
+        _timeline = timeline;
+        _plot = new(timeline);
         Width = 980;
         Height = 700;
-        MinWidth = 780;
+        MinWidth = 760;
         MinHeight = 560;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#0B0F14"));
-        Foreground = new SolidColorBrush(Color.Parse("#E6EDF3"));
-
-        _hyperWarpButton.Background = new SolidColorBrush(Color.Parse("#7C3AED"));
-        _hyperWarpButton.Foreground = Brushes.White;
-        _hyperWarpButton.FontWeight = FontWeight.Bold;
+        _hyperWarpButton.Background = FieldLab.Mint;
+        _hyperWarpButton.Foreground = FieldLab.Water;
+        _hyperWarpButton.FontWeight = FontWeight.SemiBold;
         _hyperWarpButton.Click += (_, _) => ToggleHyperWarp();
-
-        _seedZerobotButton.Background = new SolidColorBrush(Color.Parse("#1F6FEB"));
-        _seedZerobotButton.Foreground = Brushes.White;
+        _seedZerobotButton.Background = FieldLab.Jade;
+        _seedZerobotButton.Foreground = FieldLab.Title;
         _seedZerobotButton.Click += async (_, _) => await SeedZerobotSoupAsync();
-
-        _refreshButton.Click += async (_, _) => await RefreshObservatoryAsync();
-
-        var header = new Border
+        ToolTip.SetTip(_seedZerobotButton, "Release twelve cells with blank genes and a high mutation rate.");
+        _export.Click += async (_, _) => await ExportAsync();
+        var controls = new StackPanel
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 12),
-            Child = new Grid
+            Orientation = Orientation.Horizontal, Spacing = 10,
+            Children =
             {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                ColumnSpacing = 12,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Spacing = 3,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = "HYPER-WARP EVOLUTION OBSERVATORY",
-                                FontSize = 18,
-                                FontWeight = FontWeight.Bold,
-                                LetterSpacing = 1.2,
-                                Foreground = new SolidColorBrush(Color.Parse("#C084FC")),
-                            },
-                            new TextBlock
-                            {
-                                Text = "Pause pond rendering to accelerate evolution headlessly. Auto-bookmarked mutation milestones save DB3S checkpoints for instant replay.",
-                                FontSize = 12,
-                                Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                                TextWrapping = TextWrapping.Wrap,
-                            },
-                        },
-                    },
-                    CreateControlsStrip(),
-                },
+                new TextBlock { Text = "Cycles per step", FontSize = 13, Foreground = FieldLab.Hint, VerticalAlignment = VerticalAlignment.Center },
+                _batchSizeInput, _hyperWarpButton, _seedZerobotButton, _export,
             },
         };
-
-        var metricsGrid = new Grid
+        var header = FieldLab.Header(this, "Evolution history",
+            "Trace families, compare their fortunes and follow a survivor. Fast-forward advances this pond.", controls);
+        var metrics = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*"),
-            ColumnSpacing = 10,
-            Margin = new Thickness(14, 12, 14, 6),
+            ColumnDefinitions = new("*,*,*,*,*"), ColumnSpacing = 10, Margin = new Thickness(14, 12, 14, 6),
         };
         var cards = new[]
         {
-            MetricCard("WARP SPEED", _tpsValue, "#C084FC"),
-            MetricCard("SIM TICK", _tickValue, "#39D0D8"),
-            MetricCard("POPULATION", _popValue, "#7EE787"),
-            MetricCard("MUTATIONS", _mutValue, "#F2CC60"),
-            MetricCard("LINEAGES", _lineageValue, "#79C0FF"),
+            MetricCard("SPEED", _tpsValue), MetricCard("CYCLE", _tickValue),
+            MetricCard("LIVING CELLS", _popValue), MetricCard("MUTATIONS", _mutValue), MetricCard("FAMILIES", _lineageValue),
         };
         for (var i = 0; i < cards.Length; i++)
         {
             Grid.SetColumn(cards[i], i);
-            metricsGrid.Children.Add(cards[i]);
+            metrics.Children.Add(cards[i]);
         }
-        Grid.SetRow(metricsGrid, 1);
-
-        var treeCard = SectionCard("PHYLOGENETIC LINEAGE TREE", "#39D0D8", _treePanel);
-        var milestoneCard = SectionCard("AUTO-BOOKMARKED MILESTONES (DB3S CHECKPOINTS)", "#F2CC60", _milestonesPanel);
-        Grid.SetColumn(milestoneCard, 1);
-
-        var split = new Grid
+        Grid.SetRow(metrics, 1);
+        Grid.SetRow(_tabs, 2);
+        var milestones = Section("DISCOVERIES", _milestonesPanel);
+        Grid.SetColumn(milestones, 1);
+        _families = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            ColumnSpacing = 12,
-            Margin = new Thickness(14, 6, 14, 10),
-            Children = { treeCard, milestoneCard },
+            ColumnDefinitions = new("*,*"), ColumnSpacing = 12, Margin = new Thickness(14, 6, 14, 10),
+            Children = { Section("FAMILY TREE", _treePanel), milestones },
         };
-        Grid.SetRow(split, 2);
-
+        Grid.SetRow(_families, 3);
+        _chart = new Border
+        {
+            Child = _plot, Margin = _families.Margin, Background = FieldLab.Water, BorderBrush = FieldLab.Edge,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(14),
+        };
+        Grid.SetRow(_chart, 3);
+        Tab("Families", null);
+        Tab("Population", PondMeasure.Population);
+        Tab("Births and deaths", PondMeasure.Turnover);
+        Tab("Energy", PondMeasure.Energy);
+        Tab("Mutations", PondMeasure.Mutations);
+        ShowPage(null);
         var footer = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#161B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(14, 8),
-            Child = _statusText,
+            Background = FieldLab.Paper, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(14, 8), Child = _statusText,
         };
-        Grid.SetRow(footer, 3);
-
+        Grid.SetRow(footer, 4);
         Content = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
-            Children = { header, metricsGrid, split, footer },
+            RowDefinitions = new("Auto,Auto,Auto,*,Auto"),
+            Children = { header, metrics, _tabs, _families, _chart, footer },
         };
-
+        UpdateSnapshotMetrics(session.LatestSnapshot);
         Opened += async (_, _) => await RefreshObservatoryAsync();
-        Closed += (_, _) => StopHyperWarp();
+        Closing += (_, args) =>
+        {
+            if (_restoring) { args.Cancel = true; return; }
+            _leaving = true;
+            StopHyperWarp();
+        };
     }
 
-    private StackPanel CreateControlsStrip()
+    internal OrganismKey? FollowTarget { get; private set; }
+    public bool IsWarping => _warpCts is not null;
+    internal Task FinishStepAsync() => _pendingStep;
+
+    private void Tab(string title, PondMeasure? measure)
     {
-        var strip = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock { Text = "Batch:", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), FontSize = 11 },
-                _batchSizeInput,
-                _seedZerobotButton,
-                _refreshButton,
-                _hyperWarpButton,
-            },
-        };
-        Grid.SetColumn(strip, 1);
-        return strip;
+        var button = new Button { Name = $"History{measure?.ToString() ?? "Families"}", Content = title, Tag = measure };
+        button.Click += (_, _) => ShowPage(measure);
+        _tabs.Children.Add(button);
     }
+
+    private void ShowPage(PondMeasure? measure)
+    {
+        CancelRewind();
+        _families.IsVisible = !measure.HasValue;
+        _chart.IsVisible = measure.HasValue;
+        _plot.MeasureKind = measure ?? PondMeasure.Population;
+        _plot.InvalidateVisual();
+        foreach (var button in _tabs.Children.OfType<Button>())
+        {
+            var active = Equals(button.Tag, measure);
+            button.Background = active ? FieldLab.Jade : Brushes.Transparent;
+            button.Foreground = active ? FieldLab.Mint : FieldLab.Hint;
+            button.BorderBrush = active ? FieldLab.Edge : Brushes.Transparent;
+        }
+        PageHint();
+    }
+
+    private void PageHint() => _statusText.Text = _families.IsVisible
+        ? "Follow a living family in the pond. Rewinding replaces the current pond with an earlier moment."
+        : _plot.MeasureKind switch
+        {
+            PondMeasure.Population => "Move over the graph to compare plants and animals at each recorded cycle.",
+            PondMeasure.Energy => "Total energy stored in living cells. Hover to read a cycle.",
+            _ => "Cumulative totals since the pond began. Hover to read a cycle.",
+        };
 
     private static TextBlock MetricValue(string initial) => new()
     {
-        Text = initial,
-        FontSize = 18,
-        FontWeight = FontWeight.Bold,
-        Foreground = Brushes.White,
+        Text = initial, FontSize = 17, Foreground = FieldLab.Title, FontWeight = FontWeight.Bold,
+        TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
-    private static Border MetricCard(string label, TextBlock value, string accentHex) => new()
+    private static Border MetricCard(string label, TextBlock value) => new()
     {
-        Background = new SolidColorBrush(Color.Parse("#111720")),
-        BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(12, 8),
+        Background = FieldLab.Paper, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(11, 7),
         Child = new StackPanel
         {
-            Spacing = 2,
-            Children =
+            Spacing = 3, Children =
             {
-                new TextBlock { Text = label, FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 1.0, Foreground = new SolidColorBrush(Color.Parse(accentHex)) },
+                new TextBlock { Text = label, FontSize = 10, FontWeight = FontWeight.Bold, LetterSpacing = 1, Foreground = FieldLab.Mint },
                 value,
             },
         },
     };
 
-    private static Border SectionCard(string title, string accentHex, StackPanel content) => new()
+    private static Border Section(string title, StackPanel panel)
     {
-        Background = new SolidColorBrush(Color.Parse("#111720")),
-        BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(12),
-        Child = new Grid
+        var list = new ScrollViewer { Content = panel };
+        Grid.SetRow(list, 1);
+        return new Border
         {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 8,
-            Children =
+            Background = FieldLab.Water, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(12),
+            Child = new Grid
             {
-                new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.Bold, LetterSpacing = 1.0, Foreground = new SolidColorBrush(Color.Parse(accentHex)) },
-                WrapScroll(content),
+                RowDefinitions = new("Auto,*"), RowSpacing = 8, Children =
+                {
+                    new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.Bold, LetterSpacing = 1, Foreground = FieldLab.Mint },
+                    list,
+                },
             },
-        },
-    };
-
-    private static ScrollViewer WrapScroll(Control child)
-    {
-        var sv = new ScrollViewer { Content = child };
-        Grid.SetRow(sv, 1);
-        return sv;
+        };
     }
-
-    public bool IsWarping => _warping;
 
     public void ToggleHyperWarp()
     {
-        if (_warping) StopHyperWarp();
-        else StartHyperWarp();
-    }
-
-    private void StartHyperWarp()
-    {
-        if (_warping) return;
-        _warping = true;
+        if (IsWarping) { StopHyperWarp(); return; }
+        if (_restoring || _leaving || !_pendingStep.IsCompleted) return;
+        CancelRewind();
         _warpCts = new CancellationTokenSource();
-        _hyperWarpButton.Content = "STOP HYPER-WARP";
-        _hyperWarpButton.Background = new SolidColorBrush(Color.Parse("#DA3633"));
+        _hyperWarpButton.Content = "Stop";
+        _seedZerobotButton.IsEnabled = _families.IsEnabled = false;
         _setViewportSuspended(true);
-        _statusText.Text = "Hyper-Warp active: pond viewport paused while Rust engine fast-forwards headlessly.";
-        _ = RunHyperWarpLoopAsync(_warpCts.Token);
+        _statusText.Text = "Fast-forwarding. Stop to follow a survivor or revisit a discovery.";
+        _pendingStep = RunHyperWarpLoopAsync(_warpCts.Token);
     }
 
     public void StopHyperWarp()
     {
-        if (!_warping) return;
-        _warping = false;
-        _warpCts?.Cancel();
-        _warpCts?.Dispose();
+        if (_warpCts is not { } cts) return;
         _warpCts = null;
-        _hyperWarpButton.Content = "ENGAGE HYPER-WARP";
-        _hyperWarpButton.Background = new SolidColorBrush(Color.Parse("#7C3AED"));
+        cts.Cancel();
+        cts.Dispose();
+        _hyperWarpButton.IsEnabled = false;
+        _hyperWarpButton.Content = "Fast-forward";
+        _tpsValue.Text = "Paused";
         _setViewportSuspended(false);
-        _statusText.Text = "Hyper-Warp disengaged. Pond rendering resumed.";
+        PageHint();
     }
 
     private async Task RunHyperWarpLoopAsync(CancellationToken token)
     {
-        var sw = Stopwatch.StartNew();
-        long startTick = (long)_session.LatestSnapshot.Tick;
+        var clock = Stopwatch.StartNew();
+        var start = _session.LatestSnapshot.Tick;
         var lastRefresh = Stopwatch.StartNew();
+        string? error = null;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                var batch = (uint)Math.Clamp((int)(_batchSizeInput.Value ?? 150), 20, 1_000);
+                var batch = (uint)Math.Clamp((int)(_batchSizeInput.Value ?? 60), 20, 1_000);
                 await _session.StepAsync(batch, token);
+                if (token.IsCancellationRequested) break;
                 var snapshot = _session.LatestSnapshot;
-                var elapsedSec = Math.Max(0.05, sw.Elapsed.TotalSeconds);
-                var ticksDone = Math.Max(0, (long)snapshot.Tick - startTick);
-                var tps = ticksDone / elapsedSec;
-
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    _tpsValue.Text = $"{tps:N1} TPS";
-                    UpdateSnapshotMetrics(snapshot);
-                });
-
+                var tps = (snapshot.Tick - start) / Math.Max(0.05, clock.Elapsed.TotalSeconds);
+                _tpsValue.Text = $"{tps:N0} cycles/s";
+                UpdateSnapshotMetrics(snapshot);
                 if (lastRefresh.ElapsedMilliseconds >= 800)
                 {
                     lastRefresh.Restart();
                     await RefreshObservatoryAsync(token);
                 }
+                await Dispatcher.Yield(DispatcherPriority.Background);
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { error = ex.Message; }
+        finally
         {
-        }
-        catch (Exception ex)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            StopHyperWarp();
+            if (!_leaving)
             {
-                _statusText.Text = $"Hyper-Warp halted: {ex.Message}";
-                StopHyperWarp();
-            });
+                await RefreshObservatoryAsync();
+                _hyperWarpButton.IsEnabled = _seedZerobotButton.IsEnabled = _families.IsEnabled = true;
+                if (error is not null) _statusText.Text = $"Fast-forward stopped. {error}";
+            }
         }
     }
 
@@ -311,175 +275,191 @@ public sealed class EvolutionObservatoryWindow : Window
     {
         try
         {
-            _seedZerobotButton.IsEnabled = false;
-            var zeroDna = "start\n0 0 0 0 0 0 0 0\nstop\nend";
-            var import = new SpeciesImport("Zerobot Soup", zeroDna, false, 0xffc084fc, 12, 8_000, 10, true, 0.35f);
-            await _session.ImportSpeciesAsync(import);
-            _statusText.Text = "Seeded high-mutation Zerobot Soup into the dish. Engage Hyper-Warp to observe emergent genes.";
+            _seedZerobotButton.IsEnabled = _hyperWarpButton.IsEnabled = false;
+            const string dna = "start\n0 0 0 0 0 0 0 0\nstop\nend";
+            await _session.ImportSpeciesAsync(new SpeciesImport("Zerobots", dna, false, 0xffc084fc, 12, 8_000, 10, true, 0.35f));
+            _statusText.Text = "Released 12 cells with blank genes. Fast-forward to look for new traits.";
             await RefreshObservatoryAsync();
         }
-        catch (Exception ex)
-        {
-            _statusText.Text = $"Could not seed Zerobot Soup: {ex.Message}";
-        }
-        finally
-        {
-            _seedZerobotButton.IsEnabled = true;
-        }
+        catch (Exception ex) { _statusText.Text = $"Could not add zerobots. {ex.Message}"; }
+        finally { _seedZerobotButton.IsEnabled = _hyperWarpButton.IsEnabled = true; }
     }
 
     public async Task RefreshObservatoryAsync(CancellationToken token = default)
     {
         try
         {
-            var snapshot = _session.LatestSnapshot;
-            var observatory = await _session.ReadLineageObservatoryAsync(token);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                UpdateSnapshotMetrics(snapshot);
-                _lineageValue.Text = observatory.Tree.Count.ToString("N0");
-                RenderTree(observatory.Tree);
-                RenderMilestones(observatory.Milestones);
-            });
+            var data = await _session.ReadLineageObservatoryAsync(token);
+            if (_leaving || token.IsCancellationRequested) return;
+            UpdateSnapshotMetrics(_session.LatestSnapshot);
+            _lineageValue.Text = data.Tree.Count.ToString("N0");
+            RenderFamilies(data.Tree);
+            RenderMilestones(data.Milestones);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => _statusText.Text = $"Observatory refresh error: {ex.Message}");
-        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { _statusText.Text = $"Could not read the family tree. {ex.Message}"; }
     }
 
     private void UpdateSnapshotMetrics(EngineSnapshot snapshot)
     {
+        _timeline.Record(snapshot);
         _tickValue.Text = snapshot.Tick.ToString("N0");
         _popValue.Text = snapshot.Population.ToString("N0");
         _mutValue.Text = snapshot.Stats.Mutations.ToString("N0");
+        if (_chart.IsVisible) _plot.InvalidateVisual();
     }
 
-    private void RenderTree(IReadOnlyList<LineageTreeNodeSnapshot> nodes)
+    private static string Trait(string kind) => kind switch
+    {
+        "conditional_repro" => "conditional division",
+        "energy_predation" => "energy feeding",
+        "body_predation" => "body feeding",
+        "conspec_recognition" => "kin recognition",
+        "tie_formation" => "cell ties",
+        "viral_payload" => "viral genes",
+        "armor_or_slime" => "armour or slime",
+        "mutation_divergence" => "genetic divergence",
+        _ => kind.Replace('_', ' '),
+    };
+
+    private static TextBlock Note(string text) => new()
+    {
+        Text = text, Foreground = FieldLab.Hint, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+    };
+
+    private static Border Entry(string title, string subtitle, Button? action)
+    {
+        var details = new StackPanel
+        {
+            Spacing = 3, Children =
+            {
+                new TextBlock
+                {
+                    Text = title, FontWeight = FontWeight.SemiBold, FontSize = 13,
+                    Foreground = FieldLab.Title, TextWrapping = TextWrapping.Wrap,
+                },
+                Note(subtitle),
+            },
+        };
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { details } };
+        if (action is not null)
+        {
+            Grid.SetColumn(action, 1);
+            action.VerticalAlignment = VerticalAlignment.Center;
+            action.Background = FieldLab.Jade;
+            action.Foreground = FieldLab.Mint;
+            action.FontSize = 12;
+            row.Children.Add(action);
+        }
+        return new Border
+        {
+            Background = FieldLab.Paper, BorderBrush = FieldLab.Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = row,
+        };
+    }
+
+    private void RenderFamilies(IReadOnlyList<LineageTreeNodeSnapshot> nodes)
     {
         _treePanel.Children.Clear();
-        if (nodes.Count == 0)
+        if (nodes.Count == 0) _treePanel.Children.Add(Note("Run the pond or fast-forward to reveal family lines."));
+        foreach (var family in nodes.OrderByDescending(n => n.LivingCount).ThenByDescending(n => n.MaxMutations).Take(40))
         {
-            _treePanel.Children.Add(new TextBlock
+            var traits = family.Milestones.Count == 0 ? "" : $"\n{string.Join("  ·  ", family.Milestones.Select(Trait))}";
+            var parent = family.ParentLineageId is { } p ? $"from #{p}" : "founder";
+            Button? action = null;
+            if (family.LivingCount > 0)
             {
-                Text = "Run the simulation or Hyper-Warp to populate phylogenetic lineages.",
-                Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                FontSize = 12,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            return;
-        }
-
-        foreach (var node in nodes.OrderByDescending(n => n.LivingCount).ThenByDescending(n => n.MaxMutations).Take(40))
-        {
-            var traits = node.Milestones.Count > 0 ? $" · Traits: {string.Join(", ", node.Milestones)}" : string.Empty;
-            var parentLabel = node.ParentLineageId is { } p ? $" ← Parent #{p}" : " (Founder Root)";
-            _treePanel.Children.Add(new Border
-            {
-                Background = new SolidColorBrush(Color.Parse(node.LivingCount > 0 ? "#162230" : "#14181F")),
-                BorderBrush = new SolidColorBrush(Color.Parse(node.LivingCount > 0 ? "#2B4964" : "#252B33")),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 7),
-                Child = new StackPanel
+                action = new Button { Content = "Follow", Name = $"FollowFamily{family.LineageId}" };
+                action.Click += (_, _) =>
                 {
-                    Spacing = 2,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = $"Lineage #{node.LineageId} · {node.SpeciesName}{parentLabel}",
-                            FontWeight = FontWeight.SemiBold,
-                            FontSize = 12,
-                            Foreground = Brushes.White,
-                        },
-                        new TextBlock
-                        {
-                            Text = $"Living: {node.LivingCount:N0} · Max Mutations: {node.MaxMutations:N0} · Genome: {node.SampleDnaLength} bp{traits}",
-                            FontSize = 11,
-                            Foreground = new SolidColorBrush(Color.Parse("#9FB3C8")),
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                    },
-                },
-            });
+                    var survivor = _session.LatestSnapshot.Organisms
+                        .Where(o => o.Exists && !o.IsCorpse && !o.IsHidden && o.Phenotype.LineageId == family.LineageId)
+                        .MaxBy(o => o.Offspring);
+                    if (survivor is null) { _statusText.Text = "This family has no visible survivors."; return; }
+                    FollowTarget = new(survivor.Slot, survivor.Generation);
+                    Close();
+                };
+            }
+            _treePanel.Children.Add(Entry($"#{family.LineageId}   {family.SpeciesName}   ·   {parent}",
+                $"{family.LivingCount:N0} living   ·   {family.MaxMutations:N0} max mutations   ·   {family.SampleDnaLength} bp{traits}", action));
         }
     }
 
     private void RenderMilestones(IReadOnlyList<LineageMilestoneSnapshot> milestones)
     {
+        CancelRewind();
         _milestonesPanel.Children.Clear();
         if (milestones.Count == 0)
+            _milestonesPanel.Children.Add(Note("Discoveries appear when a family first shows a new trait in its DNA."));
+        // One row per family and cycle, even when several genes were discovered together.
+        foreach (var group in milestones.Reverse().GroupBy(m => (m.LineageId, m.Tick)).Take(30))
         {
-            _milestonesPanel.Children.Add(new TextBlock
+            var m = group.FirstOrDefault(item => item.HasCheckpoint) ?? group.First();
+            var traits = string.Join("  ·  ", group.Select(item => Trait(item.Kind)).Distinct());
+            Button? action = null;
+            if (m.HasCheckpoint)
             {
-                Text = "No evolutionary milestones bookmarked yet. Milestones trigger automatically on conditional .repro, predation, ties, viruses, or mutation divergence.",
-                Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
-                FontSize = 12,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            return;
-        }
-
-        foreach (var m in milestones.Reverse().Take(30))
-        {
-            var jumpButton = new Button
-            {
-                Content = m.HasCheckpoint ? "Watch Moment (DB3S)" : "Checkpoint Pruned",
-                IsEnabled = m.HasCheckpoint,
-                FontSize = 11,
-                Padding = new Thickness(8, 4),
-                Background = new SolidColorBrush(Color.Parse(m.HasCheckpoint ? "#238636" : "#21262D")),
-                Foreground = Brushes.White,
-            };
-            var milestoneId = m.Id;
-            var desc = m.Description;
-            jumpButton.Click += async (_, _) => await RestoreMilestoneAsync(milestoneId, desc);
-
-            var row = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                ColumnSpacing = 8,
-            };
-            var info = new StackPanel
-            {
-                Spacing = 2,
-                Children =
-                {
-                    new TextBlock { Text = m.Description, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = $"Kind: {m.Kind} · Mutations: {m.MutationCount} · Genome: {m.DnaLength} bp", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")) },
-                },
-            };
-            Grid.SetColumn(jumpButton, 1);
-            jumpButton.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(info);
-            row.Children.Add(jumpButton);
-
-            _milestonesPanel.Children.Add(new Border
-            {
-                Background = new SolidColorBrush(Color.Parse("#181E27")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#3B4554")),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 7),
-                Child = row,
-            });
+                action = new Button { Content = "Rewind", Name = $"RewindTo{m.Id}" };
+                var rewind = action;
+                rewind.Click += async (_, _) => await RewindAsync(rewind, m);
+            }
+            _milestonesPanel.Children.Add(Entry($"{m.SpeciesName}   ·   Cycle {m.Tick:N0}", traits, action));
         }
     }
 
-    private async Task RestoreMilestoneAsync(ulong milestoneId, string description)
+    private void CancelRewind()
+    {
+        if (_confirmRewind is not null) _confirmRewind.Content = "Rewind";
+        _confirmRewind = null;
+    }
+
+    private async Task RewindAsync(Button button, LineageMilestoneSnapshot milestone)
+    {
+        if (_restoring || IsWarping || !_pendingStep.IsCompleted) return;
+        if (_confirmRewind != button)
+        {
+            CancelRewind();
+            _confirmRewind = button;
+            button.Content = "Confirm";
+            _statusText.Text = $"Return to cycle {milestone.Tick:N0}? Confirm to replace this pond and lose later changes.";
+            return;
+        }
+        try
+        {
+            _restoring = true;
+            _hyperWarpButton.IsEnabled = _seedZerobotButton.IsEnabled = _families.IsEnabled = false;
+            await _session.RestoreLineageMilestoneAsync(milestone.Id);
+            UpdateSnapshotMetrics(_session.LatestSnapshot);
+            _onRestoredMilestone?.Invoke($"cycle {milestone.Tick:N0}   ·   {milestone.SpeciesName}");
+            _restoring = false;
+            Close();
+        }
+        catch (Exception ex) { _statusText.Text = $"Could not rewind the pond. {ex.Message}"; }
+        finally
+        {
+            _restoring = false;
+            CancelRewind();
+            _hyperWarpButton.IsEnabled = _seedZerobotButton.IsEnabled = _families.IsEnabled = true;
+        }
+    }
+
+    private async Task ExportAsync()
     {
         try
         {
-            StopHyperWarp();
-            await _session.RestoreLineageMilestoneAsync(milestoneId);
-            _statusText.Text = $"Restored DB3S checkpoint: {description}";
-            _onRestoredMilestone?.Invoke(description);
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save recent pond history", SuggestedFileName = "pond-history.csv", DefaultExtension = "csv",
+                FileTypeChoices = [new FilePickerFileType("CSV") { Patterns = ["*.csv"] }],
+            });
+            if (file is null) return;
+            var csv = _timeline.Export();
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0);
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(csv);
+            _statusText.Text = $"Saved recent history to {file.Name}.";
         }
-        catch (Exception ex)
-        {
-            _statusText.Text = $"Failed to restore milestone #{milestoneId}: {ex.Message}";
-        }
+        catch (Exception ex) { _statusText.Text = $"Could not save the history. {ex.Message}"; }
     }
 }

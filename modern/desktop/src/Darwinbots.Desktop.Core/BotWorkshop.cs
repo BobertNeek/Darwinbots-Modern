@@ -190,6 +190,7 @@ internal enum WorkshopGeneSlot
     Tie,
     GeneBuddy,
     Virus,
+    Budding,
 }
 
 internal interface IWorkshopGene

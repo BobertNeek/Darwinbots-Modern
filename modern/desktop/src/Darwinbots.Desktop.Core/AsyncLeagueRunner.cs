@@ -16,7 +16,10 @@ public sealed record LeagueEntrant(
     double Elo = 1200.0,
     int Wins = 0,
     int Losses = 0,
-    int Draws = 0);
+    int Draws = 0)
+{
+    public bool IsVegetable { get; init; }
+}
 
 public sealed record LeagueGameOutcome(
     int GameNumber,
@@ -24,7 +27,13 @@ public sealed record LeagueGameOutcome(
     string? WinnerId,
     ulong Cycles,
     int LeftPopulation,
-    int RightPopulation);
+    int RightPopulation,
+    long LeftReserves = 0,
+    long RightReserves = 0);
+
+public sealed record LeagueFrame(
+    int GameNumber, EngineSnapshot Snapshot, int LeftPopulation, int RightPopulation,
+    long LeftReserves, long RightReserves);
 
 public sealed record LeagueMatchSummary(
     LeagueDivision Division,
@@ -65,6 +74,10 @@ public static class EloCalculator
 /// </summary>
 public sealed class AsyncLeagueRunner
 {
+    public const uint ChallengerColor = 0xff68e4ff;
+    public const uint DefenderColor = 0xffffa562;
+    public const int StartingCells = 6;
+
     public static string? ValidateEntrant(LeagueDivision division, LeagueEntrant entrant)
     {
         if (string.IsNullOrWhiteSpace(entrant.Dna))
@@ -92,8 +105,16 @@ public sealed class AsyncLeagueRunner
         int stepBatch = 100,
         ulong baseSeed = 77_001,
         IProgress<string>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<LeagueFrame>? frames = null,
+        TimeSpan frameInterval = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bestOf);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCyclesPerGame);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stepBatch);
+        if (left.Id == right.Id) throw new ArgumentException("Choose two different entrants.");
+        if ((ValidateEntrant(division, left) ?? ValidateEntrant(division, right)) is { } error)
+            throw new ArgumentException(error);
         var engineFactory = factory ?? NativeEngineClientFactory.Instance;
         var winsNeeded = (bestOf / 2) + 1;
         var leftWins = 0;
@@ -110,10 +131,10 @@ public sealed class AsyncLeagueRunner
             if (leftWins >= winsNeeded || rightWins >= winsNeeded) break;
 
             var seed = baseSeed + (ulong)(gameIndex * 1_009);
-            progress?.Report($"{left.Name} vs {right.Name} · Game {gameIndex}/{bestOf} (seed {seed})");
+            progress?.Report($"Game {gameIndex} of {bestOf}   ·   {left.Name}  {leftWins} – {rightWins}  {right.Name}");
 
-            var outcome = await Task.Run(() => RunSingleGame(
-                engineFactory, division, left, right, plantDna, gameIndex, seed, maxCyclesPerGame, stepBatch, cancellationToken),
+            var outcome = await Task.Run(() => RunSingleGameAsync(
+                engineFactory, division, left, right, plantDna, gameIndex, seed, maxCyclesPerGame, stepBatch, cancellationToken, frames, frameInterval),
                 cancellationToken);
             games.Add(outcome);
 
@@ -141,7 +162,7 @@ public sealed class AsyncLeagueRunner
             games);
     }
 
-    private static LeagueGameOutcome RunSingleGame(
+    private static async Task<LeagueGameOutcome> RunSingleGameAsync(
         IEngineClientFactory factory,
         LeagueDivision division,
         LeagueEntrant left,
@@ -151,63 +172,94 @@ public sealed class AsyncLeagueRunner
         ulong seed,
         int maxCycles,
         int stepBatch,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IProgress<LeagueFrame>? frames,
+        TimeSpan frameInterval)
     {
+        // Switch starting positions and execution order between games. Entrant colours
+        // and the scoreboard always follow the player, independent of spawn order.
+        var challenger = new SpeciesImport(left.Name, left.Dna, left.IsVegetable, ChallengerColor, StartingCells, 4_500, 0, false, 0f);
+        var defender = new SpeciesImport(right.Name, right.Dna, right.IsVegetable, DefenderColor, StartingCells, 4_500, 0, false, 0f);
+        var swapped = gameNumber % 2 == 0;
         var setup = new WorldSetupOptions
         {
             Backend = "Cpu",
             Seed = seed,
-            WorldWidth = 6_000f,
-            WorldHeight = 4_500f,
-            PopulationCapacity = 512,
+            WorldWidth = 4_200f,
+            WorldHeight = 2_500f,
+            PopulationCapacity = 64,
+            // Allow each photosynthetic entrant to start and split alongside the neutral algae.
+            VegetablePopulationCap = 12 + 2 * StartingCells * ((left.IsVegetable ? 1 : 0) + (right.IsVegetable ? 1 : 0)),
+            Vegetation = Db2VegetationOptions.Default with
+            {
+                MinimumChloroplastEquivalents = 8, RepopulationAmount = 2, RepopulationCooldown = 30,
+            },
             TiesEnabled = division != LeagueDivision.F2,
             Species =
             [
-                new("Alga", plantDna, true, 0xff3cb371, 14, 6_000, 10, true, 0f),
-                new(left.Name, left.Dna, false, left.ColorArgb, 6, 4_500, 0, false, 0f),
-                new(right.Name, right.Dna, false, right.ColorArgb, 6, 4_500, 0, false, 0f),
+                new("Alga", plantDna, true, 0xff6bab65, 10, 2_500, 6, true, 0f),
+                swapped ? defender : challenger,
+                swapped ? challenger : defender,
             ],
         };
 
         using var engine = factory.Create(setup);
+        // Factory creation configures the world only. Species 0 is reserved by
+        // the native engine, so resolve the IDs against the actual import offset.
+        var firstId = (uint)engine.Snapshot().Species.Count;
+        engine.ImportSpeciesBatch(setup.Species);
+        var leftId = firstId + (swapped ? 2u : 1u);
+        var rightId = firstId + (swapped ? 1u : 2u);
         var snapshot = engine.Snapshot();
+        var counts = CountEntrants(snapshot, leftId, rightId);
+        if (counts.LeftCount != StartingCells || counts.RightCount != StartingCells)
+            throw new InvalidOperationException("Both entrants must start at full strength. The match was discarded.");
+        frames?.Report(new(gameNumber, snapshot, counts.LeftCount, counts.RightCount, counts.LeftEnergy, counts.RightEnergy));
         ulong cycles = 0;
 
         while (cycles < (ulong)maxCycles)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var step = (uint)Math.Min(stepBatch, maxCycles - (int)cycles);
             engine.Tick(step);
             snapshot = engine.Snapshot();
+            if (snapshot.Tick <= cycles)
+                throw new InvalidOperationException("The match clock stopped. The match was discarded.");
             cycles = snapshot.Tick;
-
-            var (leftAlive, rightAlive, _, _) = CountEntrants(snapshot);
-            if (leftAlive == 0 || rightAlive == 0) break;
+            counts = CountEntrants(snapshot, leftId, rightId);
+            if (frames is not null && frameInterval > TimeSpan.Zero)
+            {
+                var remaining = frameInterval - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                if (remaining > TimeSpan.Zero) await Task.Delay(remaining, cancellationToken).ConfigureAwait(false);
+            }
+            frames?.Report(new(gameNumber, snapshot, counts.LeftCount, counts.RightCount, counts.LeftEnergy, counts.RightEnergy));
+            if (counts.LeftCount == 0 || counts.RightCount == 0) break;
         }
 
-        var (finalLeft, finalRight, leftEnergy, rightEnergy) = CountEntrants(snapshot);
+        var (finalLeft, finalRight, leftEnergy, rightEnergy) = counts;
         string? winnerId = null;
         if (finalLeft > 0 && finalRight == 0) winnerId = left.Id;
         else if (finalRight > 0 && finalLeft == 0) winnerId = right.Id;
         else if (finalLeft != finalRight) winnerId = finalLeft > finalRight ? left.Id : right.Id;
         else if (leftEnergy != rightEnergy) winnerId = leftEnergy > rightEnergy ? left.Id : right.Id;
 
-        return new LeagueGameOutcome(gameNumber, seed, winnerId, cycles, finalLeft, finalRight);
+        return new LeagueGameOutcome(gameNumber, seed, winnerId, cycles, finalLeft, finalRight, leftEnergy, rightEnergy);
     }
 
-    private static (int LeftCount, int RightCount, long LeftEnergy, long RightEnergy) CountEntrants(EngineSnapshot snapshot)
+    private static (int LeftCount, int RightCount, long LeftEnergy, long RightEnergy) CountEntrants(EngineSnapshot snapshot, uint leftId, uint rightId)
     {
         int leftCount = 0, rightCount = 0;
         long leftEnergy = 0, rightEnergy = 0;
         foreach (var bot in snapshot.Organisms)
         {
-            if (!bot.Exists || bot.IsCorpse || bot.IsHidden || bot.Vegetable) continue;
-            if (bot.Species == 1)
+            if (!bot.Exists || bot.IsCorpse || bot.IsHidden) continue;
+            if (bot.Species == leftId)
             {
                 leftCount++;
                 leftEnergy += bot.Energy + bot.Body * 10L;
             }
-            else if (bot.Species == 2)
+            else if (bot.Species == rightId)
             {
                 rightCount++;
                 rightEnergy += bot.Energy + bot.Body * 10L;

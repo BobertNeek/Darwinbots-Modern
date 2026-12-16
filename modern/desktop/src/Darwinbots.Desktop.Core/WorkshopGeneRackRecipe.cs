@@ -25,7 +25,8 @@ public sealed record WorkshopGeneRackRecipe(
     PackNestGene? PackNest = null,
     AirBubblesGene? AirBubbles = null,
     GeneBuddyGene? GeneBuddy = null,
-    GlowAndDisguiseGene? GlowDisguise = null)
+    GlowAndDisguiseGene? GlowDisguise = null,
+    bool TurnBeforeDivision = false)
 {
     [JsonIgnore]
     public bool IsEmpty =>
@@ -34,7 +35,7 @@ public sealed record WorkshopGeneRackRecipe(
         && WasteFlush is null && Solar is null && Virus is null
         && SwimHairs is null && SmellTrails is null && SolarThief is null && Hibernation is null
         && Harpoon is null && StretchyArm is null && PackNest is null && AirBubbles is null
-        && GeneBuddy is null && GlowDisguise is null;
+        && GeneBuddy is null && GlowDisguise is null && !TurnBeforeDivision;
 
     /// <summary>
     /// True when classic swimming/hunting/core cards are equipped that replace the preset's
@@ -92,6 +93,15 @@ public sealed record WorkshopGeneRackRecipe(
             genes.Add(new Fragment(WorkshopGeneSlot.GeneBuddy, buddy.CompileClassicRpn()));
         if (Virus is { } virus)
             genes.Add(new Fragment(WorkshopGeneSlot.Virus, virus.CompileClassicRpn(Family)));
+        if (TurnBeforeDivision)
+            genes.Add(new Fragment(WorkshopGeneSlot.Budding, FormattableString.Invariant($"""
+                ' Turn before budding so a second daughter can clear the first.
+                cond
+                  *.nrg {divide.EnergyThreshold} >
+                start
+                  470 .aimdx store
+                stop
+                """)));
         genes.Add(divide);
         return genes.ToArray();
     }
