@@ -708,7 +708,7 @@ impl Engine {
             counts: ResidentCounts::default(),
         };
 
-        let world = ResidentWorld::restore(checkpoint)?;
+        let world = ResidentWorld::restore_with_previous(checkpoint, prior.map(|p| &p.world))?;
         let receipt = world.adapter();
         let adapter_label = format!("{} ({})", receipt.name, receipt.backend);
 

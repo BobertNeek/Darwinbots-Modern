@@ -59,7 +59,7 @@ impl Projection {
                 "resident lab requires live native flight support".into(),
             ));
         }
-        let d = &world.device;
+        let d = &world.program.device;
         let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
         let data = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bounded read-only resident lab flight projection"),

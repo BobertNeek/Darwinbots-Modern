@@ -1,0 +1,220 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fonts="using:Darwinbots.Desktop"
+        xmlns:controls="using:Darwinbots.Desktop.Controls"
+        x:Class="Darwinbots.Desktop.Views.SurvivalWindow"
+        Title="Darwinbots" Width="1280" Height="800" MinWidth="720" MinHeight="520"
+        Background="#031818" Foreground="#FAF5E4" RequestedThemeVariant="Dark"
+        FontFamily="{x:Static fonts:DesktopFonts.Body}" FontSize="16" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#0D302D"/>
+      <Setter Property="Foreground" Value="#E2F4E9"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#39635C"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="FontSize" Value="16"/>
+    </Style>
+    <Style Selector="Button.segment">
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="Padding" Value="4,4"/>
+    </Style>
+    <Style Selector="Button.small">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Padding" Value="3,3"/>
+    </Style>
+    <Style Selector="Button.step">
+      <Setter Property="MinWidth" Value="29"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="Height" Value="29"/>
+      <Setter Property="Padding" Value="1,0"/>
+      <Setter Property="FontSize" Value="20"/>
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+    <Style Selector="Button.selected">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
+          <GradientStop Color="#246951" Offset="0"/>
+          <GradientStop Color="#124335" Offset="1"/>
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#90EFBF"/>
+      <Setter Property="Foreground" Value="#F5FFF6"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,90%">
+          <GradientStop Color="#B4F7CE" Offset="0"/>
+          <GradientStop Color="#69DAA9" Offset="1"/>
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#B2FAD3"/>
+      <Setter Property="Foreground" Value="#082921"/>
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#24624F"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#A5F4CA"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#CCFFDE"/>
+      <Setter Property="Foreground" Value="#062D24"/>
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#17483D"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="TextBlock.caption">
+      <Setter Property="Foreground" Value="#A4CEBD"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontFamily" Value="{x:Static fonts:DesktopFonts.Document}"/>
+      <Setter Property="FontSize" Value="22"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="#FBF4DD"/>
+    </Style>
+    <Style Selector="TextBlock.stat">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="Foreground" Value="#E0F5E8"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Background="#082422" BorderBrush="#335B52" BorderThickness="0,0,0,1" Padding="14,8">
+      <Grid>
+        <Button x:Name="HomeButton" Click="Home_Click" HorizontalAlignment="Left" Background="Transparent"
+                BorderThickness="0" Content="‹  Home" FontSize="18" ToolTip.Tip="Return to the title screen  ·  Esc"/>
+        <TextBlock x:Name="ModeTitle" Classes="section" FontSize="34" HorizontalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="7" VerticalAlignment="Center">
+          <Button x:Name="PauseButton" Click="Pause_Click" Content="Pause" ToolTip.Tip="Pause or resume  ·  P"/>
+          <Button x:Name="SpeedButton" Click="Speed_Click" Content="1×" ToolTip.Tip="Change simulation speed"/>
+          <Button x:Name="RestartButton" Click="Restart_Click" Content="Restart" ToolTip.Tip="Start a fresh attempt  ·  R"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid x:Name="Workspace" Grid.Row="1" Margin="14,12,14,14" RowDefinitions="Auto,*"
+          ColumnDefinitions="*,360" ColumnSpacing="12" RowSpacing="10">
+      <UniformGrid x:Name="RouteButtons" Columns="3" Rows="1"/>
+      <Grid x:Name="MethodStrip" Grid.Column="1" ColumnDefinitions="*,*" ColumnSpacing="6">
+        <Button x:Name="BuildButton" Classes="segment" Click="Build_Click" Content="Build" ToolTip.Tip="Buy traits and pass them on to every daughter"/>
+        <Button x:Name="EvolveButton" Grid.Column="1" Classes="segment" Click="Evolve_Click" Content="Evolve" ToolTip.Tip="Let daughters vary, then select survivors in the pond"/>
+      </Grid>
+
+      <Border Grid.Row="1" Background="#082523" BorderThickness="1" BorderBrush="#416C60" CornerRadius="12" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*,Auto,Auto">
+          <Grid x:Name="GoalPanel" RowDefinitions="Auto,Auto,Auto" Margin="16,12" RowSpacing="4">
+            <DockPanel LastChildFill="True">
+              <TextBlock x:Name="StageCounter" DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="#A6EAC7" FontSize="15"/>
+              <TextBlock x:Name="GoalTitle" TextWrapping="Wrap" FontSize="21" FontWeight="SemiBold" Foreground="#FFF9E9"
+                         AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+            <TextBlock x:Name="GoalHint" Classes="caption" FontSize="15" Foreground="#C7E2D6" Grid.Row="1"/>
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <ProgressBar x:Name="GoalBar" Minimum="0" Maximum="100" Height="7" Foreground="#8BF2B6"
+                           Background="#21473E" CornerRadius="4" VerticalAlignment="Center"/>
+              <TextBlock x:Name="GoalReadout" Grid.Column="1" FontSize="14" Foreground="#C4F2DB"/>
+            </Grid>
+          </Grid>
+          <Grid Grid.Row="1" ClipToBounds="True">
+            <Image Source="/Assets/Microscopy/pond-water.png" Stretch="UniformToFill" IsHitTestVisible="False"/>
+            <Border Background="#24012124" IsHitTestVisible="False"/>
+            <controls:SurvivalPond x:Name="Pond" Focusable="True" Cursor="Cross"
+                                   PointerPressed="Pond_Pressed" PointerMoved="Pond_Moved" PointerReleased="Pond_Released"/>
+            <Border x:Name="Verdict" Background="#ED062622" BorderBrush="#87DCB2" BorderThickness="1" CornerRadius="12"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14" Padding="22,14" IsVisible="False">
+              <StackPanel Spacing="6" MaxWidth="380">
+                <TextBlock x:Name="VerdictTitle" Classes="section" FontSize="27" TextAlignment="Center"/>
+                <TextBlock x:Name="VerdictDetail" FontSize="16" Foreground="#D7EFE3" TextAlignment="Center" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,6,0,0">
+                  <Button x:Name="VerdictRetry" Click="Restart_Click" Content="Retry"/>
+                  <Button x:Name="NextButton" Grid.Column="1" Click="Next_Click" Content="Next"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Grid>
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*,Auto,*" Margin="3,10">
+            <TextBlock x:Name="StatFirst" Classes="stat"/>
+            <Border Grid.Column="1" Background="#426458" Width="1"/>
+            <TextBlock x:Name="StatSecond" Grid.Column="2" Classes="stat"/>
+            <Border Grid.Column="3" Background="#426458" Width="1"/>
+            <TextBlock x:Name="StatThird" Grid.Column="4" Classes="stat"/>
+          </Grid>
+          <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#2E534D" Padding="12,8">
+            <TextBlock x:Name="WaterHint" Classes="caption" Foreground="#BDDDCF"/>
+          </Border>
+        </Grid>
+      </Border>
+      <Border x:Name="SidePane" Grid.Column="1" Grid.Row="1" BorderThickness="1" BorderBrush="#39645B"
+              CornerRadius="12" Padding="13" Background="#0A2825">
+        <Grid RowDefinitions="*,Auto" RowSpacing="9">
+          <ScrollViewer x:Name="SideScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="8">
+              <StackPanel x:Name="QuestTools" Spacing="7">
+                <Grid x:Name="CompactSections" ColumnDefinitions="*,*" ColumnSpacing="5" IsVisible="False">
+                  <Button x:Name="ShowTraits" Click="Traits_Click" Content="Traits" Classes="small"/>
+                  <Button x:Name="ShowHabitat" Click="Habitat_Click" Content="Habitat" Grid.Column="1" Classes="small"/>
+                </Grid>
+                <StackPanel x:Name="TraitPanel" Spacing="7">
+                <DockPanel>
+                  <TextBlock x:Name="Credits" DockPanel.Dock="Right" Foreground="#F7D882" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="TraitsTitle" Classes="section" Text="Inherited traits"/>
+                </DockPanel>
+                <TextBlock x:Name="Rules" Classes="caption"/>
+                <StackPanel x:Name="Parts" Spacing="5"/>
+                <Button x:Name="IsolateButton" Classes="small" Content="Keep only this cell" IsVisible="False" Click="Isolate_Click"
+                        ToolTip.Tip="Remove every other cell. The chosen cell keeps its age, energy and genes."/>
+                </StackPanel>
+                <StackPanel x:Name="HabitatPanel" Spacing="7">
+                <DockPanel Margin="0,3,0,0">
+                  <TextBlock x:Name="Wave" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="14" Foreground="#ACDEC5"/>
+                  <TextBlock x:Name="HabitatTitle" Text="Habitat" Classes="section"/>
+                </DockPanel>
+                <UniformGrid x:Name="Habitats" Columns="2" Rows="2"/>
+                <TextBlock x:Name="HabitatHint" Classes="caption"/>
+                <TextBlock x:Name="SelectionHint" Classes="caption" IsVisible="False" Margin="0,8,0,0"
+                           Text="Every 120 cycles a wave tests the family. Move the bloom by clicking open water. New algae grow around that point."/>
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel x:Name="PilotTools" Spacing="12">
+                <TextBlock x:Name="RoleTitle" Classes="section" FontSize="29"/>
+                <TextBlock x:Name="RoleHint" FontSize="17" Foreground="#E2F3E9" TextWrapping="Wrap"/>
+                <Border Background="#081F1F" CornerRadius="8" Padding="12">
+                  <StackPanel Spacing="8">
+                    <TextBlock x:Name="Reserve" FontWeight="SemiBold"/>
+                    <ProgressBar x:Name="ReserveBar" Minimum="0" Maximum="100" Height="10" Foreground="#93EBB6"
+                                 Background="#20483F" CornerRadius="5"/>
+                    <TextBlock x:Name="PowerHint" Classes="caption"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Classes="section" Text="Controls" Margin="0,8,0,0"/>
+                <TextBlock Classes="caption" FontSize="16" Text="Click or drag to swim. You can also use WASD or the arrow keys."/>
+                <TextBlock Classes="caption" FontSize="16" Text="Space uses your ability. P pauses. R restarts."/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+          <StackPanel Grid.Row="1" Spacing="6">
+            <TextBlock x:Name="Record" TextAlignment="Center" Classes="caption" Foreground="#F0CF89"/>
+            <Button x:Name="ActionButton" Classes="primary" Click="Action_Click" Content="Release founder"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="2" x:Name="Warning" Foreground="#FFBB99" IsVisible="False" TextWrapping="Wrap" HorizontalAlignment="Center"
+               MaxWidth="680" AutomationProperties.LiveSetting="Assertive"/>
+  </Grid>
+</Window>

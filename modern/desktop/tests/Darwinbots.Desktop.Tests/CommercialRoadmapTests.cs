@@ -1197,14 +1197,24 @@ public sealed class CommercialRoadmapTests
                     // HUD mode preserves hidden classic panels on resize & ignores unrelated audio changes
                     main.EnterPond(_ => { });
                     main.Width = 1400;
-                    for (var i = 0; i < 100 && main.ClientSize.Width != main.Width; i++)
+                    // The headless window can report the new size before the compositor
+                    // publishes the HUD's hit targets. Wait for the frame before clicking once.
+                    var lab = main.Hud.Lab;
+                    for (var i = 0; i < 100; i++)
+                    {
+                        main.UpdateLayout();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        if (main.ClientSize.Width == main.Width
+                            && lab.TranslatePoint(new Point(lab.Bounds.Width / 2, lab.Bounds.Height / 2), main) is { } center
+                            && main.InputHitTest(center) is Visual hit
+                            && (ReferenceEquals(lab, hit) || lab.IsVisualAncestorOf(hit))) break;
                         await Task.Delay(10);
+                    }
                     Assert.Equal(main.Width, main.ClientSize.Width);
-                    main.UpdateLayout();
                     Assert.False(main.FindControl<Border>("SpeciesPanel")!.IsVisible);
                     Assert.False(main.FindControl<Border>("OrganismPanel")!.IsVisible);
 
-                    RenderedSliderInput.Click(main, main.Hud.Lab);
+                    RenderedSliderInput.Click(main, lab);
                     Assert.True(main.Hud.LabPanel.IsVisible);
                     GamePreferences.UpdateAudio(GamePreferences.Audio with { MusicVolume = 0.35f }, persist: false);
                     Dispatcher.UIThread.RunJobs();

@@ -605,10 +605,138 @@ struct Params {
     teleporters_dst: [[f32; 4]; MAX_ENV_ITEMS],
 }
 
-pub struct ResidentWorld {
+// Live edits upload new state, but the shader and its layout are unchanged.
+// Keep the device and compiled pipelines together for this pond only.
+struct ResidentProgram {
     device: wgpu::Device,
     queue: wgpu::Queue,
     adapter: GpuAdapterReceipt,
+    layout: wgpu::BindGroupLayout,
+    stages: Vec<wgpu::ComputePipeline>,
+    uncaptured_error: Arc<Mutex<Option<String>>>,
+}
+
+impl ResidentProgram {
+    async fn new(native_peer_ports: bool) -> Result<Self, EngineError> {
+        let instance = crate::physics::compute_instance();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .map_err(|e| EngineError::GpuUnavailable(e.to_string()))?;
+        let info = adapter.get_info();
+        let receipt = GpuAdapterReceipt {
+            name: info.name,
+            backend: format!("{:?}", info.backend),
+            device_type: format!("{:?}", info.device_type),
+        };
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("Darwinbots resident world (opt-in)"),
+                ..wgpu::DeviceDescriptor::default()
+            })
+            .await
+            .map_err(|e| EngineError::GpuUnavailable(e.to_string()))?;
+        let uncaptured_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        {
+            let sink = Arc::clone(&uncaptured_error);
+            device.on_uncaptured_error(Arc::new(move |err| {
+                if let Ok(mut guard) = sink.lock() {
+                    if guard.is_none() {
+                        *guard = Some(err.to_string());
+                    }
+                }
+            }));
+        }
+        {
+            let sink = Arc::clone(&uncaptured_error);
+            device.set_device_lost_callback(move |reason, message| {
+                if let Ok(mut guard) = sink.lock() {
+                    guard.get_or_insert_with(|| format!("resident device lost ({reason:?}): {message}"));
+                }
+            });
+        }
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("resident world stages"),
+            entries: &[
+                entry(0, false),
+                entry(1, false),
+                entry(2, false),
+                entry(3, false),
+                entry(4, false),
+                entry(5, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                entry(7, false),
+                entry(8, false),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("resident protocol"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("device resident Darwinbots"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let mut stage_names = vec![
+            "begin_tick",
+            "mark_cells",
+            "sense_compute",
+            "settle",
+            "energy_flights",
+            "apply_totals",
+            "spawn_late_shots",
+            "births",
+            "measure_plant_cover",
+            "apply_native_light",
+            "commit_tick",
+        ];
+        if native_peer_ports {
+            stage_names.extend(["clear_peer_index", "mark_peer_index", "publish_peer_ports"]);
+        }
+        let stages = stage_names
+            .into_iter()
+            .map(|name| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&pipeline_layout),
+                    module: &shader,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            })
+            .collect();
+        if let Some(e) = validation.pop().await {
+            return Err(EngineError::Gpu(e.to_string()));
+        }
+        Ok(Self {
+            device,
+            queue,
+            adapter: receipt,
+            layout,
+            stages,
+            uncaptured_error,
+        })
+    }
+}
+
+pub struct ResidentWorld {
+    program: Arc<ResidentProgram>,
     bodies: wgpu::Buffer,
     control: wgpu::Buffer,
     dna: wgpu::Buffer,
@@ -618,7 +746,6 @@ pub struct ResidentWorld {
     transport: wgpu::Buffer,
     flight_capacity: usize,
     bindings: wgpu::BindGroup,
-    stages: Vec<wgpu::ComputePipeline>,
     config: ResidentConfig,
     genomes: Vec<ResidentGenome>,
     obstacles: Vec<[f32; 4]>,
@@ -629,7 +756,6 @@ pub struct ResidentWorld {
     peer_index_ready: bool,
     io: ResidentIo,
     lab_projection: Option<lab_display::Projection>,
-    uncaptured_error: Arc<Mutex<Option<String>>>,
 }
 
 impl ResidentWorld {
@@ -682,6 +808,13 @@ impl ResidentWorld {
         })
     }
     pub fn restore(checkpoint: ResidentCheckpoint) -> Result<Self, EngineError> {
+        Self::restore_with_previous(checkpoint, None)
+    }
+
+    pub(crate) fn restore_with_previous(
+        checkpoint: ResidentCheckpoint,
+        previous: Option<&Self>,
+    ) -> Result<Self, EngineError> {
         validate(&checkpoint)?;
         let encoded = encode_programs(&checkpoint.config, &checkpoint.genomes)?;
         if checkpoint.config.native_private_vm
@@ -710,11 +843,13 @@ impl ResidentWorld {
                 }
             }
         }
-        pollster::block_on(Self::device_world(checkpoint, encoded))
+        pollster::block_on(Self::device_world(checkpoint, encoded, previous))
     }
+
     async fn device_world(
         checkpoint: ResidentCheckpoint,
         programs: Vec<i32>,
+        previous: Option<&Self>,
     ) -> Result<Self, EngineError> {
         let ResidentCheckpoint {
             config,
@@ -738,51 +873,20 @@ impl ResidentWorld {
             ..
         } = checkpoint;
         let capacity = bodies.len();
-        let instance = crate::physics::compute_instance();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            })
-            .await
-            .map_err(|e| EngineError::GpuUnavailable(e.to_string()))?;
-        let info = adapter.get_info();
-        let receipt = GpuAdapterReceipt {
-            name: info.name,
-            backend: format!("{:?}", info.backend),
-            device_type: format!("{:?}", info.device_type),
+        // Peer ports add three pipeline stages. Never reuse a different stage set.
+        // Bindings and all writable buffers stay private until the edit commits.
+        let program = match previous.filter(|w| w.config.native_peer_ports == config.native_peer_ports) {
+            Some(world) => {
+                world.check_gpu_error()?;
+                Arc::clone(&world.program)
+            }
+            None => Arc::new(ResidentProgram::new(config.native_peer_ports).await?),
         };
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("Darwinbots resident world (opt-in)"),
-                ..wgpu::DeviceDescriptor::default()
-            })
-            .await
-            .map_err(|e| EngineError::GpuUnavailable(e.to_string()))?;
-        let uncaptured_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-        {
-            let sink = Arc::clone(&uncaptured_error);
-            device.on_uncaptured_error(Arc::new(move |err| {
-                if let Ok(mut guard) = sink.lock() {
-                    if guard.is_none() {
-                        *guard = Some(err.to_string());
-                    }
-                }
-            }));
-        }
-        {
-            let sink = Arc::clone(&uncaptured_error);
-            device.set_device_lost_callback(move |reason, message| {
-                if let Ok(mut guard) = sink.lock() {
-                    guard.get_or_insert_with(|| format!("resident device lost ({reason:?}): {message}"));
-                }
-            });
-        }
+        let device = &program.device;
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let both: Vec<_> = bodies.iter().chain(&bodies).copied().collect();
         let bodies = init(
-            &device,
+            device,
             "committed and candidate body banks",
             bytemuck::cast_slice(&both),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
@@ -796,7 +900,7 @@ impl ResidentWorld {
         words[63] = actuation_totals.flavor_only;
         words[26] = environmental_chloroplast_units;
         let control = init(
-            &device,
+            device,
             "resident clock and receipts",
             bytemuck::cast_slice(&words),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
@@ -831,18 +935,18 @@ impl ResidentWorld {
         }
         let program_bytes = bytemuck::cast_slice(&dna_words);
         let dna = init(
-            &device,
+            device,
             "validated legacy bytecode and mutable slot dna",
             program_bytes,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let proposals = scratch(
-            &device,
+            device,
             "resident actor proposals",
             (capacity * PROPOSAL_WORDS * 4) as u64,
         );
-        let stock = scratch(&device, "finite atomic donor stock", capacity as u64 * 4);
-        let vacancies = scratch(&device, "birth reservation slots", capacity as u64 * 4);
+        let stock = scratch(device, "finite atomic donor stock", capacity as u64 * 4);
+        let vacancies = scratch(device, "birth reservation slots", capacity as u64 * 4);
         let words_per_cell = (capacity as u32).div_ceil(32);
         // Leave a small margin around inclusive cell edges, including float
         // rounding across the wrap seam. Both sight and contact must be present.
@@ -858,7 +962,7 @@ impl ResidentWorld {
             0
         };
         let cells = scratch(
-            &device,
+            device,
             "device-only spatial cell bitsets",
             u64::from(bitset_words.max(1)) * 4,
         );
@@ -934,7 +1038,7 @@ impl ResidentWorld {
             let bytes = bytemuck::cast_slice(&words);
             (
                 init(
-                    &device,
+                    device,
                     "two committed transport banks and material ledger",
                     bytes,
                     wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
@@ -944,7 +1048,7 @@ impl ResidentWorld {
         } else {
             (
                 scratch(
-                    &device,
+                    device,
                     "device-only contact hash key/head/next",
                     u64::from(if fine_buckets == 0 {
                         1
@@ -1061,37 +1165,14 @@ impl ResidentWorld {
             teleporters_dst: gpu_tp_dst,
         };
         let p = init(
-            &device,
+            device,
             "resident mode parameters",
             bytemuck::bytes_of(&params),
             wgpu::BufferUsages::UNIFORM,
         );
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("resident world stages"),
-            entries: &[
-                entry(0, false),
-                entry(1, false),
-                entry(2, false),
-                entry(3, false),
-                entry(4, false),
-                entry(5, false),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                entry(7, false),
-                entry(8, false),
-            ],
-        });
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("resident device state"),
-            layout: &layout,
+            layout: &program.layout,
             entries: &[
                 binding(0, &bodies),
                 binding(1, &control),
@@ -1104,44 +1185,6 @@ impl ResidentWorld {
                 binding(8, &fine),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("resident protocol"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("device resident Darwinbots"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let mut stage_names = vec![
-            "begin_tick",
-            "mark_cells",
-            "sense_compute",
-            "settle",
-            "energy_flights",
-            "apply_totals",
-            "spawn_late_shots",
-            "births",
-            "measure_plant_cover",
-            "apply_native_light",
-            "commit_tick",
-        ];
-        if config.native_peer_ports {
-            stage_names.extend(["clear_peer_index", "mark_peer_index", "publish_peer_ports"]);
-        }
-        let stages = stage_names
-            .into_iter()
-            .map(|name| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(name),
-                    layout: Some(&pipeline_layout),
-                    module: &shader,
-                    entry_point: Some(name),
-                    compilation_options: Default::default(),
-                    cache: None,
-                })
-            })
-            .collect();
         if let Some(e) = validation.pop().await {
             return Err(EngineError::Gpu(e.to_string()));
         }
@@ -1151,9 +1194,7 @@ impl ResidentWorld {
             + flight_upload_bytes
             + size_of::<Params>()) as u64;
         Ok(Self {
-            device,
-            queue,
-            adapter: receipt,
+            program,
             bodies,
             control,
             dna,
@@ -1164,7 +1205,6 @@ impl ResidentWorld {
             flight_capacity,
             bindings,
             lab_projection: None,
-            stages,
             config,
             genomes,
             obstacles: saved_obstacles,
@@ -1183,12 +1223,11 @@ impl ResidentWorld {
                 setup_upload_bytes,
                 ..Default::default()
             },
-            uncaptured_error,
         })
     }
 
     fn check_gpu_error(&self) -> Result<(), EngineError> {
-        if let Ok(guard) = self.uncaptured_error.lock()
+        if let Ok(guard) = self.program.uncaptured_error.lock()
             && let Some(message) = guard.as_ref()
         {
             return Err(EngineError::Gpu(message.clone()));
@@ -1197,7 +1236,7 @@ impl ResidentWorld {
     }
 
     pub fn adapter(&self) -> &GpuAdapterReceipt {
-        &self.adapter
+        &self.program.adapter
     }
     pub fn io(&self) -> ResidentIo {
         self.io
@@ -1209,6 +1248,7 @@ impl ResidentWorld {
             return Err(reject(format!("batch must contain 1..={BATCH_LIMIT} ticks")));
         }
         let mut enc = self
+            .program
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("resident tick batch"),
@@ -1222,7 +1262,7 @@ impl ResidentWorld {
                 timestamp_writes: None,
             });
             pass.set_bind_group(0, &self.bindings, &[]);
-            pass.set_pipeline(&self.stages[index]);
+            pass.set_pipeline(&self.program.stages[index]);
             pass.dispatch_workgroups(groups, 1, 1);
         };
         let clear_groups = self.spatial_clear_words.div_ceil(64).max(1);
@@ -1259,7 +1299,7 @@ impl ResidentWorld {
             dispatch(&mut enc, 10, 1);
         }
         self.peer_index_ready |= peer && bitset;
-        self.queue.submit([enc.finish()]);
+        self.program.queue.submit([enc.finish()]);
         self.io.simulation_submissions += 1;
         self.io.submitted_tick_requests += u64::from(ticks);
         Ok(())
@@ -1267,7 +1307,7 @@ impl ResidentWorld {
     /// Explicit caller boundary. Never called internally per tick.
     pub fn synchronize(&mut self) -> Result<(), EngineError> {
         self.io.waits += 1;
-        self.device
+        self.program.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| EngineError::Gpu(e.to_string()))?;
         self.check_gpu_error()?;
@@ -1354,17 +1394,18 @@ impl ResidentWorld {
         let row_bytes = (MUTABLE_DNA_STRIDE * size_of::<i32>()) as u64;
         let offset = self.slot_dna_byte_offset
             + ((bank * self.capacity + index) * MUTABLE_DNA_STRIDE * size_of::<i32>()) as u64;
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let staging = self.program.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("single slot GPU DNA inspection"),
             size: row_bytes,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut enc = self
+            .program
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         enc.copy_buffer_to_buffer(&self.dna, offset, &staging, 0, row_bytes);
-        self.queue.submit([enc.finish()]);
+        self.program.queue.submit([enc.finish()]);
         self.io.maps += 1;
         let slice = staging.slice(..);
         let (send, recv) = std::sync::mpsc::sync_channel(1);
@@ -1413,7 +1454,7 @@ impl ResidentWorld {
             frame: self.project_frame(words, bodies),
             packets,
             live_packets,
-            adapter: (&self.adapter).into(),
+            adapter: (&self.program.adapter).into(),
             io: self.io,
             slot_ext,
             scents,
@@ -1540,13 +1581,14 @@ impl ResidentWorld {
         };
         let slot_dna_end = slot_ext_end + slot_dna_bytes;
         let bytes = slot_dna_end + display.map_or(0, |_| lab_display::DRAW_BYTES);
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let staging = self.program.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("explicit resident checkpoint"),
             size: bytes,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut enc = self
+            .program
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("checkpoint resident buffers"),
@@ -1612,7 +1654,7 @@ impl ResidentWorld {
                 lab_display::DRAW_BYTES,
             );
         }
-        self.queue.submit([enc.finish()]);
+        self.program.queue.submit([enc.finish()]);
         self.io.maps += 1;
         let slice = staging.slice(..);
         let (send, recv) = std::sync::mpsc::sync_channel(1);

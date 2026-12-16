@@ -86,6 +86,28 @@ fn native_stock_programs_admit_but_unknown_commands_do_not() {
 }
 
 #[test]
+fn live_edit_reuses_the_program_but_keeps_the_committed_world_intact() {
+    let mut live = ResidentWorld::new(
+        ResidentConfig::default(),
+        programs(),
+        vec![living(0, [47., 50.], 0., 1000, 0)],
+    )
+    .unwrap();
+    let before = live.checkpoint().unwrap().checkpoint;
+    let mut edit = before.clone();
+    edit.bodies[0].energy += 100;
+    let mut candidate = ResidentWorld::restore_with_previous(edit, Some(&live)).unwrap();
+    assert!(Arc::ptr_eq(&live.program, &candidate.program));
+    assert_eq!(candidate.checkpoint().unwrap().checkpoint.bodies[0].energy, 1100);
+
+    // Discarding a candidate after it has run must leave the original usable.
+    candidate.submit_ticks(1).unwrap();
+    assert_eq!(candidate.checkpoint().unwrap().checkpoint.tick, 1);
+    drop(candidate);
+    assert_eq!(live.checkpoint().unwrap().checkpoint, before);
+}
+
+#[test]
 #[ignore = "requires actual wgpu adapter; no CPU fallback"]
 fn native_claims_move_and_consume_first_success_without_debt() {
     let pi = std::f32::consts::PI;
