@@ -31,7 +31,7 @@ history is discarded at ordinary command boundaries to make a comparison pass.
 
 ## Measurements
 
-The [compact receipt](receipts/live-ui-performance-2026-10-25.json) records samples,
+The [compact receipt](2026-10-25-live-controls-cpu-throughput.json) records samples,
 input/output hashes and package hashes. The local private fixture and raw logs
 were preserved; user world/configuration files are not included in this change.
 

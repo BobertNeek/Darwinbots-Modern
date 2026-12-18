@@ -1,45 +1,40 @@
-# Darwinbots Modern Documentation
+# Darwinbots Modern documentation
 
-This directory separates current product evidence from historical design records. The root [README](../README.md) is the product entry point.
+Start with the [product guide](../README.md). Use the [verification ledger](../modern/docs/verification.md) for current acceptance, tested revisions, hardware and remaining gaps.
 
-## Current reference documents
+## What do you need to check?
 
-| Document | Purpose |
+| Task | Evidence or instructions |
 | --- | --- |
-| [October 21 offline completion report](parity/db24832-completion-report-2026-10-21.html) | Completed functional offline scope, critical native Windows walkthrough and explicit observation limits |
-| [Verification ledger](../modern/docs/verification.md) | Exact engine/UI/test revisions, retained qualification, package identity and delivery status on the completion branch |
-| [Completion receipt](../output/native-ui65-20261021/completion.json) | Structured native observations, focused repairs, hosted results and package hashes |
-| [Detailed October parity audit](parity/db24832-parity-report-2026-10-14.html) | Detailed feature evidence and preserved earlier checkpoints; follow its link to the October 21 conclusion |
+| Finish a Windows walkthrough | [Offline acceptance steps and required observations](../modern/docs/windows-offline-acceptance.md) |
+| Check original behavior | [DB2 defaults and sysvars](verification/db2-defaults-and-sysvars-audit.md) · [Menu crosswalk](../modern/docs/offline-main-menu-crosswalk.csv) · [Gene activation meter](../modern/docs/gene-activation-meter.md) |
+| Compare the interface | [Designs](../modern/docs/interface/designs/) · [Desktop captures](../modern/docs/interface/captures/) · [Rendered control audit](parity/gui-parity-report.md) |
+| Check CPU measurements | [Live controls and throughput](../modern/docs/performance/desktop/2026-10-25-live-controls-cpu-throughput.md) · [UTF-8 parser allocation reduction](../modern/docs/performance/desktop/2026-10-25-utf8-parser-allocation-reduction.md) |
+| Interpret GPU measurements | [Lavapipe software Vulkan benchmark](../modern/docs/performance/gpu/lavapipe-software-vulkan-throughput.md) · [RTX 3050 Vulkan checks, 8 passed](parity/evidence/portable-and-physical-gpu-receipt.json) |
 
-The current product removes Internet Mode from the interface and retains local file exchange. Follow the verification ledger for the current feature checklist and qualification. Older reports describe their dated revisions; they do not establish universal historical-file compatibility, identical arbitrary trajectories or native interaction on every operating system.
+Each performance report links to its raw samples. The parser test measures allocation per parse. Lavapipe runs on the CPU.
 
-## Earlier audits
+## Historical evidence
 
-These records retain their original scope and dates. Their old open findings and inventory counts are not the current completion checklist.
+Each report covers its own revision and fixtures. Check the ledger before using an older conclusion.
 
-| Document | Purpose |
+| Checkpoint | Evidence |
 | --- | --- |
-| [DB2 defaults and sysvars audit](verification/db2-defaults-and-sysvars-audit.md) | Source-backed default values and DB2 2.48 sysvar mapping |
-| [Rendered GUI parity report](parity/gui-parity-report.md) | Earlier 109-control rendered interaction audit and its limits |
-| [Control-surface matrix](parity/control-surface-matrix.md) | Human-readable inventory from that audit baseline |
-| [Machine-readable control matrix](parity/control-surface-matrix.json) | Structured audit inventory used by the validator |
+| October 21, 2026 | [Offline walkthrough and limits](parity/db24832-completion-report-2026-10-21.html) · [Native UI pass 65 observations](../output/native-ui65-20261021/completion.json) |
+| October 14, 2026 | [Parity audit](parity/db24832-parity-report-2026-10-14.html) · [Qualification batches](parity/evidence/batch-2026-10-14/) |
+| October 11, 2026 | [Audit](parity/db24832-fresh-audit-2026-10-11.html) · [Test summaries](parity/evidence/test-summaries/) · [Test logs](parity/evidence/test-logs/) · [File exchange captures](parity/evidence/file-exchange-captures/) · [Vision captures](parity/evidence/vision/) |
+| Design decisions | [Interface](design-history/interface/) · [Simulation](design-history/simulation/) · [Parity](design-history/parity/) |
 
-## Reproducible verification
+## Rendered verification
 
-Run the rendered desktop audit from the repository root:
+Compare the [control matrix](parity/control-surface-matrix.md) with its [machine-readable rows](parity/control-surface-matrix.json). Run the desktop audit from the repository root.
 
 ```powershell
 pwsh docs/verification/control-surface-audit/run-rendered-audit.ps1
 ```
 
-The command runs the Avalonia desktop tests, validates the control matrix, and writes generated screenshots beneath `docs/verification/control-surface-audit/modern/`. Those screenshots are intentionally ignored by Git; CI publishes equivalent evidence as workflow artifacts.
+The command runs the Avalonia desktop tests, validates the matrix and writes ignored screenshots under `docs/verification/control-surface-audit/modern/`. CI publishes equivalent workflow artifacts.
 
 ## Behavioral authority
 
-The VB6 source in `Darwinbots2/` is authoritative for legacy formulas, sysvars, phase ordering, and control intent. DarwinbotsC is a secondary implementation reference only. Black-box executable comparisons must identify the exact executable version used and must not be generalized into claims of complete runtime parity.
-
-## Historical design records
-
-Files under `docs/plans/`, `docs/superpowers/specs/`, and `docs/superpowers/plans/` preserve the reasoning and intended implementation sequence for completed feature work. Their checkboxes, dependency versions, filenames, and proposed commands reflect the planning baseline at the time they were written; they are not current task trackers.
-
-Use current source, the verification ledger, and the parity reports when they differ from a historical plan.
+Use the VB6 source in `Darwinbots2/` for legacy formulas, sysvars, phase ordering and control intent. DarwinbotsC is a secondary reference. Identify the executable version and cases tested for each black-box comparison.

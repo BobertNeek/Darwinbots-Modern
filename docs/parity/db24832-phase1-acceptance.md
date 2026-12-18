@@ -7,7 +7,7 @@
 | Checkpoint | Phase 1 foundation acceptance; independent documentation review pending |
 | Accepted integration HEAD | `7e9f0ea088d92d89a21150301e4b9b31ed24d649` |
 | Branch | `codex/db24832-parity` |
-| Authoritative references | [Product specification](../reference/db24832/DARWINBOTS_2_PRODUCT_SPEC.md), [Phase 1 plan](../superpowers/plans/2026-07-30-db24832-phase1-foundation-implementation.md), and [gap register](db24832-gap-register.md) |
+| Authoritative references | [Product specification](../reference/db24832/DARWINBOTS_2_PRODUCT_SPEC.md), [Phase 1 plan](https://github.com/BobertNeek/Darwinbots-Modern/blob/691222528504df5cc730c1c6b03c724917f12661/docs/superpowers/plans/2026-07-30-db24832-phase1-foundation-implementation.md), and [gap register](db24832-gap-register.md) |
 | Boundary | This checkpoint accepts the state, DNA/VM, sysvar lifecycle, scheduler/trace, persistence/ABI, and bounded GPU foundation. It is not complete DB2 product, mechanics, frontend, legacy-interchange, or long-run GPU parity. |
 
 ## Integration lineage

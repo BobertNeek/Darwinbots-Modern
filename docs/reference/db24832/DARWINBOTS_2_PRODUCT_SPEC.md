@@ -207,7 +207,7 @@ Key rules:
 - The interpreter records gene activations only when required by the focus/console UI.
 - DNA and memory are inherited; mutation may change either token type or value, insert/delete/reverse/move/copy sequences, or change mutation rates.
 
-The complete parser, operator, flow, numeric, and failure contract is [DNA runtime specification](reference/DNA_RUNTIME_SPEC.md). All 255 compiled names and aliases across 247 distinct addresses are in [the canonical sysvar reference](reference/SYSVARS_REFERENCE.md). The official [Robot DNA portal](http://wiki.darwinbots.com/w/Robot_DNA) and [stack explanation](http://wiki.darwinbots.com/w/Stack) remain useful introductions, but their old 20-entry stack note is superseded by the 100-entry 2.48.32 source.
+The complete parser, operator, flow, numeric, and failure contract is [DNA runtime specification](DNA_RUNTIME_SPEC.md). All 255 compiled names and aliases across 247 distinct addresses are in [the canonical sysvar reference](SYSVARS_REFERENCE.md). The official [Robot DNA portal](http://wiki.darwinbots.com/w/Robot_DNA) and [stack explanation](http://wiki.darwinbots.com/w/Stack) remain useful introductions, but their old 20-entry stack note is superseded by the 100-entry 2.48.32 source.
 
 ## 6. Perception and memory
 
@@ -562,7 +562,7 @@ Safemode checkpoints a last-start settings file and simulation autosave. After a
 
 The front end is part of the behavioral product, not a generic wrapper. It is a classic Windows VB6 MDI application with an arena, native menus, bitmap toolbar, multipart status bar, fixed scientific dialogs, live robot inspectors, custom graph windows, and bitmap-driven status overlays.
 
-The complete authored UI behavior, exact menu/toolbar maps, layouts, visual design, arena encoding, all settings tabs, and every auxiliary interface are in [UI, layout, and interaction specification](reference/UI_AND_INTERACTION_SPEC.md). The generated [declarative UI inventory](reference/DECLARATIVE_UI_INVENTORY.md) lists every shipped control and its VB6 geometry/state.
+The complete authored UI behavior, exact menu/toolbar maps, layouts, visual design, arena encoding, all settings tabs, and every auxiliary interface are in [UI, layout, and interaction specification](UI_AND_INTERACTION_SPEC.md). The generated [declarative UI inventory](DECLARATIVE_UI_INVENTORY.md) lists every shipped control and its VB6 geometry/state.
 
 Important front-end contracts include:
 
@@ -636,4 +636,4 @@ Some public documentation describes older versions, planned features, or obsolet
 
 No local Darwinbots-related project or modernization work informed this specification. The evidence set is a clean-room collection of public web, public repository, official wiki, official release archive, and historical public site material.
 
-For history, version chronology, source-quality notes, and a research bibliography, see [history and source provenance](reference/HISTORY_AND_SOURCES.md).
+For history, version chronology, source-quality notes, and a research bibliography, see [history and source provenance](HISTORY_AND_SOURCES.md).

@@ -13,9 +13,9 @@ API retains its validation behavior.
 
 ## Matched measurements
 
-The [receipt](receipts/utf8-snapshot-allocation-2026-10-25.json) contains every sample,
+The [receipt](2026-10-25-utf8-parser-allocation-reduction.json) contains every sample,
 input/output hashes and package hashes. The
-[manual profiling tool](../desktop/tools/SnapshotParseProfile/README.md) accepts a
+[manual profiling tool](../../../desktop/tools/SnapshotParseProfile/README.md) accepts a
 preserved native UTF-8 snapshot without connecting to the live application.
 
 The input is one immutable 14,133,580-byte native JSON payload, SHA-256
